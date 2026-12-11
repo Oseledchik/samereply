@@ -7,18 +7,34 @@ project="$PWD"
 target="${1:---dmg}"
 case "$target" in
   --dmg|--app-store) ;;
-  *) echo "Usage: $0 [--dmg|--app-store]" >&2; exit 1 ;;
+  --dev)
+    dev="${2:-}"
+    [[ "$dev" =~ ^[1-9][0-9]*$ ]] || { echo "Pass a positive dev number." >&2; exit 1; }
+    [[ -z "$(git status --porcelain)" ]] || { echo "Commit your changes before building a dev update." >&2; exit 1; }
+    revision="$(git rev-parse --verify HEAD)"
+    ;;
+  *) echo "Usage: $0 [--dmg|--app-store|--dev NUMBER]" >&2; exit 1 ;;
 esac
 version="$(node -p 'require("./package.json").version')"
 image="SameReply-$version-mac-arm64.dmg"
 artifact="$image"
 if [[ "$target" == --app-store ]]; then artifact="SameReply-$version-mac-arm64-AppStore.app"; fi
 release_dir="${SAMEREPLY_RELEASE_DIR:-$project/release}"
+if [[ "$target" == --dev ]]; then
+  artifact="SameReply-dev.$dev-mac-arm64.app"
+  release_dir="${SAMEREPLY_RELEASE_DIR:-$project/release/dev}"
+fi
 destination="$release_dir/$artifact"
 [[ ! -e "$destination" ]] || { echo "The build already exists: $destination" >&2; exit 1; }
 
 scratch="$(mktemp -d)"
 trap 'rm -rf -- "$scratch"' EXIT
+source_tree="$project"
+if [[ "$target" == --dev ]]; then
+  source_tree="$scratch/source"
+  mkdir "$source_tree"
+  git archive "$revision" | tar -xf - -C "$source_tree"
+fi
 dist="$project/node_modules/electron/dist"
 if [[ "$target" == --app-store ]]; then
   archive="$(node -e 'const { downloadArtifact } = require("@electron/get");
@@ -39,22 +55,26 @@ resources="$app/Contents/Resources"
 runtime="$resources/app"
 plist="$app/Contents/Info.plist"
 bundle_id="app.samereply.desktop"
-if [[ "$target" != --dmg ]]; then bundle_id="app.samereply.store"; fi
+if [[ "$target" == --app-store ]]; then bundle_id="app.samereply.store"; fi
 buddy=/usr/libexec/PlistBuddy
 ditto "$electron" "$app"
 
 # Only the runtime and its locked dependencies belong in the app, not the developer's profile.
 mkdir "$runtime"
-cp package.json package-lock.json LICENSE README.md THIRD_PARTY_NOTICES.md desktop-preload.cjs voice.py "$runtime/"
-for source in ./*.mjs; do
-  if [[ "$source" != *.test.mjs ]]; then cp "$source" "$runtime/"; fi
-done
-ditto public "$runtime/public"
-ditto agent "$runtime/agent"
+(
+  cd "$source_tree"
+  cp package.json package-lock.json LICENSE README.md THIRD_PARTY_NOTICES.md desktop-preload.cjs voice.py "$runtime/"
+  for source in ./*.mjs; do
+    if [[ "$source" != *.test.mjs ]]; then cp "$source" "$runtime/"; fi
+  done
+  ditto public "$runtime/public"
+  ditto agent "$runtime/agent"
+)
 (
   cd "$runtime"
   npm ci --omit=dev --no-audit --no-fund
-  if [[ "$target" != --dmg ]]; then npm pkg set distribution=mac-app-store; fi
+  if [[ "$target" == --app-store ]]; then npm pkg set distribution=mac-app-store; fi
+  if [[ "$target" == --dev ]]; then npm pkg set "devBuild=dev.$dev" "sourceRevision=$revision"; fi
 )
 cp "$dist/LICENSE" "$resources/LICENSE.electron.txt"
 cp "$dist/LICENSES.chromium.html" "$resources/"

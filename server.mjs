@@ -191,7 +191,8 @@ export function createApp({ store, translation, direct, antigravity, claude, cla
     } catch (error) { if (!res.destroyed) next(error); }
   });
 
-  app.get('/api/status', (_req, res) => res.json({ version:packageInfo.version, demo, whatsapp:wa.status(), email:mail?.status() ?? { state:'idle' },
+  const version = packageInfo.devBuild ? `${packageInfo.version} · ${packageInfo.devBuild} · ${packageInfo.sourceRevision.slice(0,7)}` : packageInfo.version;
+  app.get('/api/status', (_req, res) => res.json({ version, demo, whatsapp:wa.status(), email:mail?.status() ?? { state:'idle' },
     voiceReady:!!recognizeVoice, voiceInstall:installVoice ? (recognizeVoice ? 'ready' : voiceInstallState) : undefined,
     translationConfigured:translation.configured(), translatorReady:isTranslatorReady(),
     codexLogin:translation.authStatus?.(), openai:direct?.status(),
