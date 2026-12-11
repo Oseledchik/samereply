@@ -27,6 +27,7 @@ import { maxIncomingTranslationChars } from './public/message-limits.js';
 async function fixture(t, { timeout = false, translateRequest, login = 'Logged in using ChatGPT', liveCodex = false, createDirect, createAntigravity, createClaude, createKeys,
   discoverMail = async () => null, recognizeVoice, installVoice, sessionToken, waContacts = [], waGroups = [], waStatus = { state:'idle' }, database = ':memory:', createMail } = {}) {
   const store = openStore(database);
+  if (!store.getSetting('language_preferences')) store.setLanguagePreferences({ primary:'ru',fluent:['en'] });
   const sent = [], requests = [], mailed = [];
   let hooks, emailHooks, status = waStatus, mailbox = { state:'idle' };
   store.setCodexConfigured(true);

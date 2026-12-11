@@ -4,4 +4,4 @@ const originalNames = { ru:'Русский', es:'Español', en:'English', pt:'Po
 export const languages = Object.freeze(Object.fromEntries(codes.map(code => [
   code, originalNames[code] || new Intl.DisplayNames([code,'en'],{ type:'language' }).of(code),
 ])));
-export const defaultLanguagePreferences = { primary:'ru', fluent:['en'] };
+export const defaultLanguagePreferences = { primary:'en', fluent:[] };

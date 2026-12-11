@@ -41,7 +41,7 @@ const contactSchema = `(
         (group_jid IS NOT NULL AND number IS NULL AND email IS NULL AND closed IS NULL))
 )`;
 
-export function openStore(file) {
+export function openStore(file, initialPrimaryLanguage) {
   const db = new DatabaseSync(file);
   db.function('fold', { deterministic: true }, s => s?.normalize('NFKC').toLowerCase() ?? '');
   db.exec(`
@@ -162,8 +162,9 @@ export function openStore(file) {
   const addressFor = (c, channel) => channel === 'email' ? c.email : c.group_jid || c.number;
   const assertOpen = c => { if (c.closed) throw fail(409, 'Переписка закрыта и доступна только в архиве.'); };
   const groupContact = (jid, timestamp = Number.MAX_SAFE_INTEGER) => one('SELECT * FROM contacts WHERE group_jid=? AND group_since<=?',jid,timestamp);
+  const languageDefaults = validLanguage(initialPrimaryLanguage) ? { ...defaultLanguagePreferences,primary:initialPrimaryLanguage } : defaultLanguagePreferences;
   const languagePreferences = () => JSON.parse(one("SELECT value FROM settings WHERE name='language_preferences'")?.value ?? 'null') ||
-    defaultLanguagePreferences;
+    languageDefaults;
   function setDetectedLanguage(c, detected) {
     if (c.right_lang || !validLanguage(detected)) return;
     const { primary, fluent } = languagePreferences();

@@ -533,10 +533,17 @@ for (const code of Object.keys(langs)) {
 }
 updateLanguageOptions();
 let savedLanguagePreferences = defaultLanguagePreferences;
+const primaryLanguage = $('primary-language');
+const fluentInputs = languageForm.querySelectorAll('[name=fluent]');
+function filterFluentLanguages() {
+  for (const input of fluentInputs) input.parentElement.hidden = input.disabled = input.value === primaryLanguage.value;
+}
+primaryLanguage.onchange = filterFluentLanguages;
 function setLanguageForm(prefs) {
   savedLanguagePreferences = prefs;
-  languageForm.elements.primary.value = prefs.primary;
-  for (const input of languageForm.querySelectorAll('[name=fluent]')) input.checked = prefs.fluent.includes(input.value);
+  primaryLanguage.value = prefs.primary;
+  for (const input of fluentInputs) input.checked = prefs.fluent.includes(input.value);
+  filterFluentLanguages();
   $('language-summary').textContent = t("Основной: {0}", languageName(prefs.primary)) +
     (prefs.fluent.length ? t(" · Без перевода: {0}", prefs.fluent.map(languageName).join(', ')) : '');
 }

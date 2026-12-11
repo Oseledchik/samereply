@@ -69,11 +69,12 @@ function installAppMenu() {
   ]));
 }
 async function start(port = testRoot || appStore ? 0 : 4318) {
+  const systemLanguages = process.platform === 'darwin' ? app.getPreferredSystemLanguages().map(tag => tag.split('-')[0].toLowerCase()) : [];
   const initialLocale = process.platform === 'darwin'
-    ? app.getPreferredSystemLanguages().map(tag => tag.split('-')[0].toLowerCase()).find(isInterfaceLanguage) ?? 'en'
+    ? systemLanguages.find(isInterfaceLanguage) ?? 'en'
     : undefined;
   return startDialog({ profile, voiceData, legacyVoiceData:legacy, allowVoiceInstall, codec, sessionToken:Buffer.from(secret), port, resume:!testRoot,
-    initialLocale, onInterfaceChange:installAppMenu,
+    initialLocale, initialPrimaryLanguage:systemLanguages[0], onInterfaceChange:installAppMenu,
     prepare:() => prepareWorkspace(profile,legacy,codec) });
 }
 function installWindow() {

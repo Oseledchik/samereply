@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
-import { openStore } from './store.mjs';
+import { languages, openStore } from './store.mjs';
 import { startDialog } from './server.mjs';
 import { exportWorkspace, prepareWorkspace, restoreWorkspace, workspaceFile } from './workspace.mjs';
 import { readSecret } from './credentials.mjs';
@@ -296,12 +296,31 @@ async function prepareRussianDesktop(root) {
   const store = openStore(workspaceFile(profile));
   try {
     store.setSetting('interface_locale','ru');
+    store.setLanguagePreferences({ primary:'ru',fluent:[] });
     store.setSetting('guide_state','hidden');
   }
   finally { store.close(); }
 }
 
-test('Electron on Mac starts in the system language and keeps a manual choice after restart',
+test('conversation defaults use a supported system language or English without overriding a saved choice', t => {
+  const database = join(temp(t),'preferences.sqlite');
+  let store = openStore(database,'unknown');
+  assert.deepEqual(store.languagePreferences(),{ primary:'en',fluent:[] });
+  store.close();
+  store = openStore(database,'de');
+  assert.deepEqual(store.languagePreferences(),{ primary:'de',fluent:[] });
+  const contact = store.createContact(null,'Test contact','contact@example.test','fr');
+  assert.equal(contact.left_lang,'de');
+  store.setLanguagePreferences({ primary:'pt',fluent:['en'] });
+  store.close();
+  store = openStore(database,'en');
+  try {
+    assert.deepEqual(store.languagePreferences(),{ primary:'pt',fluent:['en'] });
+    assert.equal(store.chat(contact.id).contact.left_lang,'de');
+  } finally { store.close(); }
+});
+
+test('Electron on Mac uses system languages and hides the primary language from the additional choices',
   { skip:process.platform !== 'darwin' || !process.env.DIALOG_TEST_ELECTRON || !process.env.BROWSER_DRIVER, timeout:25000 }, async t => {
   const root = temp(t);
   const { _electron } = await import(process.env.BROWSER_DRIVER);
@@ -313,6 +332,10 @@ test('Electron on Mac starts in the system language and keeps a manual choice af
   const preferred = await app.evaluate(({app}) => app.getPreferredSystemLanguages());
   const locales = { en:'en',ru:'ru',es:'es-AR',pt:'pt-BR',fr:'fr' };
   const initial = preferred.map(tag => tag.split('-')[0]).find(lang => Object.hasOwn(locales,lang)) ?? 'en';
+  const systemPrimary = preferred[0]?.split('-')[0].toLowerCase();
+  const initialPrimary = Object.hasOwn(languages,systemPrimary) ? systemPrimary : 'en';
+  const chosenPrimary = initialPrimary === 'de' ? 'it' : 'de';
+  const extra = 'pt';
   const chosen = initial === 'fr' ? 'en' : 'fr';
   const page = await app.firstWindow();
   await page.waitForFunction(lang => document.documentElement.lang === lang,locales[initial],{ timeout:5000 });
@@ -321,12 +344,27 @@ test('Electron on Mac starts in the system language and keeps a manual choice af
   await page.locator('#settings-open').click();
   await page.locator('#interface-language').selectOption(chosen);
   await page.waitForFunction(lang => document.documentElement.lang === lang,locales[chosen],{ timeout:5000 });
+  await page.locator('#language-open').click();
+  assert.equal(await page.locator('#primary-language').inputValue(),initialPrimary);
+  assert.equal(await page.locator('#fluent-'+initialPrimary).isVisible(),false);
+  assert.equal(await page.locator('#fluent-languages input:checked').count(),0);
+  await page.locator('#fluent-'+chosenPrimary).check();
+  if (initialPrimary !== extra) await page.locator('#fluent-'+extra).check();
+  await page.locator('#primary-language').selectOption(chosenPrimary);
+  assert.equal(await page.locator('#fluent-'+chosenPrimary).isVisible(),false);
+  assert.equal(await page.locator('#fluent-'+chosenPrimary).isDisabled(),true);
+  assert.equal(await page.locator('#fluent-'+initialPrimary).isVisible(),true);
+  if (initialPrimary === extra) await page.locator('#fluent-'+extra).check();
+  assert.equal(await page.locator('#fluent-'+extra).isChecked(),true);
+  await page.locator('#language-form button[type="submit"]').click();
+  await page.locator('#language-dialog').waitFor({state:'hidden'});
   await app.close();
   app = undefined;
   app = await launch();
   const restarted = await app.firstWindow();
   await restarted.waitForFunction(lang => document.documentElement.lang === lang,locales[chosen],{ timeout:5000 });
   assert.equal(await restarted.evaluate(async () => (await (await fetch('/api/interface')).json()).locale),chosen);
+  assert.deepEqual(await restarted.evaluate(async () => (await fetch('/api/languages')).json()),{ primary:chosenPrimary,fluent:[extra] });
 });
 
 test('Electron on Mac saves the pending draft text and attachment before the native Quit action',

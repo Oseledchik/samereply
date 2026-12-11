@@ -519,7 +519,7 @@ export function createApp({ store, translation, direct, antigravity, claude, cla
     } };
 }
 
-export async function startDialog({ profile, voiceData, legacyVoiceData, allowVoiceInstall = false, codec, sessionToken, port = 4318, resume = true, prepare, demoLocale, practice, initialLocale, onInterfaceChange }) {
+export async function startDialog({ profile, voiceData, legacyVoiceData, allowVoiceInstall = false, codec, sessionToken, port = 4318, resume = true, prepare, demoLocale, practice, initialLocale, initialPrimaryLanguage, onInterfaceChange }) {
   let service;
   const server = createServer((req, res) => service ? service.app(req, res) : res.writeHead(503).end());
   await new Promise((ok,reject) => {
@@ -533,7 +533,7 @@ export async function startDialog({ profile, voiceData, legacyVoiceData, allowVo
       service = createApp({ store, sessionToken, ...(practice ? practiceChat(store,demoLocale,practice) : reviewChat(store,demoLocale,false)) });
     } else {
       await prepare?.();
-      store = openStore(workspaceFile(profile));
+      store = openStore(workspaceFile(profile),initialPrimaryLanguage);
       if (initialLocale && !store.getSetting('interface_locale')) store.setSetting('interface_locale',initialLocale);
       const secrets = join(profile,'Connections');
       const agentWork = join(profile,'agent-run');
