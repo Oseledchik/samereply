@@ -36,9 +36,12 @@ let view = 'pipeline', activeContact, deleteTarget, addressKind, onlyNeedsReply 
 let guideState = 'hidden', guideBoardEmpty = false;
 let tourActive = false, tourStep = 'translator', translatorReady = false;
 const layoutKey = 'dialog.pipeline-layout';
-let pipelineLayout = 'columns';
+let pipelineLayout = 'list';
 let layoutChanged = false;
-try { if (localStorage.getItem(layoutKey) === 'list') pipelineLayout = 'list'; } catch { /* Use columns if storage is unavailable. */ }
+try {
+  const savedLayout = localStorage.getItem(layoutKey);
+  if (savedLayout === 'columns' || savedLayout === 'list') pipelineLayout = savedLayout;
+} catch { /* Use the default if storage is unavailable. */ }
 let reading, readFrame;
 
 function composition(id = active) {
@@ -236,7 +239,7 @@ function updateChatListTone(row, now) {
   row.toggleAttribute('data-stale', last > 0 && now - last >= staleAfter);
 }
 const inactiveGroup = c => !!c?.group_jid && !c.group_since;
-const usesChatDock = () => view === 'groups' || view === 'pipeline' && pipelineLayout === 'list';
+const usesChatDock = () => !reviewDemo && (view === 'groups' || view === 'pipeline' && pipelineLayout === 'list');
 function listRow(id) {
   return id ? $('chat-list').querySelector(`[data-contact="${CSS.escape(id)}"] .chat-list-row`) : null;
 }

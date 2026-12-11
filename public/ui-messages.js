@@ -140,7 +140,7 @@ export const uiMessages = [
   ["Колонки","Columns","Columnas","Colunas","Colonnes"],
   ["Список","List","Lista","Lista","Liste"],
   ["Требуют ответа","Needs a reply","Pendientes de respuesta","Aguardando resposta","En attente de réponse"],
-  ["+ Колонка","+ Column","+ Columna","+ Coluna","+ Colonne"],
+  ["Добавить колонку","Add column","Añadir columna","Adicionar coluna","Ajouter une colonne"],
   ["Выбери переписку","Choose a chat","Elegí una conversación","Escolha uma conversa","Choisissez une conversation"],
   ["Статус","Status","Estado","Status","Statut"],
   ["Все","All","Todos","Todos","Tous"],

@@ -390,7 +390,7 @@ test('Electron on Mac saves the pending draft text and attachment before the nat
     });
     return response.json();
   });
-  await page.locator('.contact-card').getByText('Draft quit test',{ exact:true }).click();
+  await page.locator('#chat-list').getByText('Draft quit test',{ exact:true }).click();
   await page.locator('#compose-attach:not([disabled])').waitFor();
   assert.equal(await page.evaluate(() => {
     const read = FileReader.prototype.readAsDataURL;
@@ -451,7 +451,7 @@ test('Electron on Mac waits for an email before quitting and records the result'
         await post('/email/connect',{ address:'owner@example.com',password:'test-only',imapHost:'imap.example.com',smtpHost:'smtp.example.com' });
         return post('/contacts',{ name:'Test reply',email:'test@example.com',left_lang:'ru',right_lang:'ru' });
       });
-      await page.locator('.contact-card').getByText('Test reply',{exact:true}).click();
+      await page.locator('#chat-list').getByText('Test reply',{exact:true}).click();
       await page.locator('#compose-text').fill('Тест письма при выходе');
       await page.getByRole('button',{name:'Отправить',exact:true}).click();
       await page.waitForFunction(async id => (await (await fetch('/api/chats/'+id)).json()).messages[0]?.state === 'sending',contact.id);

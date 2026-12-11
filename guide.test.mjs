@@ -112,6 +112,38 @@ createInterface({input:process.stdin}).on('line', line => {
 
 const guideState = page => page.evaluate(async () => (await (await fetch('/api/guide')).json()).state);
 
+test('Mac board starts in List with icons and remembers Columns with the add button', native, async t => {
+  const run = await nativeGuide(t);
+  let page = await run.start();
+  await page.locator('#welcome-language').selectOption('en');
+  await page.getByRole('button',{ name:'Not now',exact:true }).click();
+  await page.locator('#list-view').waitFor();
+  for (const [id,label,pressed] of [['columns','Columns','false'],['list','List','true']]) {
+    const button = page.getByRole('button',{ name:label,exact:true });
+    assert.equal(await button.getAttribute('id'),'layout-'+id);
+    assert.equal(await button.getAttribute('aria-pressed'),pressed);
+    assert.equal(await button.locator('svg').isVisible(),true);
+    assert.equal((await button.textContent()).trim(),'');
+  }
+  const add = () => page.locator('#lane-open');
+  assert.equal(await add().isVisible(),false);
+  await Promise.all([
+    page.waitForResponse(response => response.url().endsWith('/api/layout')
+      && response.request().method() === 'POST' && response.ok()),
+    page.getByRole('button',{ name:'Columns',exact:true }).click(),
+  ]);
+  await add().waitFor();
+  assert.equal(await add().getAttribute('title'),'Add column');
+  await add().click();
+  const dialog = page.locator('#lane-dialog');
+  await dialog.getByText('New column',{ exact:true }).waitFor();
+  await page.keyboard.press('Escape');
+  await page.evaluate(() => localStorage.removeItem('dialog.pipeline-layout'));
+  page = await run.restart();
+  await add().waitFor();
+  assert.equal(await page.locator('#layout-columns').getAttribute('aria-pressed'),'true');
+});
+
 test('Mac tour counts the Antigravity setup once and each forward click reaches the next screen', { ...native,timeout:45_000 }, async t => {
   const run = await nativeGuide(t);
   let board = await run.start();

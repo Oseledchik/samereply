@@ -864,7 +864,7 @@ test('Chrome: ChatGPT reconnect opens the existing sign-in flow and keeps the dr
     await route.fulfill({status:302,headers:{Location:cb.href}});
   });
   await page.goto(f.url);
-  const card = page.locator('.contact-card').getByText('ChatGPT reconnect test',{exact:true});
+  const card = page.locator('#chat-list').getByText('ChatGPT reconnect test',{exact:true});
   await card.click();
   const text = page.locator('#compose-text');
   const value = 'Привет, как дела?';
@@ -1079,7 +1079,7 @@ test('Chrome: start personal Google sign-in, choose thinking, and translate only
   await page.locator('#translator-indicator').getByText('Antigravity · Gemini Choice · Высокий (High)').waitFor();
   await page.reload();
   await page.locator('#translator-indicator').getByText('Antigravity · Gemini Choice · Высокий (High)').waitFor();
-  await page.locator('#board').getByRole('button',{name:/Ana/}).click();
+  await page.locator('#chat-list').getByRole('button',{name:/Ana/}).click();
   await page.locator('#compose-text').fill('Привет');
   await page.clock.install();
   await page.clock.fastForward(5000);
@@ -2019,7 +2019,7 @@ test('Chrome: WhatsApp voice has a player, microphone adds text to the draft in 
   let audioRequests = 0;
   page.on('request',request => { if (request.resourceType() === 'media') audioRequests++; });
   await page.goto(f.url);
-  await page.locator('.contact-card').getByText('Ana',{ exact:true }).click();
+  await page.locator('#chat-list').getByText('Ana',{ exact:true }).click();
   const chat = page.locator('#chat'), box = chat.locator('#compose-text');
   await chat.getByText('El pedido está listo.',{ exact:true }).waitFor();
   await chat.getByText('Заказ готов.',{ exact:true }).waitFor();
@@ -2063,7 +2063,7 @@ test('Chrome: WhatsApp voice has a player, microphone adds text to the draft in 
   assert.equal(f.sent.length + f.mailed.length,0);
   await play.click();
   await pause.waitFor();
-  await page.keyboard.press('Escape');
+  await chat.getByRole('button',{ name:'Закрыть переписку' }).click();
   await page.waitForFunction(() => !document.querySelector('#chat').open && document.querySelector('.voice-player audio').paused);
 });
 
@@ -2749,6 +2749,7 @@ test('Chrome: open at the first unread message and keep unseen messages unread',
   t.after(() => browser.close());
   const page = await browser.newPage({ viewport:{ width:920, height:620 } });
   await page.goto(f.url);
+  await page.locator('#layout-columns').click();
   const card = page.getByRole('button', { name:/Ana.*12025550101/ });
   const badge = page.locator('.contact-card .unread-count');
   await badge.getByText('15', { exact:true }).waitFor();
@@ -2784,7 +2785,7 @@ test('Chrome: open at the first unread message and keep unseen messages unread',
   assert.ok(await list.evaluate(node => node.scrollHeight - node.scrollTop - node.clientHeight) <= 1);
 });
 
-test('Chrome: list view persists, shows unread and reacts only to new messages, without changing columns or archive', { skip:!process.env.BROWSER_DRIVER }, async t => {
+test('Chrome: list is the default, shows unread, and preserves the chosen layout across reloads', { skip:!process.env.BROWSER_DRIVER }, async t => {
   const { chromium } = await import(process.env.BROWSER_DRIVER);
   const f = await fixture(t);
   const older = await f.call('/contacts', { number:inbound.number, name:'Ana', right_lang:'en' });
@@ -2804,8 +2805,8 @@ test('Chrome: list view persists, shows unread and reacts only to new messages, 
   const view = page.getByRole('group',{ name:'Вид переписок' });
   const columns = view.getByRole('button',{ name:'Колонки',exact:true });
   const list = view.getByRole('button',{ name:'Список',exact:true });
-  assert.equal(await columns.getAttribute('aria-pressed'),'true');
-  await list.click();
+  assert.equal(await list.getAttribute('aria-pressed'),'true');
+  assert.equal(await columns.getAttribute('aria-pressed'),'false');
   const cards = page.locator('#chat-list .chat-list-row');
   const names = () => cards.locator('b').allTextContents();
   const bia = cards.filter({ hasText:'Second message from Bia.' });
@@ -2858,6 +2859,11 @@ test('Chrome: list view persists, shows unread and reacts only to new messages, 
   await page.locator('#board').getByText('В работе',{ exact:true }).waitFor();
   assert.equal(await columns.getAttribute('aria-pressed'),'true');
   assert.equal(await page.locator('#lane-open').isVisible(),true);
+  await list.click();
+  await page.reload();
+  await phone.waitFor();
+  assert.equal(await list.getAttribute('aria-pressed'),'true');
+  assert.equal(await page.locator('#lane-open').isVisible(),false);
 });
 
 test('Chrome: keep read-but-unanswered chats, merge explicitly, and reply to an older email', { skip:!process.env.BROWSER_DRIVER }, async t => {
@@ -3037,6 +3043,7 @@ test('Chrome: original and translation align line by line in equally sized boxes
   page.setDefaultTimeout(5000);
   await page.goto(f.url);
   const contact = container => page.locator(container).getByRole('button',{ name:/Ana/ });
+  await page.locator('#layout-columns').click();
   assert.equal(await contact('#board').getByRole('img',{ name:'WhatsApp' }).getAttribute('src'),'/icons/whatsapp.svg');
   await contact('#board').click();
   const chat = page.locator('#chat');
@@ -3153,6 +3160,7 @@ test('Chrome: one arrow previews, a whitespace edit disarms sending, and the gre
   const page = await browser.newPage({ viewport:{ width:1280, height:830 } });
   page.setDefaultTimeout(50000);
   await page.goto(url);
+  await page.locator('#layout-columns').click();
   await page.getByRole('button', { name:'Настройки' }).click();
   await page.getByText('Через установленный Codex', { exact:true }).click();
   await page.getByRole('button', { name:'Отключить перевод' }).click();
@@ -3240,7 +3248,7 @@ test('Chrome: language markers track the current pair and keep the pair used by 
   const page = await browser.newPage();
   page.setDefaultTimeout(5000);
   await page.goto(f.url);
-  const open = () => page.locator('#board').getByRole('button',{ name:/Ana.*12025550101/ }).click();
+  const open = () => page.locator('#chat-list').getByRole('button',{ name:/Ana.*12025550101/ }).click();
   await open();
   const transcript = page.locator('#messages');
   await page.locator('#chat-number').getByText(inbound.number,{ exact:true }).waitFor();
@@ -3273,6 +3281,7 @@ test('Chrome: smileys insert at the cursor in both chat views without sending', 
   const page = await browser.newPage({ viewport:{ width:1100,height:800 } });
   page.setDefaultTimeout(5000);
   await page.goto(f.url);
+  await page.locator('#layout-columns').click();
   await page.locator('#board').getByRole('button',{ name:/Ana/ }).click();
   const chat = page.locator('#chat');
   const box = chat.locator('#compose-text');
@@ -3491,7 +3500,7 @@ test('Chrome: removing a file during its read never saves the discarded version'
     FileReader.prototype.readAsDataURL = function(file) { window.finishRead = () => read.call(this,file); };
   });
   await page.goto(f.url);
-  await page.locator('.contact-card').getByText('Ana',{ exact:true }).click();
+  await page.locator('#chat-list').getByText('Ana',{ exact:true }).click();
   await page.locator('#compose-attach:not([disabled])').waitFor();
   const box = page.locator('#compose-text');
   await box.fill('Ответ с файлом');
@@ -3528,7 +3537,7 @@ test('Chrome: direct and manual-agent drafts restore without pressing the arrow,
   page.setDefaultTimeout(6000);
   await page.goto(f.url);
   const saved = () => page.waitForFunction(() => document.querySelector('#compose-save-status').textContent === 'Черновик сохранён');
-  const open = name => page.locator('.contact-card').getByText(name,{ exact:true }).click();
+  const open = name => page.locator('#chat-list').getByText(name,{ exact:true }).click();
   const box = page.locator('#compose-text');
   await open('Ana');
   await page.getByRole('button', { name:'Ответить', exact:true }).click();
@@ -3569,7 +3578,7 @@ test('Chrome: the end of a long incoming message is in the chat even without tra
   const page = await browser.newPage();
   page.setDefaultTimeout(6000);
   await page.goto(f.url);
-  await page.locator('.contact-card').getByText('Ana',{ exact:true }).click();
+  await page.locator('#chat-list').getByText('Ana',{ exact:true }).click();
   await page.getByText('Оригинал сохранён целиком. Сообщение слишком длинное для перевода в SameReply.').waitFor();
   assert.equal(await page.locator('#messages .bubble p').textContent(),body);
 });
@@ -3716,7 +3725,7 @@ test('Chrome: language settings, direct English reply, manual translation, and a
   await page.getByRole('button',{ name:'Закрыть настройки' }).click();
   f.emailHooks.onMessage({ email:'ana@example.com', name:'Ana', providerId:'english-order',
     body:'I need some things from you, can you help me with this?' });
-  await page.locator('.contact-card').getByText('Ana',{ exact:true }).click();
+  await page.locator('#chat-list').getByText('Ana',{ exact:true }).click();
   const left = page.locator('#left-lang'), right = page.locator('#right-lang');
   const chat = page.locator('#chat');
   await chat.getByText('I need some things from you, can you help me with this?',{ exact:true }).waitFor();
@@ -3756,6 +3765,7 @@ test('Chrome: add WhatsApp to an email card and switch the outgoing channel', { 
   const page = await browser.newPage();
   page.setDefaultTimeout(5000);
   await page.goto(f.url);
+  await page.locator('#layout-columns').click();
   const card = page.locator('.contact-card').filter({ hasText:'Ana' });
   assert.equal(await card.getByRole('img',{ name:'Почта' }).getAttribute('src'),'/icons/email.svg');
   await card.getByText('Ana', { exact:true }).click();
@@ -3934,7 +3944,10 @@ test('Chrome: add column, configure email, switch channels, drag to archive, and
   const page = await browser.newPage({ viewport:{ width:1170, height:780 } });
   page.setDefaultTimeout(5000);
   await page.goto(url);
-  await page.getByRole('button',{ name:'Колонка' }).click();
+  await page.getByRole('button',{ name:'Колонки',exact:true }).click();
+  const add = page.getByRole('button',{ name:'Добавить колонку',exact:true });
+  assert.equal(await add.getAttribute('title'),'Добавить колонку');
+  await add.click();
   await page.locator('#lane-form input').fill('Перезвонить');
   await page.getByRole('button',{ name:'Сохранить', exact:true }).click();
   await page.getByRole('heading',{ name:'Перезвонить' }).waitFor();
