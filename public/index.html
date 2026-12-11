@@ -118,6 +118,7 @@
     <footer class="actions help-footer">
       <span id="help-progress" role="status"></span>
       <button type="button" class="button primary" id="help-tour">Запустить показ</button>
+      <button type="button" class="button" id="help-restart-tour">Начать заново</button>
       <button type="button" class="button quiet" id="help-hide">Скрыть обучение</button>
     </footer>
   </section>
@@ -390,6 +391,10 @@
       <p id="openai-summary"></p>
       <p id="openai-report" role="status"></p>
       <p>Нажми «Готово», чтобы использовать эти настройки.</p>
+    </section>
+    <section class="ai-result" id="openai-tour-review" hidden>
+      <p id="openai-review-selection"></p>
+      <p id="openai-review-note"></p>
     </section>
     <p class="form-error" role="alert" tabindex="-1" hidden></p>
     <footer class="actions ai-actions">

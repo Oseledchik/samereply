@@ -574,7 +574,7 @@ const effortLabels = { '':'По умолчанию', none:'Без размышл
 const desktop = window.dialogDesktop;
 const welcomeGuide = $('welcome-guide');
 let reviewDemo, reviewSent = false, reviewHadPreview = false, guideBusy = false;
-let reviewCoachHidden = false, tourSave = Promise.resolve();
+let reviewCoachHidden = false, tourSave = Promise.resolve(), reviewTranslatorSteps = false;
 const coach = createCoach();
 function presentTour() {
   const index = tourSteps.findIndex(step => step.id === tourStep);
@@ -589,7 +589,7 @@ function presentTour() {
   const number = tourStep === 'translator' ? 1 : index + aiPages.length;
   coach.show({ ...step, title:lesson.text[getLanguage()][0], message:step.hints[getLanguage()],
     backToBoard:t('Закрой это окно, чтобы увидеть нужную кнопку.'), count:t('Шаг {0}',number),
-    close:pauseTour, prev:index > 1 ? () => navigateTour(index-1) : null,
+    close:pauseTour, prev:index === 1 ? () => openTranslatorReview(3) : index > 1 ? () => navigateTour(index-1) : null,
     next:connect ? () => void openAISettings() : () => navigateTour(index+1),
     nextLabel:connect ? t('Настроить переводчик') : !practiceButton.hidden ? t('Пропустить') :
       index === tourSteps.length-1 ? t('Завершить обучение') : undefined });
@@ -608,13 +608,14 @@ function advanceFromTranslator() {
   navigateTour(1);
   return true;
 }
-async function startTour() {
+async function startTour(restart = false) {
   await refreshStatus();
-  const index = tourSteps.findIndex(step => step.id === tourStep);
+  const index = restart ? 0 : tourSteps.findIndex(step => step.id === tourStep);
   tourActive = true;
   if (index <= 1) {
     navigateTour(translatorReady ? 1 : 0);
     if (!translatorReady) await openAISettings();
+    else if (restart) openTranslatorReview(0);
   } else navigateTour(index);
 }
 async function setGuideVisibility(state) {
@@ -674,6 +675,7 @@ if (desktop) {
   }
   $('guide-link').onclick = () => void startTour();
   $('help-tour').onclick = () => { $('help-guide').close(); void startTour(); };
+  $('help-restart-tour').onclick = () => { $('help-guide').close(); void startTour(true); };
   $('tour-demo-open').onclick = e => void execute(e.currentTarget,() => desktop.openPractice(tourStep === 'files'));
   desktop.onPracticeCompleted(mode => {
     if (tourActive && tourStep === (mode === 'files' ? 'files' : 'demo')) navigateTour(tourSteps.findIndex(step => step.id === tourStep)+1);
@@ -857,13 +859,13 @@ async function refreshStatus() {
     $('device-code').textContent = codexLogin.code || '';
     $('translation-progress').textContent = localizedError(codexLogin.message) || (codexLogin.state === 'starting' ? t('Запрашиваем код у OpenAI…') : '');
     $('translation-progress').hidden = !$('translation-progress').textContent;
-    if (waitingBrowserSignIn && aiMode === 'chatgpt' && aiDialog.open && aiStep === 1 &&
+    if (!reviewTranslatorSteps && waitingBrowserSignIn && aiMode === 'chatgpt' && aiDialog.open && aiStep === 1 &&
         (hasConnection() || aiState?.message)) {
       waitingBrowserSignIn = false;
       if (hasConnection()) void enterModels();
       else showAIStep(1);
     }
-    if (aiDialog.open && aiMode === 'chatgpt' && aiStep === 2 && aiState?.chatgptReconnect) showAIStep(1);
+    if (!reviewTranslatorSteps && aiDialog.open && aiMode === 'chatgpt' && aiStep === 2 && aiState?.chatgptReconnect) showAIStep(1);
     if (tourActive && practiceChanged && !advanceFromTranslator()) presentTour();
     if (was !== previewProvider() && chat.open) { showComposePreview(); schedulePreview(); }
     return aiState;
@@ -888,8 +890,9 @@ function showAIStep(step) {
   modelVersion++;
   formError(aiDialog);
   for (const [index,id] of aiPages.entries()) {
-    $(id).hidden = step !== index;
+    $(id).hidden = reviewTranslatorSteps || step !== index;
   }
+  $('openai-tour-review').hidden = !reviewTranslatorSteps;
   const title = $('openai-title');
   $('openai-step').textContent = t('Шаг {0}',step+1);
   title.textContent = [t('Способ подключения'),t('Подключение'),t('Модель и размышление'),t('Переводчик настроен')][step];
@@ -904,6 +907,22 @@ function showAIStep(step) {
   aiNext.type = 'button';
   aiNext.disabled = false;
   aiNext.textContent = t('Далее');
+  if (reviewTranslatorSteps) {
+    const mode = aiState?.mode;
+    const provider = agentNames[mode] || (isKeyMode(mode) ? `${keyNames[mode]} API` : mode === 'chatgpt' ? 'ChatGPT' : 'Codex');
+    const model = aiState?.model ? `${aiState.name || aiState.model} · ${effortLabel(aiState.effort || '')}` : '';
+    $('openai-review-selection').textContent = model && step >= 2 ? `${provider} · ${model}` : provider;
+    $('openai-review-note').textContent = t([
+      'Это выбранный способ подключения.',
+      'Переводчик уже подключён. Повторный вход не нужен.',
+      'Здесь показаны сохранённые настройки. Новый перевод не запускается.',
+      'Настройки уже сохранены. Нажми «Готово», чтобы вернуться к демочату.',
+    ][step]);
+    if (step === 0) aiBack.textContent = t('Закрыть');
+    if (step === 3) aiNext.textContent = t('Готово');
+    title.focus();
+    return;
+  }
   if (step === 1) {
     const linked = hasConnection();
     keyForm.hidden = !isKeyMode(aiMode) || !!linked;
@@ -1012,10 +1031,19 @@ async function openAISettings(resume = false) {
   for (const radio of aiDialog.querySelectorAll('[name=openai-method]')) radio.checked = radio.value === aiMode;
   aiChoices = [];
   aiCheck = undefined;
+  reviewTranslatorSteps = false;
   aiDialog.showModal();
   if (tourActive) presentTour();
   showAIStep(resume ? hasConnection() ? 2 : 1 : 0);
   if (resume && hasConnection()) await showModels();
+}
+function openTranslatorReview(step) {
+  if (aiDialog.open) return;
+  if (!translatorReady) { navigateTour(0); void openAISettings(); return; }
+  reviewTranslatorSteps = true;
+  aiDialog.showModal();
+  presentTour();
+  showAIStep(step);
 }
 $('openai-open').onclick = () => void openAISettings();
 $('chatgpt-reconnect').onclick = () => void openAISettings(true);
@@ -1029,6 +1057,7 @@ function enterModels(models) {
 }
 aiDialog.addEventListener('close', () => {
   agentConnection?.abort(); $('openai-key').value = ''; modelVersion++; aiCheck = undefined;
+  reviewTranslatorSteps = false;
   if (tourActive && !advanceFromTranslator()) presentTour();
 });
 aiBack.onclick = () => {
@@ -1059,6 +1088,11 @@ async function loadAgentConnection(signIn) {
 agentExistingLogin.onclick = () => void loadAgentConnection(false);
 aiNext.onclick = () => {
   if (aiNext.type === 'submit') return;
+  if (reviewTranslatorSteps) {
+    if (aiStep === aiPages.length-1) aiDialog.close();
+    else showAIStep(aiStep+1);
+    return;
+  }
   if (!aiStep) {
     const choice = aiDialog.querySelector('[name=openai-method]:checked').value;
     if (aiMode !== choice) { aiMode = choice; aiChoices = []; }

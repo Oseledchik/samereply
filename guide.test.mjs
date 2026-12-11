@@ -159,6 +159,35 @@ test('Mac tour counts the Antigravity setup once and each forward click reaches 
   await board.locator('#guide-link').click();
   await board.locator('#coach-count').getByText('Step 5',{exact:true}).waitFor();
   assert.equal(await board.locator('#openai-dialog').isVisible(),false);
+  const translationCalls = [];
+  const recordTranslationCall = req => {
+    if (new URL(req.url()).pathname.startsWith('/api/translation/')) translationCalls.push(req.method());
+  };
+  board.on('request',recordTranslationCall);
+  const replay = board.locator('#openai-dialog[open]');
+  const replayStep = number => replay.locator('#openai-step').getByText('Step '+number,{exact:true}).waitFor();
+  await board.locator('#coach-prev').click();
+  await replayStep(4);
+  await replay.getByText('Antigravity · Gemini Test · High',{exact:true}).waitFor();
+  for (const number of [3,2,1]) {
+    await replay.getByRole('button',{name:'Back',exact:true}).click();
+    await replayStep(number);
+  }
+  for (const number of [2,3,4]) {
+    await replay.getByRole('button',{name:'Next',exact:true}).click();
+    await replayStep(number);
+  }
+  await replay.getByRole('button',{name:'Done',exact:true}).click();
+  await board.locator('#coach-count').getByText('Step 5',{exact:true}).waitFor();
+  await board.locator('#help-open').click();
+  await board.locator('#help-restart-tour').click();
+  await replayStep(1);
+  await replay.getByRole('button',{name:'Close',exact:true}).click();
+  await board.locator('#coach-count').getByText('Step 5',{exact:true}).waitFor();
+  const preserved = await board.evaluate(async () => (await (await fetch('/api/status')).json()).antigravity.selection);
+  assert.deepEqual(preserved,{ model:'gemini-test',name:'Gemini Test',effort:'high' });
+  assert.deepEqual(translationCalls,[]);
+  board.off('request',recordTranslationCall);
   const demo = await run.openDemo(() => board.locator('#tour-demo-open').click());
   await demo.locator('#context-coach:popover-open').getByText(/Write your own text/).waitFor();
   assert.equal(await demo.locator('#review-samples button').count(),0);
