@@ -144,7 +144,7 @@ test('Mac board starts in List with icons and remembers Columns with the add but
   assert.equal(await page.locator('#layout-columns').getAttribute('aria-pressed'),'true');
 });
 
-test('Mac tour counts the Antigravity setup once and each forward click reaches the next screen', { ...native,timeout:45_000 }, async t => {
+test('Mac tour walks through every step, dismisses unused windows and preserves unfinished forms', { ...native,timeout:45_000 }, async t => {
   const run = await nativeGuide(t);
   let board = await run.start();
   await board.locator('#welcome-guide').waitFor();
@@ -260,11 +260,14 @@ test('Mac tour counts the Antigravity setup once and each forward click reaches 
   assert.ok(await board.locator('#settings').evaluate(el =>
     el.getBoundingClientRect().bottom <= document.getElementById('context-coach').getBoundingClientRect().top));
   await run.widen();
+  await board.locator('#language-open[data-coach-focus]').click();
+  await board.locator('#primary-language[data-coach-focus]').waitFor();
+  await board.locator('#coach-next').click();
+  await board.locator('#language-dialog').waitFor({state:'hidden'});
   if (process.arch === 'arm64') {
-    await board.locator('#coach-next').click();
     await board.locator('#voice-install[data-coach-focus]').waitFor();
     assert.equal((await board.evaluate(async () => (await (await fetch('/api/status')).json()).voiceInstall)),'idle');
-  } else await board.locator('#coach-next').click();
+  }
   await board.locator('#coach-next').click();
   const filesDemo = await run.openDemo(() => board.locator('#tour-demo-open').click());
   await filesDemo.locator('#compose-attach[data-coach-focus]').waitFor();
@@ -291,8 +294,10 @@ test('Mac tour counts the Antigravity setup once and each forward click reaches 
   await board.locator('#settings-open').click();
   await board.locator('#wa-connect[data-coach-focus]').waitFor();
   await board.locator('#coach-next').click();
-  await board.locator('#contact-open[data-coach-focus]').waitFor();
+  await board.locator('#contact-open[data-coach-focus]').click();
+  await board.locator('#contact-form [name="number"][data-coach-focus]').waitFor();
   await board.locator('#coach-next').click();
+  await board.locator('#contact-dialog').waitFor({state:'hidden'});
   await board.locator('#settings-open[data-coach-focus]').click();
   await board.locator('#email-open[data-coach-focus]').click();
   const email = board.locator('#email-dialog');
@@ -301,6 +306,49 @@ test('Mac tour counts the Antigravity setup once and each forward click reaches 
   await board.locator('#coach-next').click();
   assert.equal(await email.isVisible(),true);
   assert.equal(await address.inputValue(),'unfinished');
+  await email.locator('[data-close]').click();
+  await board.locator('#address-book-open[data-coach-focus]').click();
+  assert.equal(await board.locator('#settings').isVisible(),false);
+  await board.locator('#book-import-wa[data-coach-focus]').waitFor();
+  await board.locator('#book-import-file').click();
+  await board.locator('#book-file-choose[data-coach-focus]').waitFor();
+  await board.locator('#coach-next').click();
+  await board.locator('#book-file-dialog').waitFor({state:'hidden'});
+  await board.locator('#groups-open[data-coach-focus]').click();
+  await board.route('**/api/whatsapp/groups/list',route => route.fulfill({
+    json:[{jid:'12345@g.us',name:'Test group'}],
+  }));
+  await board.locator('#group-add[data-coach-focus]').click();
+  await board.locator('#group-choice[data-coach-focus]').waitFor();
+  await board.locator('#coach-next').click();
+  await board.locator('#group-dialog').waitFor({state:'hidden'});
+  await board.locator('#pipeline-open[data-coach-focus]').click();
+  await board.locator('#contact-open[data-coach-focus]').waitFor();
+  await board.locator('#coach-next').click();
+  await board.locator('#pipeline-layout[data-coach-focus]').waitFor();
+  await board.locator('#coach-next').click();
+  await board.locator('#settings-open[data-coach-focus]').click();
+  await board.locator('#workspace-save[data-coach-focus]').waitFor();
+  await board.locator('#coach-prev').click();
+  await board.locator('#pipeline-layout[data-coach-focus]').waitFor();
+  assert.equal(await board.locator('#settings').isVisible(),false);
+  await board.locator('#coach-next').click();
+  await board.locator('#settings-open[data-coach-focus]').click();
+  await board.locator('#workspace-save[data-coach-focus]').waitFor();
+  await board.locator('#coach-next').click();
+  await board.locator('#help-open[data-coach-focus]').waitFor();
+  assert.equal(await board.locator('#settings').isVisible(),false);
+  for (let index = tourSteps.length - 2; index >= 1; index--) {
+    await board.locator('#coach-prev').click();
+    await board.locator('#coach-message').getByText(tourSteps[index].hints.en,{exact:true}).waitFor();
+  }
+  for (let index = 2; index < tourSteps.length; index++) {
+    await board.locator('#coach-next').click();
+    await board.locator('#coach-message').getByText(tourSteps[index].hints.en,{exact:true}).waitFor();
+  }
+  await board.locator('#coach-next').click();
+  await board.locator('#context-coach:popover-open').waitFor({state:'hidden'});
+  await board.waitForFunction(async () => (await (await fetch('/api/guide')).json()).tour === 'done');
 });
 
 test('Mac Not now leaves a quiet link, even after restarting', native, async t => {

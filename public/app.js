@@ -5,7 +5,7 @@ import { parseMailConfig } from './mail-discovery.js';
 import { defaultLanguagePreferences, languages as langs } from './languages.js';
 import { maxIncomingTranslationChars } from './message-limits.js';
 import { createHelpGuide } from './help-guide.js';
-import { createCoach } from './coach.js';
+import { activeModal, createCoach } from './coach.js';
 import { guideLessons } from './guide-content.js';
 import { tourSteps } from './tour-content.js';
 import { bindStaticText, getLanguage, getLocale, isInterfaceLanguage, localizedError, setLanguage, t } from './i18n.js';
@@ -579,6 +579,34 @@ const welcomeGuide = $('welcome-guide');
 let reviewDemo, reviewSent = false, reviewHadPreview = false, guideBusy = false;
 let reviewCoachHidden = false, tourSave = Promise.resolve(), reviewTranslatorSteps = false;
 const coach = createCoach();
+const tourDialogs = new Set(['settings','language-dialog','contact-dialog','email-dialog','group-dialog',
+  'book-file-dialog','wa-import-dialog','address-dialog','merge-dialog','lane-dialog','chat']);
+const editedTourDialogs = new WeakSet();
+let tourBlocker;
+document.addEventListener('input', ({ target }) => {
+  if (!target.form) return;
+  const modal = target.closest('dialog:modal');
+  if (modal !== chat && tourDialogs.has(modal?.id)) editedTourDialogs.add(modal);
+});
+document.addEventListener('close', ({ target }) => {
+  editedTourDialogs.delete(target);
+  if (tourActive && tourBlocker === target) revealTourStep(tourSteps.find(step => step.id === tourStep));
+}, true);
+function revealTourStep(step) {
+  tourBlocker = undefined;
+  for (let modal = activeModal(); modal; modal = activeModal()) {
+    if (step?.targets.some(selector => [...modal.querySelectorAll(selector)]
+      .some(target => target.checkVisibility({checkVisibilityCSS:true})))) return;
+    const draft = modal === chat && composition();
+    if (!tourDialogs.has(modal.id) || editedTourDialogs.has(modal) || modal === chat &&
+      (chat.inert || dictation || composingText || draft?.text || draft?.files.length || draft?.reply || draft?.pending)) {
+      tourBlocker = modal;
+      return;
+    }
+    modal.close();
+  }
+  if (step?.id === 'voice' && !$('voice-settings').hidden) settings.showModal();
+}
 function presentTour() {
   const index = tourSteps.findIndex(step => step.id === tourStep);
   const step = tourSteps[index];
@@ -597,14 +625,12 @@ function presentTour() {
     nextLabel:connect ? t('Настроить переводчик') : !practiceButton.hidden ? t('Пропустить') :
       index === tourSteps.length-1 ? t('Завершить обучение') : undefined });
 }
-function pauseTour() { tourActive = false; presentTour(); }
+function pauseTour() { tourActive = false; tourBlocker = undefined; presentTour(); }
 function navigateTour(index) {
   const next = tourSteps[index];
   const step = tourStep = next?.id ?? 'done';
   if (step === 'done') tourActive = false;
-  if (step === 'voice' && !$('voice-settings').hidden && !settings.open) settings.showModal();
-  const usesSettings = next?.targets.some(selector => selector.startsWith('#settings '));
-  if (!usesSettings && settings.open && !document.querySelector('dialog:modal:not(#settings)')) settings.close();
+  revealTourStep(next);
   tourSave = tourSave.then(() => api('/guide/tour',{step})).catch(showError);
   presentTour();
 }

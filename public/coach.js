@@ -4,6 +4,8 @@ const box = document.getElementById('context-coach');
 const $ = id => document.getElementById(id);
 const edge = 10;
 const clamp = (value,min,max) => Math.max(min,Math.min(value,max));
+export const activeModal = () =>
+  document.activeElement?.closest('dialog:modal') || [...document.querySelectorAll('dialog:modal')].at(-1);
 
 // Keep the bubble above its active dialog without trapping clicks or keyboard focus.
 export function createCoach() {
@@ -37,7 +39,7 @@ export function createCoach() {
   function position() {
     frame = 0;
     if (!step) return;
-    const modal = document.activeElement?.closest('dialog:modal') || [...document.querySelectorAll('dialog:modal')].at(-1);
+    const modal = activeModal();
     if (docked && docked !== modal) clearDock();
     const side = innerWidth >= 840;
     if (docked) docked.dataset.coachDock = side ? 'side' : 'bottom';
