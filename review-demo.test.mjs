@@ -1,0 +1,86 @@
+import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { startDialog } from './server.mjs';
+import { openStore } from './store.mjs';
+import { prepareWorkspace, workspaceFile } from './workspace.mjs';
+
+test('review chat translates, validates edits and simulates delivery without real channels', async t => {
+  const token = 'review-test';
+  const demo = await startDialog({ demoLocale:'en', sessionToken:Buffer.from(token), port:0 });
+  t.after(() => demo.stop());
+  const req = (path, body) => fetch(demo.origin+'/api'+path, { method:body ? 'POST' : 'GET',
+    headers:{ 'X-Dialog-Session':token, 'Content-Type':'application/json', Origin:demo.origin }, body:JSON.stringify(body) });
+  const json = async (path,body) => {
+    const res = await req(path,body);
+    const data = await res.json();
+    assert.equal(res.status,200,JSON.stringify(data));
+    return data;
+  };
+  assert.equal((await fetch(demo.origin+'/api/status')).status,403);
+  const { demo:{ id,samples }, whatsapp, email } = await json('/status');
+  assert.equal(whatsapp.state,'idle');
+  assert.equal(email.state,'idle');
+  const board = await json('/board');
+  assert.deepEqual(board.contacts.map(c => c.id),[id]);
+  const first = (await json('/chats/'+id)).messages[0];
+  assert.equal(first.left_text,'Hi! When can I pick up my order?');
+  for (const path of ['/whatsapp/connect','/email/discover','/email/connect','/translation/device/start','/contacts']) {
+    assert.equal((await req(path,{})).status,403);
+  }
+  assert.equal((await req(`/contacts/${id}/draft`,{ text:'Attached', attachments:[{ name:'private.txt',base64:'eA==' }] })).status,403);
+  const draft = text => json(`/contacts/${id}/draft`,{ text });
+  const translate = row => json(`/drafts/${row.id}/translate`,{ revision:row.revision, incremental:true });
+  const initial = await translate(await draft(samples[0]));
+  assert.equal(initial.right_text,'Tu pedido estará listo el viernes.');
+  const edit = await json(`/contacts/${id}/draft`,{ text:samples[1]+' Thanks!', previous:{ id:initial.id,revision:initial.revision } });
+  const ready = await translate(edit);
+  assert.equal(ready.right_text,'Tu pedido estará listo el sábado. ¡Gracias!');
+  const sent = await json(`/drafts/${ready.id}/send`,{ revision:ready.revision, checkRoute:true });
+  assert.equal(sent.state,'sent');
+  assert.ok((await json('/chats/'+id)).messages.some(m => m.left_text === 'Great, thank you!'));
+  const unsupported = await draft('Not a demo phrase.');
+  assert.equal((await req(`/drafts/${unsupported.id}/translate`,{revision:unsupported.revision})).status,422);
+  const next = await startDialog({ demoLocale:'en', sessionToken:Buffer.from(token), port:0 });
+  t.after(() => next.stop());
+  const nextBoard = await (await fetch(next.origin+'/api/board',{headers:{'X-Dialog-Session':token}})).json();
+  assert.equal(nextBoard.contacts.length,1);
+  assert.notEqual(nextBoard.contacts[0].id,id);
+});
+
+test('packaged SameReply on Mac opens the review chat and uses the production composer',
+  { skip:!process.env.SAMEREPLY_REVIEW_APP || !process.env.BROWSER_DRIVER, timeout:30_000 }, async t => {
+    const { _electron } = await import(process.env.BROWSER_DRIVER);
+    const root = mkdtempSync(join(tmpdir(),'samereply-review-test-'));
+    t.after(() => rmSync(root,{recursive:true,force:true}));
+    const profile = join(root,'Profile');
+    await prepareWorkspace(profile,null);
+    const store = openStore(workspaceFile(profile));
+    try { store.setSetting('guide_state','hidden'); }
+    finally { store.close(); }
+    const app = await _electron.launch({ executablePath:join(process.env.SAMEREPLY_REVIEW_APP,'Contents/MacOS/SameReply'),
+      env:{...process.env,DIALOG_DESKTOP_TEST_ROOT:root}, timeout:10_000 });
+    t.after(() => app.close());
+    const board = await app.firstWindow();
+    board.setDefaultTimeout(6000);
+    const opened = app.waitForEvent('window',{ timeout:6000 });
+    await board.locator('#review-open').click();
+    const demo = await opened;
+    demo.setDefaultTimeout(6000);
+    const messages = demo.locator('#messages');
+    await messages.getByText('Hi! When can I pick up my order?',{exact:true}).waitFor();
+    await demo.locator('#review-samples button').first().click();
+    await demo.locator('#compose-preview-content').getByText('Tu pedido estará listo el viernes.',{exact:true}).waitFor();
+    const arrow = demo.locator('#create-draft');
+    await demo.locator('#compose-text').fill('Your order will be ready on Saturday.');
+    assert.equal(await arrow.getAttribute('data-ready'),null);
+    await demo.locator('#compose-preview-content').getByText('Tu pedido estará listo el sábado.',{exact:true}).waitFor();
+    await demo.locator('#create-draft[data-ready]').click();
+    await messages.getByText('Great, thank you!',{exact:true}).waitFor();
+    assert.deepEqual(await board.evaluate(async () => (await (await fetch('/api/board')).json()).contacts),[]);
+    const closed = demo.waitForEvent('close');
+    await demo.locator('.chat-close').click();
+    await closed;
+  });

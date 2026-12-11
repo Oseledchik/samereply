@@ -1,0 +1,273 @@
+import { app, BrowserWindow, dialog, ipcMain, Menu, safeStorage, session, shell } from 'electron';
+import { randomBytes } from 'node:crypto';
+import { realpathSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join, sep } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
+import { fileURLToPath } from 'node:url';
+import { startDialog } from './server.mjs';
+import { exportWorkspace, prepareWorkspace, restoreWorkspace, workspaceFile } from './workspace.mjs';
+import { isInterfaceLanguage, translate } from './public/i18n.js';
+import packageInfo from './package.json' with { type:'json' };
+
+const local = path => fileURLToPath(new URL(path,import.meta.url));
+const testRoot = process.env.DIALOG_DESKTOP_TEST_ROOT;
+const appStore = packageInfo.distribution === 'mac-app-store';
+// Keep the original userData path and Safe Storage identity when changing the display name.
+app.setName(appStore ? 'SameReply' : 'Dialog');
+if (appStore) app.setPath('userData',join(app.getPath('appData'),'SameReply App Store'));
+if (testRoot) {
+  if (!realpathSync(testRoot).startsWith(realpathSync(tmpdir()) + sep)) throw new Error('Expected a temporary test profile.');
+  app.setPath('userData',testRoot);
+}
+process.umask(0o077);
+
+const profile = join(app.getPath('userData'),'Profile');
+const legacy = testRoot || app.isPackaged ? null : local('./data/');
+const voiceData = join(app.getPath('userData'),'Voice');
+const allowVoiceInstall = !appStore && process.platform === 'darwin' && process.arch === 'arm64';
+const secret = randomBytes(32).toString('base64url');
+const verifyStorage = () => {
+  if (!safeStorage.isEncryptionAvailable() ||
+      (process.platform === 'linux' && safeStorage.getSelectedStorageBackend() === 'basic_text')) {
+    throw new Error('Хранилище ключей системы недоступно.');
+  }
+};
+const codec = {
+  seal(value) { verifyStorage(); return safeStorage.encryptString(value); },
+  open(value) { verifyStorage(); return safeStorage.decryptString(value); },
+};
+let runtime, window, partition, demoWindow, demoRuntime, busy = false, exiting = false, quit = false;
+const label = key => translate(runtime?.locale() || 'ru',key);
+const appName = packageInfo.productName;
+
+function showWindow() { if (!exiting && window && !window.isDestroyed()) { window.show(); window.focus(); } }
+function installAppMenu() {
+  if (process.platform !== 'darwin') return;
+  Menu.setApplicationMenu(Menu.buildFromTemplate([
+    { label:appName, submenu:[
+      { label:label('О SameReply'), click() {
+        showWindow();
+        void window?.webContents.executeJavaScript("document.getElementById('about-open')?.click()").catch(() => {});
+      } },
+      { type:'separator' }, { role:'services' }, { type:'separator' },
+      { role:'hide', label:label('Скрыть SameReply') }, { role:'hideOthers' }, { role:'unhide' },
+      { type:'separator' }, { role:'quit', label:label('Выйти из SameReply') },
+    ] },
+    { role:'fileMenu' }, { role:'editMenu' },
+    { role:'viewMenu', submenu:[
+      { role:'reload' }, { role:'forceReload' }, { role:'toggleDevTools' }, { type:'separator' },
+      { role:'resetZoom' }, { role:'zoomIn' }, { role:'zoomOut' },
+    ] },
+    { role:'windowMenu' },
+    { role:'help', label:label('Помощь'), submenu:[
+      { label:label('Как пользоваться SameReply'), click() {
+        showWindow();
+        void window?.webContents.executeJavaScript("document.getElementById('guide-settings-open')?.click()").catch(() => {});
+      } },
+    ] },
+  ]));
+}
+async function start(port = testRoot || appStore ? 0 : 4318) {
+  const initialLocale = process.platform === 'darwin'
+    ? app.getPreferredSystemLanguages().map(tag => tag.split('-')[0].toLowerCase()).find(isInterfaceLanguage) ?? 'en'
+    : undefined;
+  return startDialog({ profile, voiceData, legacyVoiceData:legacy, allowVoiceInstall, codec, sessionToken:Buffer.from(secret), port, resume:!testRoot,
+    initialLocale, onInterfaceChange:installAppMenu,
+    prepare:() => prepareWorkspace(profile,legacy,codec) });
+}
+function installWindow() {
+  const { origin } = runtime;
+  partition = session.fromPartition('persist:dialog-window');
+  const preferences = { session:partition, sandbox:true, contextIsolation:true, nodeIntegration:false };
+  // The secret never reaches the renderer, the URL or any other session.
+  partition.webRequest.onBeforeSendHeaders({ urls:[origin+'/*'] }, (details,callback) => {
+    callback({ requestHeaders:{ ...details.requestHeaders,'X-Dialog-Session':secret } });
+  });
+  partition.setPermissionCheckHandler((_contents,permission,requestingOrigin,details) =>
+    permission === 'media' && requestingOrigin === origin && details.mediaType === 'audio');
+  partition.setPermissionRequestHandler((_contents,permission,callback,details) => callback(
+    permission === 'media' && details.isMainFrame && new URL(details.requestingUrl).origin === origin &&
+    details.mediaTypes?.length === 1 && details.mediaTypes[0] === 'audio'));
+  window = new BrowserWindow({
+    width:1200, height:820, minWidth:430, minHeight:475, show:false, title:appName,
+    fullscreenable:false,
+    webPreferences:{ ...preferences, preload:local('./desktop-preload.cjs'), additionalArguments:appStore ? ['--samereply-review-demo'] : [] },
+  });
+  window.webContents.on('will-navigate', event => event.preventDefault());
+  window.webContents.setWindowOpenHandler(({ url }) => {
+    try {
+      const target = new URL(url);
+      if (target.origin === origin && /^\/api\/chats\/[^/]+\/files\/[^/]+$/.test(target.pathname)) {
+        return { action:'allow', overrideBrowserWindowOptions:{ fullscreenable:false, webPreferences:preferences } };
+      }
+      if (target.protocol === 'https:' && target.origin !== origin) void shell.openExternal(target.href).catch(() => {});
+    } catch { /* No external launch. */ }
+    return { action:'deny' };
+  });
+  window.webContents.on('did-create-window', child => {
+    child.webContents.on('will-navigate', event => event.preventDefault());
+    child.webContents.setWindowOpenHandler(() => ({ action:'deny' }));
+  });
+  window.on('close', event => {
+    if (quit) return;
+    event.preventDefault();
+    window.hide();
+  });
+  window.once('ready-to-show',showWindow);
+  void window.loadURL(origin).catch(() => {
+    if (!exiting && !busy) dialog.showErrorBox(appName,label('Не удалось открыть рабочее окно.'));
+  });
+}
+
+async function openDemo(mode) {
+  if (demoWindow && !demoWindow.isDestroyed()) { demoWindow.focus(); return; }
+  let completed = false;
+  const practice = mode === 'practice' || mode === 'files' ? { ...runtime.practiceTranslator(),files:mode === 'files',
+    onSend() { completed = true; } } : undefined;
+  const token = randomBytes(32).toString('base64url');
+  const service = await startDialog({ demoLocale:runtime.locale(), practice, sessionToken:Buffer.from(token), port:0 });
+  const browserSession = session.fromPartition('samereply-review');
+  browserSession.webRequest.onBeforeSendHeaders({ urls:[service.origin+'/*'] }, (details,callback) => {
+    callback({ requestHeaders:{ ...details.requestHeaders,'X-Dialog-Session':token } });
+  });
+  browserSession.setPermissionCheckHandler(() => false);
+  browserSession.setPermissionRequestHandler((_contents,_permission,callback) => callback(false));
+  const child = demoWindow = new BrowserWindow({ title:label('Демочат'), parent:window, width:1060, height:690,
+    minWidth:430, minHeight:475, show:false, fullscreenable:false, autoHideMenuBar:true,
+    webPreferences:{ session:browserSession, sandbox:true, contextIsolation:true, nodeIntegration:false } });
+  child.webContents.on('will-navigate',event => event.preventDefault());
+  child.webContents.setWindowOpenHandler(() => ({ action:'deny' }));
+  demoRuntime = service;
+  child.once('closed',() => {
+    demoWindow = demoRuntime = undefined;
+    browserSession.webRequest.onBeforeSendHeaders(null);
+    void service.stop();
+    if (completed && !exiting && window && !window.isDestroyed()) window.webContents.send('workspace:practice-completed',mode);
+  });
+  child.once('ready-to-show',() => child.show());
+  try { await child.loadURL(service.origin); }
+  catch (error) { if (!child.isDestroyed()) child.destroy(); throw error; }
+}
+
+function actions() {
+  const action = (name,run) => ipcMain.handle('workspace:'+name, async (event,...args) => {
+    if (event.sender !== window?.webContents || event.senderFrame !== window.webContents.mainFrame ||
+        new URL(event.senderFrame.url).origin !== runtime?.origin) throw new Error('Недоступно вне окна SameReply.');
+    if (busy || exiting) return;
+    busy = true;
+    try { return await run(...args); }
+    finally { busy = false; }
+  });
+  action('demo',openDemo);
+  const filters = () => [{ name:label('Резервная копия SameReply'), extensions:['dialog-backup'] }];
+  action('open', async () => {
+    if (await shell.openPath(dirname(workspaceFile(profile)))) throw new Error('Не удалось открыть рабочую папку.');
+  });
+  action('save', async () => {
+    const stamp = new Date().toISOString().replace(/[:.]/g,'-').slice(0,19);
+    const choice = await dialog.showSaveDialog(window,{ filters:filters(), defaultPath:join(app.getPath('documents'),`${appName}-${stamp}.dialog-backup`) });
+    if (choice.canceled) return;
+    try { await exportWorkspace(profile,choice.filePath); }
+    catch (error) {
+      throw new Error(error.code === 'EEXIST' ? 'Файл с таким именем уже есть. Выбери новое имя.' : 'Не удалось сохранить копию.');
+    }
+    return 'Резервная копия сохранена. Ключи в неё не вошли.';
+  });
+  action('restore', async () => {
+    const choice = await dialog.showOpenDialog(window,{ filters:filters(), properties:['openFile'] });
+    if (choice.canceled) return;
+    const confirm = await dialog.showMessageBox(window,{
+      type:'warning', buttons:[label('Отмена'),label('Восстановить')], cancelId:0, defaultId:0,
+      message:label('Восстановить переписки из этой копии?'),
+      detail:label('Текущая история сохранится в отдельной копии. Переводчик и подключения не изменятся. Если точка приёма почты не совпадёт, нужно будет выбрать её в настройках. Несохранённый текст черновиков не переносится.'),
+    });
+    if (!confirm.response) return;
+    const setRestoring = value => window.webContents.executeJavaScript(`window.setSameReplyRestoring(${value})`);
+    // The old page must not save into the restored database, even during pagehide.
+    await setRestoring(true);
+    const previous = runtime;
+    const port = Number(new URL(previous.origin).port);
+    let recovery;
+    try {
+      await previous.stop();
+      recovery = await restoreWorkspace(profile,choice.filePaths[0]);
+    } catch {
+      runtime = await start(port);
+      await setRestoring(false);
+      throw new Error('Копию не удалось восстановить. Рабочая база не заменена.');
+    }
+    runtime = await start(port);
+    await dialog.showMessageBox(window,{
+      type:'info', message:label('Переписка восстановлена. Копия до восстановления сохранена здесь:'),
+      detail:recovery, buttons:[label('Закрыть')],
+    });
+    window.webContents.reload();
+  });
+}
+
+async function quitAfterDrafts() {
+  const cancelQuit = () => {
+    runtime?.resumeSending();
+    exiting = false;
+    showWindow();
+  };
+  const sending = runtime?.pauseSending();
+  let quitWithoutConfirmation = false;
+  if (sending && !await Promise.race([sending.then(() => true),delay(8_000,false,{ref:false})])) {
+    window?.show();
+    const { response } = await dialog.showMessageBox(window,{
+      type:'warning', buttons:[label('Продолжить ждать'),label('Выйти сейчас')], cancelId:0, defaultId:0,
+      message:label('Ответ об отправке пока не получен.'),
+      detail:label('Если выйти сейчас, проверь статус в переписке после запуска. Повторной отправки не будет.'),
+    });
+    if (response !== 1) return cancelQuit();
+    quitWithoutConfirmation = true;
+  }
+  if (window && !window.isDestroyed()) {
+    window.hide();
+    // Save from the live window before disconnecting it from the local server.
+    const saved = await Promise.race([
+      window.webContents.executeJavaScript('window.saveSameReplyDrafts?.() ?? true').catch(() => false),
+      delay(10_000, false, { ref:false }),
+    ]);
+    if (!saved) {
+      window.show();
+      const { response } = await dialog.showMessageBox(window, {
+        type:'warning', buttons:[label('Отмена'),label('Выйти без сохранения')], cancelId:0, defaultId:0,
+        message:label('Можно потерять несохранённый черновик.'),
+      });
+      if (response !== 1) return cancelQuit();
+      window.hide();
+    }
+  }
+  // The user chose not to wait; record uncertainty before exiting a stalled transport.
+  if (quitWithoutConfirmation && runtime.markUnconfirmedSends()) return app.exit(0);
+  try { await Promise.all([runtime?.stop(),demoRuntime?.stop()]); }
+  finally { quit = true; app.quit(); }
+}
+
+if (!app.requestSingleInstanceLock()) app.quit();
+else {
+  app.on('second-instance',showWindow);
+  app.on('activate',showWindow);
+  app.on('before-quit',event => {
+    if (quit) return;
+    event.preventDefault();
+    if (exiting || busy) return;
+    exiting = true;
+    void quitAfterDrafts();
+  });
+  app.whenReady().then(async () => {
+    runtime = await start();
+    actions();
+    installWindow();
+    installAppMenu();
+  }).catch(error => {
+    dialog.showErrorBox(label('Не удалось открыть SameReply'),error.code === 'EADDRINUSE'
+      ? label('Локальный адрес занят. Закрой прежнее окно и снова открой SameReply.')
+      : 'Рабочий профиль не запущен. Прежние данные не перезаписаны.');
+    if (testRoot) console.error(error);
+    app.quit();
+  });
+}

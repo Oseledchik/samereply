@@ -1,0 +1,579 @@
+import express from 'express';
+import { createServer } from 'node:http';
+import { mkdirSync } from 'node:fs';
+import { randomUUID, timingSafeEqual } from 'node:crypto';
+import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
+import packageInfo from './package.json' with { type:'json' };
+import { fail, isGroupJid, openStore, outgoingText } from './store.mjs';
+import { createCodexTranslation } from './translate.mjs';
+import { createWhatsApp } from './whatsapp.mjs';
+import { createEmail } from './email.mjs';
+import { findMailConfig } from './email-discovery.mjs';
+import { createOpenAITranslation } from './openai-translation.mjs';
+import { createAntigravityTranslation } from './antigravity.mjs';
+import { createClaudeTranslation } from './claude-translation.mjs';
+import { createKeyTranslation } from './key-translation.mjs';
+import { maxBatchBytes, maxBatchFiles, maxFileBytes, previewType } from './attachments.mjs';
+import { createVoiceRecognition } from './voice.mjs';
+import { installLocalVoice } from './voice-install.mjs';
+import { translateWithLinks } from './protected-translation.mjs';
+import { translateDraftParts } from './incremental-translation.mjs';
+import { workspaceFile } from './workspace.mjs';
+import { readVCards } from './vcard.mjs';
+import { isInterfaceLanguage, translate as uiText } from './public/i18n.js';
+import { practiceChat, reviewChat } from './review-demo.mjs';
+import { guideLessonIds, guideProgress } from './public/guide-content.js';
+
+const publicDir = fileURLToPath(new URL('./public/', import.meta.url));
+const maxEncodedFile = Math.ceil(maxFileBytes / 3) * 4;
+
+function draftAttachments(body) {
+  const { file, attachment, attachments } = body;
+  const entries = attachments ?? (file != null ? [{ id:file }] : attachment != null ? [attachment] : []);
+  if (!Array.isArray(entries) || entries.length > maxBatchFiles ||
+      (file != null && attachment != null) || (attachments != null && (file != null || attachment != null))) {
+    throw fail(400, 'Можно прикрепить до 10 файлов к одному сообщению.');
+  }
+  return entries.map(entry => {
+    const { id, name, mime, base64 } = entry ?? {};
+    if (typeof id === 'string' && id && base64 == null) return { id };
+    if (id != null || typeof base64 !== 'string' || !base64.length || base64.length > maxEncodedFile ||
+        base64.length % 4 || !/^[a-z0-9+/]+={0,2}$/i.test(base64)) throw fail(400, 'Вложение не распознано или превышает 10 МБ.');
+    return { name, mime:typeof mime === 'string' ? mime : undefined, content:Buffer.from(base64, 'base64') };
+  });
+}
+
+export function createApp({ store, translation, direct, antigravity, claude, claudeApi, geminiApi, transport, emailTransport, discoverMail = findMailConfig, recognizeVoice, installVoice, sessionToken, demo, onInterfaceChange }) {
+  const app = express();
+  const listeners = new Set();
+  const incoming = new Set();
+  const sending = new Map();
+  let sendsPaused = false;
+  const browserSignIns = new Set();
+  const change = () => { for (const stream of listeners) stream.write('data: changed\n\n'); };
+  let voiceInstallState = 'idle', voiceInstallJob, voiceInstallController;
+  const agents = new Map([['antigravity',antigravity],['claude',claude]]);
+  const keyProviders = new Map([['claude-api',claudeApi],['gemini-api',geminiApi]]);
+  const externalProvider = () => store.getSetting('external_translation') ?? store.getSetting('manual_translation') ??
+    (antigravity?.status() ? 'antigravity' : '');
+  const selectProvider = provider => store.setSetting('external_translation',provider);
+  const manualProvider = () => agents.has(externalProvider()) ? externalProvider() : '';
+  const manualTranslator = () => agents.get(manualProvider());
+  const changedTranslator = () => fail(409,'Переводчик изменился. Нажми стрелку ещё раз.');
+  function activeTranslator() {
+    const external = externalProvider();
+    const engine = external ? agents.get(external) ?? keyProviders.get(external) : direct?.active() ? direct : translation;
+    if (!engine) throw changedTranslator();
+    const selection = engine.status?.();
+    const provider = external || (engine === direct ? selection?.mode : '') || '';
+    return {engine,provider,fingerprint:JSON.stringify([provider,selection?.model || '',selection?.effort || ''])};
+  }
+  const useTranslator = engine => (text,from,to,context) =>
+    translateWithLinks((...args) => engine.translate(...args),text,from,to,context);
+  const translate = (...args) => useTranslator(activeTranslator().engine)(...args);
+  function isTranslatorReady() {
+    const mode = externalProvider();
+    if (mode) return !!(agents.get(mode) ?? keyProviders.get(mode))?.status();
+    if (direct?.active()) {
+      const state = direct.status();
+      return !!state.model && !(state.mode === 'chatgpt' && state.chatgptReconnect);
+    }
+    return translation.configured();
+  }
+  function practiceTranslator() {
+    const error = () => fail(409,'Сначала подключи переводчик для демочата.');
+    if (!isTranslatorReady()) throw error();
+    const {engine,fingerprint} = activeTranslator();
+    return { primary:store.languagePreferences().primary, manual:manualProvider(),
+      translate(...args) {
+        if (!isTranslatorReady() || activeTranslator().fingerprint !== fingerprint) throw error();
+        return engine.translate(...args);
+      } };
+  }
+  const stopProvider = provider => {
+    if (externalProvider() !== provider) return;
+    selectProvider('');
+    direct?.pause();
+    if (!direct && translation.configured()) translation.disconnect();
+  };
+  function trackIncoming(job) {
+    incoming.add(job);
+    void job.then(() => incoming.delete(job), () => {
+      incoming.delete(job);
+      console.error('Could not save incoming message processing.');
+    });
+  }
+  function translateIncoming(row, manual = false) {
+    const engine = manualTranslator();
+    trackIncoming((async () => {
+      let text = '';
+      try {
+        if ((!isGroupJid(row.address) || store.groupEnabled(row.address)) && (!manualProvider() || manual)) {
+          text = await (engine ? useTranslator(engine) : translate)(row.right_text,row.right_lang,row.left_lang);
+        }
+      }
+      catch { /* Keep the original and let the operator retry. */ }
+      store.finishIncomingTranslation(row.id, text);
+      change();
+    })());
+  }
+  async function processVoice(row, manual = false) {
+    if (row.voice_state === 'recognizing') {
+      let result;
+      try { result = await recognizeVoice?.(store.voiceAudio(row), row.direction === 'in' ? row.right_lang : ''); }
+      catch { /* The original audio remains available. */ }
+      row = store.finishVoiceRecognition(row.id, result);
+      change();
+    }
+    if (row?.voice_state === 'translating') {
+      const inbound = row.direction === 'in';
+      let text = '';
+      try {
+        const args = inbound ? [row.right_text,row.right_lang,row.left_lang] : [row.left_text,row.left_lang,row.right_lang];
+        const engine = manualTranslator();
+        if ((!isGroupJid(row.address) || store.groupEnabled(row.address)) && (!manualProvider() || manual)) {
+          text = await (engine ? useTranslator(engine) : translate)(...args);
+        }
+      }
+      catch { /* A retry can reuse the saved transcript. */ }
+      store.finishVoiceTranslation(row.id, text);
+      change();
+    }
+  }
+  function received(row) {
+    if (!row) return;
+    change();
+    if (row.voice_state === 'recognizing') trackIncoming(processVoice(row));
+    else if (row.state === 'translating') translateIncoming(row);
+  }
+  const onMessage = input => received(store.inbound(input));
+  translation.onChange?.(change);
+  direct?.onChange?.(change);
+  const wa = transport({
+    bind: number => store.bind(number), change, onMessage, groupEnabled:store.groupEnabled,
+    onExternalMessage(input) { received(store.externalWhatsApp(input)); },
+    onReceipt(id, state) { if (store.receipt(id, state)) change(); },
+  });
+  const mail = emailTransport?.({ change, onMessage });
+
+  app.disable('x-powered-by');
+  app.use((req, res, next) => {
+    if (!/^127\.0\.0\.1(?::\d{1,5})?$/.test(req.headers.host ?? '')) return res.sendStatus(403);
+    res.set({ 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer', 'X-Content-Type-Options': 'nosniff',
+      'Content-Security-Policy': "default-src 'self'; img-src 'self' data:; base-uri 'none'; frame-ancestors 'none'; form-action 'self'" });
+    if (sessionToken && !(req.method === 'GET' && req.path === '/auth/callback' && direct)) {
+      const received = Buffer.from(req.get('X-Dialog-Session') || '');
+      if (received.length !== sessionToken.length || !timingSafeEqual(received,sessionToken)) {
+        return res.status(403).json({ error:'Открой приложение SameReply.' });
+      }
+    }
+    const upload = /^\/api\/chats\/[^/]+\/(?:files|dictation)$/.test(req.path) && req.is('application/octet-stream');
+    if (req.method === 'POST' && (req.get('origin') !== `http://${req.headers.host}` || (!upload && !req.is('application/json')))) {
+      return res.status(403).json({ error: 'Действие доступно только с открытой локальной доски.' });
+    }
+    const practiceLanguages = demo?.practice && req.path === `/api/contacts/${demo.id}`;
+    if (demo && req.method !== 'GET' && !practiceLanguages && !/^\/api\/(?:chats\/[^/]+\/read|contacts\/[^/]+\/draft|drafts\/[^/]+\/(?:translate|send|delete))$/.test(req.path)) {
+      return res.status(403).json({ error:'Действие недоступно в демочате.' });
+    }
+    next();
+  });
+  app.post('/api/contacts/:id/draft', express.json({ limit:Math.ceil(maxBatchBytes / 3) * 4 + 32 * 1024, inflate:false }));
+  app.post('/api/address-book/preview-file', express.json({ limit:'10mb', inflate:false }));
+  app.use(express.json({ limit: '96kb' }));
+  const action = (path, handler) => app.post(`/api${path}`, async (req, res, next) => {
+    try {
+      if (!req.body || Array.isArray(req.body) || typeof req.body !== 'object') throw fail(400, 'Запрос не распознан.');
+      const result = await handler(req.body, req.params,res);
+      if (res.destroyed) return;
+      change();
+      res.json(result ?? { ok: true });
+    } catch (error) { if (!res.destroyed) next(error); }
+  });
+
+  app.get('/api/status', (_req, res) => res.json({ version:packageInfo.version, demo, whatsapp:wa.status(), email:mail?.status() ?? { state:'idle' },
+    voiceReady:!!recognizeVoice, voiceInstall:installVoice ? (recognizeVoice ? 'ready' : voiceInstallState) : undefined,
+    translationConfigured:translation.configured(), translatorReady:isTranslatorReady(),
+    codexLogin:translation.authStatus?.(), openai:direct?.status(),
+    manualProvider:manualProvider(), externalProvider:externalProvider(),
+    antigravity:antigravity ? { selection:antigravity.status() } : undefined,
+    claude:claude ? { selection:claude.status() } : undefined,
+    claudeApi:claudeApi ? { selection:claudeApi.status(),key:claudeApi.hasKey() } : undefined,
+    geminiApi:geminiApi ? { selection:geminiApi.status(),key:geminiApi.hasKey() } : undefined }));
+  if (installVoice) action('/voice/install', () => {
+    if (recognizeVoice || voiceInstallJob) return;
+    const controller = voiceInstallController = new AbortController();
+    voiceInstallState = 'runtime';
+    voiceInstallJob = Promise.resolve().then(() => installVoice({ signal:controller.signal,
+      onPhase(phase) { voiceInstallState = phase; change(); },
+    })).then(recognizer => {
+      if (!recognizer) throw new Error('Voice runtime unavailable.');
+      recognizeVoice = recognizer;
+    }).catch(error => {
+      if (!controller.signal.aborted) console.error('Voice installation failed:',voiceInstallState,error.code || error.name);
+      voiceInstallState = 'error';
+    }).finally(() => {
+      voiceInstallJob = voiceInstallController = undefined;
+      change();
+    });
+  });
+  app.get('/api/board', (req, res) => res.json(store.board(typeof req.query.q === 'string' ? req.query.q.slice(0, 150) : '',
+    req.query.view, req.query.status)));
+  app.get('/api/chats/:id', (req, res) => res.json(store.chat(req.params.id)));
+  app.get('/api/chats/:id/files/:file', (req, res) => {
+    const file = store.file(req.params.id, req.params.file);
+    const type = previewType(file.content);
+    res.attachment(file.name);
+    res.set('Content-Type', type || 'application/octet-stream');
+    res.set('Cross-Origin-Resource-Policy', 'same-origin');
+    if (type) res.set('Content-Disposition', res.get('Content-Disposition').replace(/^attachment/, 'inline'));
+    if (type === 'audio/ogg') {
+      const size = file.content.length;
+      res.set('Accept-Ranges','bytes');
+      const ranges = req.range(size,{ combine:true });
+      if (ranges === -1) return res.status(416).set('Content-Range',`bytes */${size}`).end();
+      if (ranges?.type === 'bytes' && ranges.length === 1) {
+        const [{ start,end }] = ranges;
+        return res.status(206).set('Content-Range',`bytes ${start}-${end}/${size}`).send(file.content.subarray(start,end + 1));
+      }
+    }
+    res.send(file.content);
+  });
+  app.post('/api/chats/:id/files', express.raw({ type:'application/octet-stream', limit:maxFileBytes, inflate:false }), (req, res) => {
+    let name;
+    try { name = decodeURIComponent(req.get('x-file-name') || ''); }
+    catch { throw fail(400, 'Имя файла не распознано.'); }
+    const file = store.addFile(req.params.id, { name, content:req.body });
+    change();
+    res.json(file);
+  });
+  app.post('/api/chats/:id/dictation', express.raw({ type:'application/octet-stream', limit:maxFileBytes, inflate:false }), async (req, res, next) => {
+    try {
+      if (!recognizeVoice) throw fail(503, 'Локальное распознавание не установлено.');
+      if (!Buffer.isBuffer(req.body) || !req.body.length) throw fail(400, 'Запись пустая.');
+      res.json(await recognizeVoice(req.body, store.dictationLanguage(req.params.id)));
+    } catch (error) { next(error); }
+  });
+  app.get('/api/events', (req, res) => {
+    res.set({ 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store' });
+    res.flushHeaders();
+    res.write('data: connected\n\n');
+    listeners.add(res);
+    const heartbeat = setInterval(() => res.write(': keepalive\n\n'), 25000);
+    res.on('close', () => { listeners.delete(res); clearInterval(heartbeat); });
+  });
+
+  action('/lanes', b => ({ id: store.addLane(b.name) }));
+  action('/lanes/:id', (b, { id }) => store.renameLane(id, b.name));
+  app.get('/api/languages', (_req, res) => res.json(store.languagePreferences()));
+  action('/languages', b => store.setLanguagePreferences(b));
+  app.get('/api/interface', (_req,res) => res.json({ locale:store.getSetting('interface_locale') || 'ru' }));
+  action('/interface', b => {
+    if (!isInterfaceLanguage(b.locale)) throw fail(400,'Не удалось сохранить язык интерфейса.');
+    store.setSetting('interface_locale',b.locale);
+    onInterfaceChange?.();
+    return { locale:b.locale };
+  });
+  app.get('/api/guide', (_req,res) => res.json({ state:store.getSetting('guide_state') || 'hidden',
+    progress:guideProgress(JSON.parse(store.getSetting('guide_progress') || '{}')), tour:store.getSetting('guide_tour') || 'translator' }));
+  action('/guide', ({state}) => {
+    if (state !== 'later' && state !== 'hidden') throw fail(400,'Не удалось сохранить настройки обучения.');
+    store.setSetting('guide_state',state);
+    return { state };
+  });
+  action('/guide/progress', b => {
+    if (!guideLessonIds.has(b.lesson) || !Array.isArray(b.done) || b.done.length > guideLessonIds.size ||
+        b.done.some(id => !guideLessonIds.has(id))) throw fail(400,'Не удалось сохранить настройки обучения.');
+    const progress = guideProgress(b);
+    store.setSetting('guide_progress',JSON.stringify(progress));
+    return progress;
+  });
+  action('/guide/tour', ({step}) => {
+    if (step !== 'done' && !guideLessonIds.has(step)) throw fail(400,'Не удалось сохранить настройки обучения.');
+    store.setSetting('guide_tour',step);
+  });
+  app.get('/api/layout', (_req,res) => res.json({ layout:store.getSetting('board_layout') || '' }));
+  action('/layout', b => {
+    if (!['columns','list'].includes(b.layout)) throw fail(400,'Неизвестный вид переписок.');
+    store.setSetting('board_layout',b.layout);
+  });
+  action('/contacts', b => store.createContact(b.number, b.name, b.email, b.right_lang));
+  action('/contacts/:id', (b, { id }) => store.updateContact(id,demo?.practice ? { left_lang:b.left_lang,right_lang:b.right_lang } : b));
+  app.get('/api/contacts/:id/merge-candidates', (req, res) => res.json(store.mergeCandidates(req.params.id)));
+  action('/contacts/:id/merge', (b, { id }) => {
+    if (b.confirmed !== true) throw fail(400, 'Подтверди объединение карточек.');
+    return store.mergeContacts(id, b.other, b.nameFrom);
+  });
+  action('/contacts/:id/exit', (b, { id }) => {
+    if (b.outcome === 'delete' && b.confirmed !== true) throw fail(400, 'Подтверди удаление переписки.');
+    store.exit(id, b.outcome);
+  });
+  action('/chats/:id/files/:file/remove', (_b, { id, file }) => store.removeFile(id, file));
+  action('/chats/:id/read', (b, { id }) => store.markRead(id, b.message));
+  action('/contacts/:id/draft', (b, { id }) => {
+    if (b.previous != null && (typeof b.previous.id !== 'string' || !Number.isSafeInteger(b.previous.revision))) {
+      throw fail(400, 'Не удалось обновить черновик.');
+    }
+    const attachments = draftAttachments(b);
+    if (demo && !demo.files && attachments.length) throw fail(403,'Действие недоступно в демочате.');
+    return store.draft(id, b.text, attachments, b.previous, b.replyTo);
+  });
+  action('/drafts/:id/edit', (b, { id }) => store.editDraft(id, b.revision, b.text));
+  action('/drafts/:id/delete', (b, { id }) => store.deleteDraft(id, b.revision));
+  action('/drafts/:id/translate', async (b, { id }) => {
+    const row = store.draftAt(id, b.revision);
+    if (isGroupJid(row.address) && !store.groupEnabled(row.address)) throw fail(409,'Группа отключена в SameReply.');
+    if (!row.left_text.trim()) throw fail(400, 'У файла нет подписи для перевода.');
+    if (!row.right_lang) throw fail(400, 'Сначала выбери язык собеседника.');
+    if (row.left_lang === row.right_lang) return row;
+    const {engine,provider,fingerprint} = activeTranslator();
+    if (b.provider !== undefined && b.provider !== provider) throw changedTranslator();
+    if (b.fingerprint !== undefined && b.fingerprint !== fingerprint) throw changedTranslator();
+    if ((manualProvider() || demo?.manual) && (b.manual !== true || b.incremental === true)) throw fail(409,'Запусти перевод синей стрелкой.');
+    const run = useTranslator(engine);
+    const {text,parts} = b.incremental === true
+      ? await translateDraftParts(run, row.left_text, row.left_lang, row.right_lang, store.translationParts(row,fingerprint))
+      : {text:await run(row.left_text,row.left_lang,row.right_lang)};
+    if (activeTranslator().fingerprint !== fingerprint) throw changedTranslator();
+    return store.saveTranslation(id,row.revision,text,parts,fingerprint);
+  });
+  action('/drafts/:id/send', async (b, { id }) => {
+    if (sendsPaused || sending.has(id)) throw fail(409,'Дождись окончания отправки.');
+    const row = store.draftAt(id, b.revision);
+    const checkRoute = b.checkRoute === true;
+    const { address, thread, files } = store.delivery(row, checkRoute);
+    const text = outgoingText(row);
+    if (!text && (row.left_text.trim() || !files.length)) throw fail(409, 'Сначала подготовь сообщение на языке собеседника.');
+    const channel = row.channel === 'email' ? mail : wa;
+    if (!channel) throw fail(409, 'Подключи почту в настройках.');
+    const { promise, resolve } = Promise.withResolvers();
+    sending.set(id,promise);
+    let claimed = false;
+    try {
+      try {
+        await channel.send(address, text, providerId => {
+          store.claim(id, row.revision, providerId, checkRoute);
+          claimed = true;
+          change();
+        }, thread, files);
+        store.sent(id);
+      } catch (error) {
+        if (!claimed) throw error;
+        if (row.channel === 'email' && error.smtpRejected === true) {
+          store.restoreRejectedEmailDraft(row);
+          change();
+          throw error;
+        }
+        store.uncertain(id);
+      }
+      return store.chat(row.contact).messages.find(m => m.id === id);
+    } finally {
+      sending.delete(id);
+      resolve();
+    }
+  });
+  action('/messages/:id/retry-translation', (_b, { id }) => { void translateIncoming(store.startIncomingTranslation(id),true); });
+  action('/messages/:id/retry-voice', (_b, { id }) => {
+    if (!recognizeVoice) throw fail(503, 'Локальное распознавание не установлено.');
+    trackIncoming(processVoice(store.retryVoice(id),true));
+  });
+  action('/whatsapp/connect', () => wa.connect());
+  action('/whatsapp/groups/list', async () => {
+    if (!wa.groups) throw fail(503,'Список групп WhatsApp недоступен.');
+    return wa.groups();
+  });
+  action('/whatsapp/groups/enable', async ({jid,language}) => {
+    if (!wa.groups || !isGroupJid(jid)) throw fail(400,'Выбери группу и язык ответа.');
+    const group = (await wa.groups()).find(g => g.jid === jid);
+    if (!group) throw fail(404,'Группа не найдена.');
+    return store.enableGroup(group,language);
+  });
+  action('/whatsapp/groups/:id/disable', (_b,{id}) => store.disableGroup(id));
+  let contactPreview;
+  action('/whatsapp/disconnect', () => { if (contactPreview?.account) contactPreview = undefined; wa.disconnect(); });
+  const addressQuery = req => typeof req.query.q === 'string' ? req.query.q.slice(0,254) : '';
+  app.get('/api/address-book', (req,res) => res.json(store.addressBook(addressQuery(req))));
+  action('/address-book/:id/open-chat', (_body,{ id }) => store.openAddressBookChat(id));
+  function previewContacts(contacts, skipped, account) {
+    const distinct = [...new Map(contacts.map(c => [`${c.number || ''}|${c.email || ''}`,c])).values()];
+    const candidates = store.addressBookCandidates(distinct);
+    const id = randomUUID();
+    contactPreview = { id, account, expires:Date.now() + 10 * 60_000, candidates };
+    return { id, candidates:candidates.map((c,key) => ({ ...c, key })), existing:distinct.length - candidates.length, skipped };
+  }
+  action('/whatsapp/contacts/preview', async () => {
+    const account = wa.status().number;
+    const { contacts, withoutNumber } = await wa.contacts();
+    return previewContacts(contacts,withoutNumber,account);
+  });
+  action('/address-book/preview-file', ({ text }) => {
+    const { contacts, skipped } = readVCards(text);
+    return previewContacts(contacts,skipped);
+  });
+  action('/address-book/import', ({ id, keys, all }) => {
+    if (!contactPreview || id !== contactPreview.id || (contactPreview.account && contactPreview.account !== wa.status().number) ||
+        Date.now() > contactPreview.expires) throw fail(409, 'Список устарел. Открой импорт заново.');
+    const candidates = contactPreview.candidates;
+    if (all !== true && (!Array.isArray(keys) || !keys.length ||
+        !keys.every(key => Number.isInteger(key) && key >= 0 && key < candidates.length))) {
+      throw fail(400, 'Выбери контакты из списка.');
+    }
+    const selected = all === true ? candidates : [...new Set(keys)].map(key => candidates[key]);
+    const saved = store.saveAddressBook(selected);
+    contactPreview = undefined;
+    return { saved };
+  });
+  app.post('/api/email/discover', async (req, res) => {
+    const { domain, source } = req.body ?? {};
+    res.json({ xml: await discoverMail(domain, source) });
+  });
+  action('/email/connect', b => {
+    if (!mail) throw fail(503, 'Настройка почты недоступна.');
+    return mail.connect(b);
+  });
+  action('/email/recover', b => {
+    if (!mail?.recover) throw fail(503, 'Настройка почты недоступна.');
+    return mail.recover(b);
+  });
+  action('/translation/connect', async () => { await translation.connect(); direct?.deactivate(); selectProvider(''); });
+  action('/translation/disconnect', () => translation.disconnect());
+  action('/translation/device/start', () => translation.startDevice());
+  action('/translation/device/cancel', () => translation.cancelDevice());
+  if (direct) {
+    app.get('/auth/callback', async (req, res, next) => {
+      try {
+        const params = new URL(req.originalUrl, 'http://127.0.0.1').searchParams;
+        if (!await direct.callback(params, 'http://' + req.get('host'))) return res.sendStatus(400);
+        change();
+        if (sessionToken) res.type('text').send(uiText(store.getSetting('interface_locale'), 'Можно закрыть эту вкладку и вернуться в SameReply.'));
+        else res.redirect(303, '/?ai=1');
+      } catch (error) { next(error); }
+    });
+    app.post('/api/translation/openai/sign-in', (req, res, next) => {
+      try { res.json(direct.startSignIn(req.get('origin'))); } catch (error) { next(error); }
+    });
+    app.get('/api/translation/openai/models/:mode', async (req, res, next) => {
+      try { res.json({ models:await direct.models(req.params.mode) }); } catch (error) { next(error); }
+    });
+    action('/translation/openai/key', b => direct.connectKey(b.key));
+    action('/translation/openai/test', b => direct.check(b.mode,b.model,b.effort));
+    action('/translation/openai/finish', b => { direct.finish(b.token); selectProvider(''); });
+    action('/translation/openai/disconnect', b => direct.disconnect(b.mode));
+    action('/translation/openai/off', () => direct.pause());
+  }
+  for (const [provider,agent] of agents) {
+    if (!agent) continue;
+    const path = `/translation/${provider}`;
+    action(path+'/sign-in', async (_body,_params,res) => {
+      const controller = new AbortController();
+      const cancel = () => controller.abort();
+      browserSignIns.add(controller);
+      res.once('close',cancel);
+      try { return {models:await agent.signIn(controller.signal)}; }
+      finally { browserSignIns.delete(controller); res.off('close',cancel); }
+    });
+    action(path+'/models', async () => ({ models:await agent.models() }));
+    action(path+'/efforts', async b => ({ efforts:await agent.efforts(b.model) }));
+    action(path+'/test', b => agent.check(b.model,b.effort));
+    action(path+'/finish', b => { agent.finish(b.token); selectProvider(provider); });
+    action(path+'/off', () => stopProvider(provider));
+  }
+  for (const [provider,engine] of keyProviders) {
+    if (!engine) continue;
+    const path = `/translation/${provider}`;
+    action(path+'/key', b => engine.connectKey(b.key));
+    action(path+'/models', async () => ({ models:await engine.models() }));
+    action(path+'/test', b => engine.check(b.model,b.effort));
+    action(path+'/finish', b => { engine.finish(b.token); selectProvider(provider); });
+    action(path+'/off', () => stopProvider(provider));
+    action(path+'/disconnect', () => { engine.disconnect(); stopProvider(provider); });
+  }
+
+  app.use(express.static(publicDir, { etag: false, lastModified: false, cacheControl: false }));
+  app.use((error, _req, res, _next) => {
+    if (error.status >= 400 && error.status <= 599) {
+      return res.status(error.status).json({ error: error.type ? 'Запрос не распознан или слишком большой.' : error.message });
+    }
+    console.error('Local request failed.');
+    res.status(500).json({ error: 'Не удалось выполнить действие. Проверь состояние проекта.' });
+  });
+  return { app, wa, mail, practiceTranslator, waitForIncoming: () => Promise.allSettled(incoming),
+    pauseSending() {
+      sendsPaused = true;
+      if (sending.size) return Promise.all(sending.values());
+    },
+    resumeSending() { sendsPaused = false; },
+    markUnconfirmedSends() {
+      for (const id of sending.keys()) store.uncertain(id);
+      return sending.size > 0;
+    },
+    stopDeviceLogin() {
+      for (const controller of browserSignIns) controller.abort();
+      translation.cancelDevice?.();
+    },
+    stopVoiceInstall() { voiceInstallController?.abort(); return voiceInstallJob; },
+    closeStreams: () => {
+      for (const res of listeners) res.end();
+      listeners.clear();
+    } };
+}
+
+export async function startDialog({ profile, voiceData, legacyVoiceData, allowVoiceInstall = false, codec, sessionToken, port = 4318, resume = true, prepare, demoLocale, practice, initialLocale, onInterfaceChange }) {
+  let service;
+  const server = createServer((req, res) => service ? service.app(req, res) : res.writeHead(503).end());
+  await new Promise((ok,reject) => {
+    server.once('error',reject);
+    server.listen(port,'127.0.0.1',ok);
+  });
+  let store;
+  try {
+    if (demoLocale) {
+      store = openStore(':memory:');
+      service = createApp({ store, sessionToken, ...(practice ? practiceChat(store,demoLocale,practice) : reviewChat(store,demoLocale,false)) });
+    } else {
+      await prepare?.();
+      store = openStore(workspaceFile(profile));
+      if (initialLocale && !store.getSetting('interface_locale')) store.setSetting('interface_locale',initialLocale);
+      const secrets = join(profile,'Connections');
+      const agentWork = join(profile,'agent-run');
+      mkdirSync(agentWork, { recursive: true, mode: 0o700 });
+      const direct = createOpenAITranslation({ file:join(secrets,'openai-translation.json'), codec, getSetting:store.getSetting, setSetting:store.setSetting });
+      const antigravity = createAntigravityTranslation({ getSetting:store.getSetting, setSetting:store.setSetting });
+      const claude = createClaudeTranslation({ getSetting:store.getSetting, setSetting:store.setSetting });
+      const keyEngine = provider => createKeyTranslation({provider,file:join(secrets,`${provider}.json`),codec,
+        getSetting:store.getSetting,setSetting:store.setSetting});
+      const claudeApi = keyEngine('claude-api'), geminiApi = keyEngine('gemini-api');
+      const managedVoice = voiceData && join(voiceData,'managed-v1');
+      const recognizeVoice = (managedVoice && createVoiceRecognition(managedVoice)) || createVoiceRecognition(voiceData) ||
+        (legacyVoiceData && createVoiceRecognition(legacyVoiceData));
+      service = createApp({ store, direct, antigravity, claude, claudeApi, geminiApi, sessionToken, onInterfaceChange, recognizeVoice,
+        installVoice:allowVoiceInstall && managedVoice && sessionToken ? options => installLocalVoice(managedVoice,options) : undefined,
+        translation: createCodexTranslation({ cwd: agentWork,
+        binary: process.env.DIALOG_CODEX_BIN || undefined,
+        configured:store.codexConfigured, authSource:store.authSource,
+        setConfigured(enabled, source) { store.setCodexConfigured(enabled, source); if (enabled) { direct.deactivate(); store.setSetting('external_translation',''); } },
+      }),
+        transport: hooks => createWhatsApp({ ...hooks, directory:join(secrets,'whatsapp'), codec }),
+        emailTransport: hooks => createEmail({ ...hooks, file:join(secrets,'email.json'), codec,
+          getSetting:store.getSetting, setSetting:store.setSetting }),
+      });
+    }
+  } catch (error) { server.close(); store?.close(); throw error; }
+  if (resume && !demoLocale) { service.wa.resume(); void service.mail.resume(); }
+  let stopping;
+  return {
+    origin:`http://127.0.0.1:${server.address().port}`,
+    locale:() => store.getSetting('interface_locale') || 'ru',
+    practiceTranslator:service.practiceTranslator,
+    pauseSending:service.pauseSending, resumeSending:service.resumeSending, markUnconfirmedSends:service.markUnconfirmedSends,
+    stop() {
+      return stopping ??= (async () => {
+        service.closeStreams();
+        service.stopDeviceLogin();
+        await Promise.all([service.wa.stop(),service.mail?.stop(),service.stopVoiceInstall(),new Promise(done => server.close(done))]);
+        await service.waitForIncoming();
+        store.close();
+      })();
+    },
+  };
+}

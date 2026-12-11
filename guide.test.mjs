@@ -1,0 +1,303 @@
+import assert from 'node:assert/strict';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { openStore } from './store.mjs';
+import { prepareWorkspace, workspaceFile } from './workspace.mjs';
+import { guideLessons, guideProgress } from './public/guide-content.js';
+import { tourSteps } from './public/tour-content.js';
+import { interfaceLanguages } from './public/i18n.js';
+
+function temp(t) {
+  const root = mkdtempSync(join(tmpdir(),'samereply-guide-'));
+  t.after(() => rmSync(root,{recursive:true,force:true}));
+  return root;
+}
+
+test('only a new profile is eligible for the welcome guide; upgrades and migration do not show it', async t => {
+  const root = temp(t);
+  const fresh = join(root,'fresh');
+  const migrated = join(root,'migrated');
+  const legacy = join(root,'legacy');
+  const existing = join(root,'existing');
+  const setting = profile => {
+    const store = openStore(workspaceFile(profile));
+    try { return store.getSetting('guide_state'); }
+    finally { store.close(); }
+  };
+  mkdirSync(legacy);
+  openStore(join(legacy,'dialog.sqlite')).close();
+  mkdirSync(join(existing,'Workspace'),{recursive:true});
+  openStore(workspaceFile(existing)).close();
+  await prepareWorkspace(fresh,null);
+  await prepareWorkspace(migrated,legacy);
+  await prepareWorkspace(existing,null);
+  assert.equal(setting(fresh),'welcome');
+  assert.equal(setting(migrated),undefined);
+  assert.equal(setting(existing),undefined);
+});
+
+test('all guide lessons have content in all interface languages and saved progress has valid lesson IDs', () => {
+  assert.ok(guideLessons.length >= 12);
+  assert.deepEqual(guideLessons.slice(0,5).map(item => item.id),['demo','languages','translator','whatsapp','reply']);
+  for (const lesson of guideLessons) {
+    assert.deepEqual(Object.keys(lesson.text).sort(),Object.keys(interfaceLanguages).sort());
+    for (const strings of Object.values(lesson.text)) assert.ok(strings.length >= 3 && strings.every(Boolean));
+  }
+  assert.deepEqual(guideProgress({ lesson:'unknown',done:['groups','unknown','groups'] }),{ lesson:'demo',done:['groups'] });
+  assert.deepEqual(tourSteps.slice(0,6).map(step => step.id),['translator','demo','languages','voice','files','whatsapp']);
+  assert.deepEqual(tourSteps.map(step => step.id).sort(),guideLessons.map(lesson => lesson.id).sort());
+  for (const step of tourSteps) assert.deepEqual(Object.keys(step.hints).sort(),Object.keys(interfaceLanguages).sort());
+});
+
+const native = { skip:process.platform !== 'darwin' || !process.env.DIALOG_TEST_ELECTRON || !process.env.BROWSER_DRIVER, timeout:30000 };
+
+async function nativeGuide(t) {
+  const { _electron } = await import(process.env.BROWSER_DRIVER);
+  const installed = process.env.SAMEREPLY_TOUR_APP;
+  const executablePath = installed ? join(installed,'Contents/MacOS/SameReply') : (await import('electron')).default;
+  const root = mkdtempSync(join(tmpdir(),'samereply-guide-ui-'));
+  writeFileSync(join(root,'agy'),`#!${process.execPath}
+const { createInterface } = require('node:readline');
+let effort = 'low';
+const configOptions = () => [
+  { id:'model',type:'select',category:'model',currentValue:'gemini-test',options:[{value:'gemini-test',name:'Gemini Test'}] },
+  { id:'think',type:'select',category:'thought_level',currentValue:effort,options:[{value:'low',name:'Low'},{value:'high',name:'High'}] },
+];
+const send = message => console.log(JSON.stringify({jsonrpc:'2.0',...message}));
+createInterface({input:process.stdin}).on('line', line => {
+  const { id,method,params } = JSON.parse(line);
+  const reply = result => send({id,result});
+  if (method === 'initialize') return reply({protocolVersion:1,authMethods:[{id:'oauth-personal'}]});
+  if (method === 'authenticate') return reply({});
+  if (method === 'session/new') return reply({sessionId:'test',configOptions:configOptions()});
+  if (method === 'session/set_config_option') { effort = params.value; return reply({configOptions:configOptions()}); }
+  if (method === 'session/prompt') {
+    const { message } = JSON.parse(params.prompt[0].text);
+    send({method:'session/update',params:{sessionId:'test',update:{sessionUpdate:'agent_message_chunk',
+      content:{type:'text',text:JSON.stringify({translation:'Translated: '+message})}}}});
+    return reply({stopReason:'end_turn'});
+  }
+  throw new Error('Unexpected request: '+method);
+});`,{ mode:0o700 });
+  let app;
+  t.after(async () => {
+    try { await app?.close(); }
+    finally { rmSync(root,{recursive:true,force:true}); }
+  });
+  async function start() {
+    app = await _electron.launch({ executablePath,args:installed ? [] : [fileURLToPath(new URL('./desktop.mjs',import.meta.url))],
+      env:{ ...process.env,HOME:root,PATH:root+':'+process.env.PATH,DIALOG_DESKTOP_TEST_ROOT:root },timeout:10000 });
+    const page = await app.firstWindow();
+    page.setDefaultTimeout(5000);
+    return page;
+  }
+  async function openDemo(action) {
+    const opened = app.waitForEvent('window',{timeout:6000});
+    await action();
+    return opened;
+  }
+  return {
+    start,openDemo,
+    compact:() => app.evaluate(({BrowserWindow}) => BrowserWindow.getAllWindows()[0].setSize(430,475)),
+    widen:() => app.evaluate(({BrowserWindow}) => BrowserWindow.getAllWindows()[0].setSize(1200,820)),
+    async restart() { await app.close(); app = undefined; return start(); },
+    help:() => app.evaluate(({Menu}) => {
+      Menu.getApplicationMenu().items.find(item => item.role === 'help').submenu.items[0].click();
+    }),
+  };
+}
+
+const guideState = page => page.evaluate(async () => (await (await fetch('/api/guide')).json()).state);
+
+test('Mac tour counts the Antigravity setup once and each forward click reaches the next screen', { ...native,timeout:45_000 }, async t => {
+  const run = await nativeGuide(t);
+  let board = await run.start();
+  await board.locator('#welcome-guide').waitFor();
+  await run.compact();
+  await board.waitForFunction(() => innerWidth <= 430);
+  assert.ok(await board.locator('#welcome-guide .welcome-actions').evaluate(actions => [...actions.children].every(button => {
+    const {left,right} = button.getBoundingClientRect();
+    return left >= 0 && right <= innerWidth;
+  })));
+  await board.locator('#welcome-language').selectOption('en');
+  await board.locator('#guide-try').getByText('Try it',{exact:true}).waitFor();
+  await board.locator('#guide-try').click();
+  const wizard = board.locator('#openai-dialog[open]');
+  const step = number => wizard.locator('#openai-step').getByText('Step '+number,{exact:true}).waitFor();
+  const next = label => wizard.getByRole('button',{name:label,exact:true}).click();
+  await step(1);
+  assert.equal(await board.locator('#context-coach:popover-open').count(),0);
+  assert.equal(await board.locator('#tour-demo-open').isVisible(),false);
+  await run.widen();
+  await wizard.getByRole('radio',{name:'Antigravity · Google account'}).check();
+  await next('Next');
+  await step(2);
+  await wizard.getByRole('button',{name:'Back',exact:true}).click();
+  await step(1);
+  await next('Next');
+  await step(2);
+  await next('Sign in with Google');
+  await step(3);
+  await wizard.locator('#openai-model').selectOption('gemini-test');
+  await wizard.locator('#openai-effort').selectOption('high');
+  await wizard.locator('#openai-next').click();
+  await step(4);
+  await wizard.getByText('✓ Test passed',{exact:true}).waitFor();
+  await next('Done');
+  await wizard.waitFor({state:'hidden'});
+  await board.locator('#translator-badge').getByText(/Antigravity · Gemini Test/).waitFor();
+  await board.locator('#coach-count').getByText('Step 5',{exact:true}).waitFor();
+  await board.locator('#tour-demo-open[data-coach-focus]').waitFor();
+  await board.waitForFunction(async () => (await (await fetch('/api/guide')).json()).tour === 'demo');
+  assert.equal(await board.evaluate(async () => (await fetch('/api/guide/tour',{
+    method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({step:'translator'}),
+  })).status),200);
+  board = await run.restart();
+  await board.locator('#guide-link').click();
+  await board.locator('#coach-count').getByText('Step 5',{exact:true}).waitFor();
+  assert.equal(await board.locator('#openai-dialog').isVisible(),false);
+  const demo = await run.openDemo(() => board.locator('#tour-demo-open').click());
+  await demo.locator('#context-coach:popover-open').getByText(/Write your own text/).waitFor();
+  assert.equal(await demo.locator('#review-samples button').count(),0);
+  const input = demo.locator('#compose-text');
+  await input.fill('My train leaves at nine.');
+  await demo.locator('#create-draft:not([data-ready])').click();
+  await demo.locator('#compose-preview').getByText('Translated: My train leaves at nine.',{exact:true}).waitFor();
+  await demo.locator('#create-draft[data-coach-focus][data-ready]').waitFor();
+  assert.ok(await demo.locator('#context-coach').evaluate(box => {
+    const coach = box.getBoundingClientRect(), preview = document.getElementById('compose-preview').getBoundingClientRect();
+    return coach.right <= preview.left || preview.right <= coach.left || coach.bottom <= preview.top || preview.bottom <= coach.top;
+  }));
+  await input.fill('My train leaves at ten.');
+  await demo.locator('#context-coach:popover-open').getByText(/arrow turns blue/).waitFor();
+  await demo.locator('#create-draft:not([data-ready])').click();
+  await demo.locator('#compose-preview').getByText('Translated: My train leaves at ten.',{exact:true}).waitFor();
+  await input.fill('');
+  await demo.locator('#compose-preview').waitFor({state:'hidden'});
+  await input.fill('I will take the bus instead.');
+  await demo.locator('#create-draft:not([data-ready])').click();
+  await demo.locator('#create-draft[data-ready]').click();
+  await demo.locator('#context-coach:popover-open').getByText(/language A on the left/).waitFor();
+  await demo.locator('#messages').getByText('Translated: I will take the bus instead.',{exact:true}).waitFor();
+  await demo.locator('#left-lang').selectOption('fr');
+  await demo.locator('#right-lang').selectOption('pt');
+  await demo.locator('#left-lang[data-saved="fr"]').waitFor();
+  await demo.locator('#right-lang[data-saved="pt"]').waitFor();
+  const closed = demo.waitForEvent('close');
+  await demo.locator('#coach-next').click();
+  await closed;
+  await board.locator('#settings-open[data-coach-focus]').click();
+  await board.locator('#language-open[data-coach-focus]').waitFor();
+  await board.locator('#coach-count').getByText('Step 6',{exact:true}).waitFor();
+  assert.equal(await board.locator('#settings #context-coach:popover-open').count(),1);
+  await run.compact();
+  await board.waitForFunction(() => innerWidth <= 430);
+  await board.locator('#settings[data-coach-dock="bottom"]').waitFor();
+  assert.ok(await board.locator('#settings').evaluate(el =>
+    el.getBoundingClientRect().bottom <= document.getElementById('context-coach').getBoundingClientRect().top));
+  await run.widen();
+  if (process.arch === 'arm64') {
+    await board.locator('#coach-next').click();
+    await board.locator('#voice-install[data-coach-focus]').waitFor();
+    assert.equal((await board.evaluate(async () => (await (await fetch('/api/status')).json()).voiceInstall)),'idle');
+  } else await board.locator('#coach-next').click();
+  await board.locator('#coach-next').click();
+  const filesDemo = await run.openDemo(() => board.locator('#tour-demo-open').click());
+  await filesDemo.locator('#compose-attach[data-coach-focus]').waitFor();
+  await filesDemo.locator('#files-input').setInputFiles({name:'demo.txt',mimeType:'text/plain',buffer:Buffer.from('Practice only')});
+  await filesDemo.locator('#compose-files').getByText('demo.txt').waitFor();
+  await filesDemo.locator('#create-draft:not([data-ready])').click();
+  await filesDemo.locator('#create-draft[data-ready]').click();
+  await filesDemo.locator('#messages').getByText('demo.txt',{exact:true}).waitFor();
+  const filesClosed = filesDemo.waitForEvent('close');
+  await filesDemo.locator('#coach-next').click();
+  await filesClosed;
+  await board.locator('#settings-open[data-coach-focus]').click();
+  await board.locator('#wa-connect[data-coach-focus]').waitFor();
+  assert.ok(await board.locator('#settings').evaluate(el =>
+    el.getBoundingClientRect().right <= document.getElementById('context-coach').getBoundingClientRect().left));
+  await board.locator('#welcome-guide').waitFor({state:'hidden'});
+  assert.equal(await guideState(board),'later');
+  assert.deepEqual(await board.evaluate(async () => (await (await fetch('/api/board')).json()).contacts),[]);
+});
+
+test('Mac Not now leaves a quiet link, even after restarting', native, async t => {
+  const run = await nativeGuide(t);
+  let board = await run.start();
+  await board.locator('#guide-later').click();
+  await board.locator('#guide-link').waitFor();
+  assert.equal(await guideState(board),'later');
+  board = await run.restart();
+  await board.locator('#guide-link').waitFor();
+  assert.equal(await board.locator('#welcome-guide').isVisible(),false);
+  await board.locator('#guide-link').click();
+  await board.locator('#openai-dialog[open]').waitFor();
+  await board.locator('#openai-back').click();
+  await board.locator('#settings-open[data-coach-focus]').waitFor();
+  assert.equal(await board.evaluate(async () => (await (await fetch('/api/guide')).json()).tour),'translator');
+  await board.locator('#coach-hide').click();
+  board = await run.restart();
+  await board.locator('#guide-link').click();
+  await board.locator('#openai-dialog[open]').waitFor();
+});
+
+test('Mac Do not show again persists but Help still opens the demo', native, async t => {
+  const run = await nativeGuide(t);
+  let board = await run.start();
+  await board.locator('#guide-hide').click();
+  await board.locator('#welcome-guide').waitFor({state:'hidden'});
+  board = await run.restart();
+  await board.locator('#settings-open').waitFor();
+  assert.equal(await guideState(board),'hidden');
+  assert.equal(await board.locator('#guide-link').isVisible(),false);
+  await run.help();
+  await board.locator('#help-guide').waitFor();
+  assert.equal(await board.locator('#welcome-guide').isVisible(),false);
+});
+
+test('Mac help lists the full tour, continues in order and resumes the saved topic in the chosen language', native, async t => {
+  const run = await nativeGuide(t);
+  let page = await run.start();
+  await page.locator('#welcome-language').selectOption('fr');
+  await page.locator('#guide-try').getByText('Essayer',{exact:true}).waitFor();
+  await page.locator('#guide-try').click();
+  await page.locator('#openai-dialog[open]').waitFor();
+  await page.locator('#openai-back').click();
+  await page.locator('#context-coach:popover-open').waitFor();
+  await page.locator('#help-open').click();
+  await page.locator('#help-title').getByText('Aide et apprentissage',{exact:true}).waitFor();
+  assert.equal(await page.locator('#help-lessons [data-lesson]').count(),guideLessons.length);
+  assert.ok(await page.locator('#help-lessons').evaluate(nav => nav.scrollWidth <= nav.clientWidth));
+  await page.locator('#help-next').click();
+  assert.equal(await page.locator('#help-question').textContent(),'Comment choisir les langues ?');
+  assert.equal(await page.locator('[data-lesson="demo"][data-read]').count(),1);
+  await page.locator('#help-search').fill('WhatsApp');
+  assert.ok(await page.locator('#help-lessons [data-lesson]').count() < guideLessons.length);
+  await page.locator('[data-lesson="whatsapp"]').click();
+  await page.locator('#help-actions').getByRole('button',{name:'Réglages WhatsApp'}).click();
+  await page.locator('#settings').waitFor();
+  assert.equal((await page.evaluate(async () => (await (await fetch('/api/status')).json()).whatsapp.state)),'idle');
+  await page.locator('#settings [data-close]').first().click();
+  await page.locator('#help-guide').waitFor();
+  await page.locator('#help-search').fill('');
+  await page.locator('[data-lesson="contacts"]').click();
+  await page.locator('#help-next').click();
+  assert.equal(await page.locator('#help-question').textContent(),'Comment ajouter un groupe WhatsApp ?');
+  await page.waitForFunction(async () => {
+    const {progress} = await (await fetch('/api/guide')).json();
+    return progress.lesson === 'groups' && progress.done.includes('contacts');
+  });
+  await page.locator('#help-guide [data-close]').click();
+  page = await run.restart();
+  await page.locator('#help-open').click();
+  await page.locator('#help-question').getByText('Comment ajouter un groupe WhatsApp ?', {exact:true}).waitFor();
+  assert.equal(await page.locator('[data-lesson="contacts"][data-read]').count(),1);
+  await page.locator('#help-hide').click();
+  await page.locator('#help-guide').waitFor({state:'hidden'});
+  assert.equal(await guideState(page),'hidden');
+  await run.help();
+  await page.locator('#help-question').getByText('Comment ajouter un groupe WhatsApp ?', {exact:true}).waitFor();
+});

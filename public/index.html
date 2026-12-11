@@ -1,0 +1,538 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SameReply</title>
+<link rel="icon" href="/samereply.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/style.css">
+<script type="module" src="/app.js"></script>
+<header class="toolbar">
+  <button type="button" class="brand" id="about-open" aria-haspopup="dialog" aria-label="О SameReply" title="О SameReply">
+    <img class="brand-mark" src="/samereply.svg" width="36" height="36" alt="">
+    <span><b class="brand-name">Same<span>Reply</span></b><small>WHATSAPP · ПОЧТА</small></span>
+  </button>
+  <nav class="board-nav" aria-label="Переписки"><button id="pipeline-open" aria-pressed="true">Доска</button><button id="groups-open" aria-pressed="false">Группы</button><button id="archive-open" aria-pressed="false">Архив</button><button id="address-book-open" aria-pressed="false">Контакты</button></nav>
+  <label class="search"><span aria-hidden="true">⌕</span><input id="search" type="search" placeholder="Найти контакт или сообщение" aria-label="Найти контакт или сообщение"></label>
+  <button id="translator-indicator" type="button" class="button translator-indicator" hidden><span class="dot" aria-hidden="true"></span><span id="translator-badge" aria-live="polite"></span></button>
+  <button id="review-open" type="button" class="button" aria-haspopup="dialog" hidden>Демочат</button>
+  <button id="tour-demo-open" type="button" class="button" hidden>Демочат</button>
+  <button id="help-open" type="button" class="button icon" aria-haspopup="dialog" aria-label="Помощь" title="Помощь" hidden>?</button>
+  <button id="settings-open" class="button"><span class="dot" id="connection-dot"></span>Настройки</button>
+  <button id="contact-open" class="button primary">+ Новый контакт</button>
+</header>
+<main class="workspace">
+  <div class="section-bar">
+    <h1 id="view-heading">Переписки</h1>
+    <div class="section-actions">
+      <div id="pipeline-layout" class="pipeline-layout" role="group" aria-label="Вид переписок">
+        <button type="button" id="layout-columns" aria-pressed="true">Колонки</button>
+        <button type="button" id="layout-list" aria-pressed="false">Список</button>
+      </div>
+      <button class="button quiet" type="button" id="needs-reply" aria-pressed="false">Требуют ответа</button>
+      <button class="button quiet" id="lane-open">+ Колонка</button>
+      <button class="button primary" type="button" id="group-add" aria-haspopup="dialog" hidden>Добавить группу</button>
+    </div>
+  </div>
+  <button id="guide-link" class="button quiet" type="button" hidden>Продолжить показ</button>
+  <div class="board" id="board" aria-label="Колонки переписок"></div>
+  <section id="list-view" class="chat-list-view" hidden aria-label="Переписки">
+    <div class="chat-list-sidebar">
+      <ul id="chat-list" class="chat-list" role="list" aria-label="Свежие переписки сверху"></ul>
+      <p id="chat-list-empty" class="lane-empty" hidden></p>
+    </div>
+    <div id="chat-dock" class="chat-dock">
+      <div id="chat-placeholder" class="chat-placeholder">
+        <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linejoin="round" aria-hidden="true">
+          <path d="M5 3.5h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H9l-6 3v-15a2 2 0 0 1 2-2Z"/><path d="M7 8h10M7 12h7"/>
+        </svg>
+        <h2>Выбери переписку</h2>
+      </div>
+    </div>
+  </section>
+  <section id="archive" hidden aria-label="Архив">
+    <label class="archive-filter">Статус <select id="archive-status"><option value="all">Все</option><option value="closed">Закрытые</option><option value="completed">Завершено</option><option value="cancelled">Отменено</option><option value="active">В работе</option></select></label>
+    <div class="archive-scroll"><table><thead><tr><th scope="col">Контакт</th><th scope="col">Статус</th><th scope="col">Канал</th><th scope="col">Последнее сообщение</th><th scope="col">Дата</th></tr></thead><tbody id="archive-rows"></tbody></table></div>
+    <p id="archive-empty" hidden>Переписок не найдено.</p>
+  </section>
+  <section id="address-book" hidden aria-labelledby="view-heading">
+    <div class="setting-actions address-book-actions">
+      <button id="book-import-wa" type="button" class="button">Импортировать контакты WhatsApp</button>
+      <button id="book-import-file" type="button" class="button" aria-haspopup="dialog">Импортировать адресную книгу</button>
+    </div>
+    <p id="book-import-result" role="status" hidden></p>
+    <div id="book-scroll" class="archive-scroll address-book-scroll" role="region" aria-labelledby="view-heading" tabindex="0" hidden>
+      <table><thead><tr><th scope="col">Имя</th><th scope="col">Номер WhatsApp</th><th scope="col">Почта</th><th scope="col">Переписка</th></tr></thead><tbody id="book-rows"></tbody></table>
+    </div>
+    <p id="book-empty" class="lane-empty" hidden></p>
+  </section>
+</main>
+<div id="exits" hidden>
+  <div class="exit-zone" data-exit="delete"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 10v7m4-7v7"/></svg> Корзина</div>
+  <div class="exit-zone" data-exit="cancelled"><span aria-hidden="true">×</span> Отменено</div>
+  <div class="exit-zone" data-exit="completed"><span aria-hidden="true">✓</span> Завершено</div>
+</div>
+<p id="notice" class="notice" role="status" hidden></p>
+
+<dialog id="welcome-guide" aria-labelledby="welcome-title" aria-describedby="welcome-intro">
+  <section class="simple-form">
+    <header class="about-heading">
+      <img src="/samereply.svg" width="48" height="48" alt="">
+      <h1 id="welcome-title">Первый запуск SameReply</h1>
+    </header>
+    <p id="welcome-intro">Помощник покажет, что нажать и как попробовать SameReply. Показ можно скрыть и продолжить позже.</p>
+    <label for="welcome-language">Язык интерфейса</label>
+    <select id="welcome-language" autofocus></select>
+    <p class="form-error" role="alert" hidden></p>
+    <div class="actions welcome-actions">
+      <button type="button" id="guide-hide" class="button quiet">Не показывать снова</button>
+      <button type="button" id="guide-later" class="button">Не сейчас</button>
+      <button type="button" id="guide-try" class="button primary">Попробовать</button>
+    </div>
+  </section>
+</dialog>
+
+<dialog id="help-guide" aria-labelledby="help-title">
+  <section class="simple-form">
+    <header class="dialog-heading">
+      <h1 id="help-title" tabindex="-1" autofocus>Помощь и обучение</h1>
+      <button type="button" data-close class="button icon" aria-label="Закрыть помощь">×</button>
+    </header>
+    <p>Здесь весь маршрут: перевод, переписка, контакты, группы, почта и остальные возможности. Иди по порядку или открой нужный урок. Остановиться можно в любой момент.</p>
+    <label for="help-search">Поиск по справке<input id="help-search" type="search" autocomplete="off"></label>
+    <div class="help-grid">
+      <nav id="help-lessons" aria-label="Темы помощи"></nav>
+      <div class="help-reading">
+        <p id="help-empty" role="status" hidden></p>
+        <article id="help-lesson" aria-labelledby="help-question">
+          <h2 id="help-question" tabindex="-1"></h2>
+          <ol id="help-steps"></ol>
+          <div id="help-actions" class="setting-actions"></div>
+          <div class="actions help-reading-actions">
+            <button type="button" class="button" id="help-done" aria-pressed="false">Отметить прочитанным</button>
+            <button type="button" class="button" id="help-next">Дальше</button>
+          </div>
+        </article>
+      </div>
+    </div>
+    <p id="help-error" class="form-error" role="alert" hidden></p>
+    <footer class="actions help-footer">
+      <span id="help-progress" role="status"></span>
+      <button type="button" class="button primary" id="help-tour">Запустить показ</button>
+      <button type="button" class="button quiet" id="help-hide">Скрыть обучение</button>
+    </footer>
+  </section>
+</dialog>
+
+<dialog id="about-dialog" aria-labelledby="about-title">
+  <section class="simple-form about-body">
+    <header class="about-heading">
+      <img src="/samereply.svg" width="64" height="64" alt="">
+      <div>
+        <h1 class="brand-name" id="about-title" aria-label="SameReply">Same<span>Reply</span></h1>
+        <p id="about-version-line" hidden>Версия <span id="about-version"></span></p>
+      </div>
+    </header>
+    <p class="about-tagline">Одна переписка. Каждый пишет на своём языке.</p>
+    <p>WhatsApp и почта в одном окне. Читай и отвечай без копирования текста в переводчик.</p>
+    <div class="about-byline">
+      <span>Автор</span>
+      <strong>Сергей Оселедчик</strong>
+    </div>
+    <form method="dialog" class="actions about-actions">
+      <a class="button primary" href="https://web.tribute.tg/d/T7b" target="_blank" rel="noopener noreferrer">Поддержать разработчика</a>
+      <button class="button" autofocus>Закрыть</button>
+    </form>
+  </section>
+</dialog>
+
+<dialog id="delete-dialog" aria-labelledby="delete-title">
+  <form class="simple-form" id="delete-form">
+    <h1 id="delete-title">Удалить переписку?</h1>
+    <p id="delete-description"></p>
+    <p class="form-error" role="alert" hidden></p>
+    <div class="actions"><button type="button" data-close class="button" autofocus>Отмена</button><button type="submit" class="button danger">Удалить навсегда</button></div>
+  </form>
+</dialog>
+<dialog id="contact-dialog" aria-labelledby="contact-title">
+  <form class="simple-form" id="contact-form">
+    <h1 id="contact-title">Новый контакт</h1>
+    <label>Имя <input name="name" maxlength="100" placeholder="Как подписать контакт" autofocus></label>
+    <label>Номер WhatsApp <input name="number" type="tel" placeholder="+54…" maxlength="32"></label>
+    <label>Почта <input name="email" type="email" placeholder="name@example.com" maxlength="254"></label>
+    <label>Язык собеседника <select id="contact-language" name="right_lang"></select></label>
+    <p class="form-error" role="alert" hidden></p>
+    <div class="actions"><button type="button" data-close class="button">Отмена</button><button class="button primary">Открыть чат</button></div>
+  </form>
+</dialog>
+<dialog id="group-dialog" aria-labelledby="group-title">
+  <form class="simple-form" id="group-form">
+    <h1 id="group-title">Добавить группу</h1>
+    <p>SameReply будет принимать только новые сообщения выбранной группы. Для перевода текст отправляется подключённому переводчику.</p>
+    <label>Группа WhatsApp <select id="group-choice" name="jid" required autofocus></select></label>
+    <label>Язык ответов <select id="group-language" name="language" required></select></label>
+    <p class="form-error" role="alert" hidden></p>
+    <div class="actions"><button type="button" data-close class="button">Отмена</button><button type="submit" id="group-connect" class="button primary">Подключить группу</button></div>
+  </form>
+</dialog>
+<dialog id="address-dialog" aria-labelledby="address-title">
+  <form class="simple-form" id="address-form">
+    <h1 id="address-title"></h1>
+    <label><span id="address-label"></span><input name="address" required maxlength="254" autofocus></label>
+    <p class="form-error" role="alert" hidden></p>
+    <div class="actions"><button type="button" data-close class="button">Отмена</button><button type="submit" class="button primary">Сохранить</button></div>
+  </form>
+</dialog>
+<dialog id="merge-dialog" aria-labelledby="merge-title">
+  <form class="simple-form" id="merge-form" aria-labelledby="merge-title">
+    <h1 id="merge-title">Тот же человек</h1>
+    <p id="merge-current"></p>
+    <label>Найти вторую карточку <input id="merge-search" type="search" placeholder="Имя, номер или почта" autofocus></label>
+    <label>Вторая карточка <select id="merge-other" required></select></label>
+    <fieldset class="ai-method" id="merge-name-section" hidden>
+      <legend>Какое имя оставить?</legend>
+      <div id="merge-names"></div>
+    </fieldset>
+    <p id="merge-summary" role="status"></p>
+    <p class="form-error" role="alert" hidden></p>
+    <div class="actions">
+      <button type="button" data-close class="button" id="merge-cancel">Отмена</button>
+      <button type="submit" class="button primary" id="merge-submit" disabled>Объединить карточки</button>
+    </div>
+  </form>
+</dialog>
+<dialog id="lane-dialog" aria-labelledby="lane-title">
+  <form class="simple-form" id="lane-form">
+    <h1 id="lane-title">Колонка</h1>
+    <label>Название <input name="name" maxlength="48" required autofocus></label>
+    <p class="form-error" role="alert" hidden></p>
+    <div class="actions"><button type="button" data-close class="button">Отмена</button><button class="button primary">Сохранить</button></div>
+  </form>
+</dialog>
+<dialog id="settings" aria-labelledby="settings-title">
+  <div class="simple-form">
+    <div class="dialog-heading"><h1 id="settings-title">Настройки</h1><button data-close class="button icon" aria-label="Закрыть настройки" autofocus>×</button></div>
+    <section class="setting">
+      <label for="interface-language">Язык интерфейса</label>
+      <select id="interface-language" name="locale">
+        <option value="ru" lang="ru">Русский</option>
+        <option value="en" lang="en">English</option>
+        <option value="es" lang="es">Español</option>
+        <option value="pt" lang="pt">Português</option>
+        <option value="fr" lang="fr">Français</option>
+      </select>
+    </section>
+    <section class="setting" id="guide-settings" hidden>
+      <h2>Помощь</h2>
+      <button type="button" class="button" id="guide-settings-open">Как пользоваться SameReply</button>
+    </section>
+    <section class="setting"><h2>WhatsApp</h2><p id="wa-status"></p><img id="qr" hidden alt="QR-код для привязки WhatsApp" width="232" height="232">
+      <p id="qr-help" hidden>В телефоне: WhatsApp → Связанные устройства → Привязка устройства. Наведи камеру на QR-код.</p>
+      <button id="wa-connect" class="button primary">Подключить WhatsApp</button>
+      <button id="wa-stop" class="button" hidden>Остановить подключение</button>
+      <button id="wa-import-open" type="button" class="button" hidden>Импортировать контакты WhatsApp</button>
+    </section>
+    <section class="setting"><h2>Почта</h2><p id="email-status" role="status"></p>
+      <button id="email-open" type="button" class="button">Настроить почту</button>
+      <form id="email-recover" class="setting-actions" hidden>
+        <label>Читать письма с даты <input name="since" type="date" required></label>
+        <button type="submit" class="button">Подтянуть письма</button>
+        <button id="email-new-only" type="button" class="button">Только новые письма</button>
+      </form>
+    </section>
+    <section class="setting"><h2>Языки</h2>
+      <p id="language-summary"></p>
+      <button id="language-open" type="button" class="button">Настроить языки</button>
+    </section>
+    <section class="setting" id="voice-settings" hidden>
+      <h2>Распознавание речи</h2>
+      <p id="voice-install-status" role="status"></p>
+      <button id="voice-install" type="button" class="button primary">Установить распознавание</button>
+    </section>
+    <section class="setting" id="workspace-settings" hidden>
+      <h2>Рабочая папка</h2>
+      <p>Переписки, файлы и настройки остаются здесь при обновлении. Ключи и пароли в резервную копию не входят.</p>
+      <div class="setting-actions">
+        <button id="workspace-open" type="button" class="button">Открыть папку</button>
+        <button id="workspace-save" type="button" class="button">Сделать резервную копию</button>
+        <button id="workspace-restore" type="button" class="button">Восстановить из копии</button>
+      </div>
+      <p id="workspace-result" role="status"></p>
+    </section>
+    <section class="setting"><h2>Агент-переводчик</h2><p id="translation-status" role="status"></p>
+      <p id="translation-help">Переводчику передаётся текст сообщения. Отправляешь его только ты.</p>
+      <button id="openai-open" class="button primary" type="button" hidden>Настроить переводчик</button>
+      <details id="openai-manage" hidden>
+        <summary>Управление подключениями</summary>
+        <div class="setting-actions">
+          <button id="openai-off" type="button" class="button" hidden>Выключить перевод</button>
+          <button id="openai-remove-chatgpt" type="button" class="button" hidden>Отключить ChatGPT</button>
+          <button id="openai-remove-api" type="button" class="button" hidden>Удалить ключ API</button>
+          <button id="openai-remove-claude-api" type="button" class="button" hidden>Удалить ключ API Claude</button>
+          <button id="openai-remove-gemini-api" type="button" class="button" hidden>Удалить ключ API Gemini</button>
+          <a id="openai-usage" class="button" href="https://chatgpt.com/settings/usage" target="_blank" rel="noopener noreferrer" hidden>Лимиты ChatGPT</a>
+        </div>
+      </details>
+      <details>
+      <summary>Через установленный Codex</summary>
+      <div class="setting-actions"><button id="translation-device" class="button primary" type="button">Войти в ChatGPT по коду</button>
+      <button id="translation-connect" class="button" type="button" aria-describedby="translation-help">Использовать вход Codex на компьютере</button>
+      <button id="translation-stop" class="button" type="button" hidden>Отключить перевод</button>
+      <button id="translation-cancel" class="button" type="button" hidden>Отменить вход</button></div>
+      <p id="translation-progress" role="status" hidden></p>
+      <div id="device-instructions" hidden>
+        <p>Открой страницу OpenAI и введи одноразовый код. Пароль сюда вводить не нужно.</p>
+        <code id="device-code"></code>
+        <a class="button" href="https://auth.openai.com/codex/device" target="_blank" rel="noopener noreferrer">Открыть OpenAI</a>
+      </div>
+      </details>
+    </section>
+    <p class="form-error" role="alert" hidden></p>
+  </div>
+</dialog>
+<dialog id="book-file-dialog" aria-labelledby="book-file-title" aria-describedby="book-file-help book-file-format">
+  <form class="simple-form" method="dialog">
+    <h1 id="book-file-title" tabindex="-1" autofocus>Импортировать адресную книгу</h1>
+    <p id="book-file-help">vCard (.vcf) — файл с именами, номерами и адресами почты. Чтобы получить его, открой свои контакты и выбери «Экспорт» → «vCard».</p>
+    <p><a id="book-file-guide" href="https://secria.me/blog/how-to-export-contacts/" target="_blank" rel="noopener noreferrer">Где взять файл контактов?</a></p>
+    <p id="book-file-format">CSV пока не поддерживается.</p>
+    <p class="form-error" role="alert" hidden></p>
+    <input id="book-file" type="file" accept=".vcf,text/vcard" hidden>
+    <div class="actions">
+      <button class="button">Отмена</button>
+      <button id="book-file-choose" type="button" class="button primary">Выбрать файл</button>
+    </div>
+  </form>
+</dialog>
+<dialog id="wa-import-dialog" aria-labelledby="wa-import-title">
+  <form id="wa-import-form" class="simple-form">
+    <h1 id="wa-import-title">Импорт контактов</h1>
+    <p>Выбранные контакты сохранятся в записной книжке, не в воронке. Старые переписки не загружаются.</p>
+    <p id="wa-import-summary"></p>
+    <label id="wa-import-search-label">Поиск по имени, номеру или почте
+      <input type="search" id="wa-import-search" maxlength="100" autocomplete="off" autofocus>
+    </label>
+    <fieldset id="wa-import-fieldset" class="ai-method">
+      <legend>Контакты для добавления</legend>
+      <label class="book-select-all"><input type="checkbox" id="wa-import-all">Выбрать всех</label>
+      <div id="wa-import-list" class="wa-import-list"></div>
+      <p id="wa-import-no-match" hidden>По этому запросу ничего не найдено.</p>
+    </fieldset>
+    <p id="wa-import-empty" hidden>Нет новых контактов, доступных для импорта.</p>
+    <p class="form-error" role="alert" hidden></p>
+    <div class="actions">
+      <button type="button" data-close class="button">Отмена</button>
+      <button id="wa-import-submit" class="button primary" disabled>Добавить выбранные</button>
+    </div>
+  </form>
+</dialog>
+<dialog id="language-dialog" aria-labelledby="language-title">
+  <form class="simple-form" id="language-form" aria-labelledby="language-title">
+    <h1 id="language-title">Языки новых переписок</h1>
+    <label for="primary-language">Основной язык</label>
+    <select id="primary-language" name="primary" required></select>
+    <fieldset class="ai-method" id="fluent-languages">
+      <legend>Дополнительные языки без перевода</legend>
+    </fieldset>
+    <p>Эти настройки действуют для новых переписок. В каждой карточке можно изменить оба языка.</p>
+    <p class="form-error" role="alert" hidden></p>
+    <div class="actions"><button type="button" data-close class="button">Отмена</button><button type="submit" class="button primary">Сохранить</button></div>
+  </form>
+</dialog>
+<dialog id="openai-dialog" aria-labelledby="openai-title">
+  <div class="simple-form">
+    <header class="ai-header"><p id="openai-step"></p><h1 id="openai-title" tabindex="-1" autofocus>Способ подключения</h1></header>
+    <fieldset id="openai-method" class="ai-method">
+      <legend>Как подключиться</legend>
+      <label><input type="radio" name="openai-method" value="chatgpt" checked> Моя подписка ChatGPT</label>
+      <label><input type="radio" name="openai-method" value="api"> Свой ключ API OpenAI</label>
+      <label id="claude-method" hidden><input type="radio" name="openai-method" value="claude"> Моя подписка Claude</label>
+      <label id="claude-api-method" hidden><input type="radio" name="openai-method" value="claude-api"> Свой ключ API Claude</label>
+      <label id="antigravity-method" hidden><input type="radio" name="openai-method" value="antigravity"> Antigravity · аккаунт Google</label>
+      <label id="gemini-api-method" hidden><input type="radio" name="openai-method" value="gemini-api"> Свой ключ API Gemini</label>
+    </fieldset>
+    <section class="ai-step-body" id="openai-connection" hidden>
+      <p id="openai-account"></p>
+      <div id="antigravity-help" class="ai-step-body" hidden>
+        <p>Для подписки Google используется установленный Antigravity. Вход откроется в браузере.</p>
+        <p><a href="https://antigravity.google/docs/getting-started/?tab=cli" target="_blank" rel="noopener noreferrer">Установка и вход в Antigravity CLI</a></p>
+      </div>
+      <div id="claude-help" class="ai-step-body" hidden>
+        <p>Для подписки Claude используется установленный Claude Code. Вход откроется в браузере.</p>
+        <p><a href="https://code.claude.com/docs/en/overview" target="_blank" rel="noopener noreferrer">Установить Claude Code</a></p>
+      </div>
+      <div id="agent-login" class="ai-step-body" hidden>
+        <p>Перевод начинается по нажатию. Вложения остаются в SameReply.</p>
+        <button id="agent-use-login" class="button" type="button">Использовать существующий вход</button>
+        <p id="agent-login-progress" role="status"></p>
+      </div>
+      <form id="openai-key-form" class="ai-step-body" aria-labelledby="openai-key-title" action="/api/translation/openai/key" method="post" hidden>
+        <p id="openai-key-title" class="sr-only">Подключить ключ API</p>
+        <label for="openai-key">Свой API-ключ</label>
+        <input id="openai-key" name="key" type="password" autocomplete="new-password" enterkeyhint="next" required maxlength="1024">
+        <p>Запросы по ключу оплачиваются отдельно.</p>
+        <a id="api-key-help" target="_blank" rel="noopener noreferrer">Где взять API-ключ?</a>
+      </form>
+    </section>
+    <section class="ai-step-body" id="openai-model-step" hidden>
+      <p id="openai-loading" role="status" hidden>Загружаем модели…</p>
+      <p id="antigravity-load-effort" role="status" hidden>Загружаем уровни размышления…</p>
+      <p id="openai-checking" role="status" hidden>Проверяем перевод…</p>
+      <form id="openai-model-form" class="ai-step-body" aria-labelledby="openai-title" action="/api/translation/openai/test" method="post" hidden>
+        <label for="openai-model">Модель переводчика</label>
+        <select id="openai-model" name="model" required></select>
+        <label id="openai-effort-label" for="openai-effort">Уровень размышления</label>
+        <select id="openai-effort" name="effort"></select>
+        <p>Переведём одну короткую фразу и никому её не отправим.</p>
+      </form>
+    </section>
+    <section class="ai-result" id="openai-result" hidden>
+      <p><strong>✓ Проверка прошла</strong></p>
+      <p id="openai-summary"></p>
+      <p id="openai-report" role="status"></p>
+      <p>Нажми «Готово», чтобы использовать эти настройки.</p>
+    </section>
+    <p class="form-error" role="alert" tabindex="-1" hidden></p>
+    <footer class="actions ai-actions">
+      <button id="openai-back" type="button" class="button">Отмена</button>
+      <button id="openai-next" type="button" class="button primary">Далее</button>
+    </footer>
+  </div>
+</dialog>
+<dialog id="email-dialog" aria-labelledby="email-title">
+  <form class="simple-form" id="email-form">
+    <h1 id="email-title">Подключить почту</h1>
+    <p>Введи адрес. SameReply проверит подключение без отправки письма.</p>
+    <label>Адрес почты <input name="address" type="email" autocomplete="email" required maxlength="254" placeholder="name@example.com" autofocus></label>
+    <p id="email-discovery-progress" class="mail-hint" hidden>Ищем настройки почты…</p>
+    <p id="email-provider-status" class="mail-hint" role="status"></p>
+    <label id="email-provider-choice" hidden><span id="email-provider-label">Почтовый сервис</span>
+      <select id="email-provider" aria-labelledby="email-provider-label"><option value="">Другой провайдер (вручную)</option></select>
+    </label>
+    <fieldset id="email-credentials" class="mail-fields" hidden disabled>
+      <div class="mail-password">
+        <label><span id="email-password-label">Пароль приложения</span>
+          <input name="password" type="password" required maxlength="1024" autocomplete="new-password">
+        </label>
+        <a id="email-password-help" target="_blank" rel="noopener noreferrer" hidden>Где взять пароль приложения</a>
+      </div>
+      <details id="email-servers">
+        <summary>Настройки сервера</summary>
+        <div class="mail-fields">
+          <label>Логин, если отличается от адреса <input name="user" maxlength="254"></label>
+          <div class="mail-pair"><label>IMAP-сервер <input name="imapHost" required maxlength="253"></label><label>Порт IMAP <input name="imapPort" type="number" min="1" max="65535" value="993" required></label></div>
+          <div class="mail-pair"><label>SMTP-сервер <input name="smtpHost" required maxlength="253"></label><label>Порт SMTP <input name="smtpPort" type="number" min="1" max="65535" value="587" required></label></div>
+          <label>Шифрование SMTP <select name="smtpSecure"><option value="false">STARTTLS</option><option value="true">TLS</option></select></label>
+        </div>
+      </details>
+    </fieldset>
+    <p class="form-error" role="alert" hidden></p>
+    <div class="actions"><button type="button" data-close class="button">Отмена</button><button id="email-connect" type="submit" class="button primary" hidden disabled>Проверить и подключить</button></div>
+  </form>
+</dialog>
+<dialog id="chat" class="chat" aria-label="Переписка">
+  <div class="chat-head">
+    <div class="chat-identity">
+      <button type="button" data-close class="button icon chat-close" aria-label="Закрыть переписку"><span aria-hidden="true">×</span></button>
+      <div class="contact-heading">
+        <label>
+          <span class="sr-only">Имя контакта</span>
+          <input id="chat-name" maxlength="100" placeholder="Имя контакта">
+          <span class="contact-pencil" aria-hidden="true">✎</span>
+        </label>
+        <span id="chat-number"></span>
+      </div>
+    </div>
+    <div class="channel-bar">
+      <label class="channel-switch" hidden><span class="sr-only">Канал</span><span aria-hidden="true">&#x21C4;</span><select id="chat-channel"></select></label>
+      <details class="chat-files" id="chat-files">
+        <summary id="files-summary" title="Файлы переписки">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m20 11-8.5 8.5a5.5 5.5 0 0 1-7.8-7.8L13 2.9a3.5 3.5 0 0 1 5 5l-9 9a1.5 1.5 0 0 1-2.1-2.1L15 6.5"/></svg>
+          <span class="sr-only">Файлы переписки</span>
+          <span id="files-count">0</span>
+        </summary>
+        <div class="files-panel">
+          <ul id="files-list" aria-label="Файлы переписки"></ul>
+          <p id="files-empty">Файлов пока нет.</p>
+        </div>
+      </details>
+      <button id="add-email" type="button" class="button quiet channel-action" aria-label="Добавить адрес почты" title="Добавить адрес почты">
+        <span aria-hidden="true">+</span><img class="channel-icon" src="/icons/email.svg" alt="">
+      </button>
+      <button id="add-whatsapp" type="button" class="button quiet channel-action" aria-label="Добавить номер WhatsApp" title="Добавить номер WhatsApp">
+        <span aria-hidden="true">+</span><img class="channel-icon" src="/icons/whatsapp.svg" alt="">
+      </button>
+      <button id="contact-merge" type="button" class="button quiet channel-action" aria-label="Тот же человек" title="Объединить карточки одного человека">
+        <span aria-hidden="true">&#x1F517;&#xFE0E;</span>
+      </button>
+    </div>
+    <div class="chat-actions">
+      <button id="group-off" type="button" class="button quiet" hidden>Отключить группу</button>
+      <select id="move" aria-label="Перенести контакт в колонку" title="Перенести контакт в колонку"></select>
+      <button id="chat-delete" type="button" class="button icon" aria-label="В корзину" title="В корзину"><span aria-hidden="true">🗑&#xFE0E;</span></button>
+    </div>
+  </div>
+  <section id="review-guide" aria-labelledby="review-title" hidden>
+    <div>
+      <h2 id="review-title">Демочат</h2>
+      <p id="review-help" role="status"></p>
+    </div>
+    <div id="review-samples" aria-describedby="review-help"></div>
+  </section>
+  <p id="chat-error" role="alert" hidden></p>
+  <button id="chatgpt-reconnect" type="button" class="button" hidden>Войти в ChatGPT снова</button>
+  <div class="chat-history">
+    <div class="messages" id="messages" aria-label="Сообщения"></div>
+  </div>
+  <div class="compose">
+    <form id="composer">
+      <input id="files-input" type="file" multiple hidden>
+      <label for="compose-text" class="sr-only">Текст на моём языке</label>
+      <textarea id="compose-text" dir="auto" maxlength="4000" rows="1" placeholder="Написать на своём языке…"></textarea>
+      <div id="compose-reply" class="compose-reply" hidden>
+        <p><b id="compose-reply-channel"></b><span id="compose-reply-text"></span></p>
+        <button type="button" id="clear-reply" class="button icon" aria-label="Снять ответ на сообщение">×</button>
+      </div>
+      <ul id="compose-files" class="compose-files" aria-label="Вложения к сообщению" hidden></ul>
+      <p id="compose-save-status" class="sr-only" role="status" hidden></p>
+      <div class="compose-toolbar">
+        <div class="compose-tools">
+          <button id="compose-attach" type="button" class="button icon" aria-label="Прикрепить файл" title="Прикрепить файл">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m20 11-8.5 8.5a5.5 5.5 0 0 1-7.8-7.8L13 2.9a3.5 3.5 0 0 1 5 5l-9 9a1.5 1.5 0 0 1-2.1-2.1L15 6.5"/></svg>
+          </button>
+          <button id="compose-emoji" type="button" class="button icon" aria-label="Добавить смайлик" title="Добавить смайлик" popovertarget="emoji-picker">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M8 14.5a4.8 4.8 0 0 0 8 0M9 9.5h.1m5.8 0h.1"/></svg>
+          </button>
+          <div id="emoji-picker" popover="auto" role="group" aria-label="Смайлики"></div>
+          <button id="compose-mic" type="button" class="button icon" aria-label="Начать диктовку" aria-describedby="dictation-status">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3"/></svg>
+          </button>
+          <span id="dictation-status" role="status"></span>
+        </div>
+        <label class="chat-language chat-language-mine"><span class="sr-only">Язык А · мой</span><select id="left-lang"></select></label>
+        <button id="create-draft" type="submit" class="button icon" aria-label="Подготовить предпросмотр" aria-describedby="create-draft-hint">
+          <svg width="22" height="24" viewBox="0 0 22 24" aria-hidden="true"><path fill="currentColor" d="M4 3 20 12 4 21Z"/></svg>
+        </button>
+        <span id="create-draft-hint" role="tooltip">Подготовить перевод без отправки</span>
+      </div>
+    </form>
+    <section id="compose-preview" class="compose-preview" aria-label="Предпросмотр перевода" hidden>
+      <div id="compose-preview-content"></div>
+      <p id="compose-preview-status" role="status"></p>
+    </section>
+    <label class="chat-language chat-language-theirs"><span class="sr-only">Язык Б · собеседник</span><select id="right-lang"></select></label>
+  </div>
+  <div id="file-drop-hint" class="file-drop-hint" aria-hidden="true">Отпусти файлы, чтобы прикрепить</div>
+</dialog>
+<aside id="context-coach" popover="manual" role="dialog" aria-labelledby="coach-title">
+  <header class="coach-head">
+    <img id="coach-icon" src="/samereply.svg" alt="" width="34" height="34">
+    <div><small id="coach-count"></small><h2 id="coach-title"></h2></div>
+    <button type="button" class="button icon quiet" id="coach-hide" title="Скрыть подсказку" aria-label="Скрыть подсказку">×</button>
+  </header>
+  <p id="coach-message" role="status"></p>
+  <footer class="actions">
+    <button type="button" class="button quiet" id="coach-prev">Назад</button>
+    <button type="button" class="button primary" id="coach-next">Дальше</button>
+  </footer>
+</aside>
+</html>

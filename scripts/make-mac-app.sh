@@ -1,0 +1,114 @@
+#!/bin/bash
+set -euo pipefail
+
+[[ "$(uname -s)" == Darwin && "$(uname -m)" == arm64 ]] || { echo "This build requires Apple Silicon." >&2; exit 1; }
+cd -- "$(dirname -- "$0")/.."
+project="$PWD"
+target="${1:---dmg}"
+case "$target" in
+  --dmg|--app-store) ;;
+  *) echo "Usage: $0 [--dmg|--app-store]" >&2; exit 1 ;;
+esac
+version="$(node -p 'require("./package.json").version')"
+image="SameReply-$version-mac-arm64.dmg"
+artifact="$image"
+if [[ "$target" == --app-store ]]; then artifact="SameReply-$version-mac-arm64-AppStore.app"; fi
+release_dir="${SAMEREPLY_RELEASE_DIR:-$project/release}"
+destination="$release_dir/$artifact"
+[[ ! -e "$destination" ]] || { echo "The build already exists: $destination" >&2; exit 1; }
+
+scratch="$(mktemp -d)"
+trap 'rm -rf -- "$scratch"' EXIT
+dist="$project/node_modules/electron/dist"
+if [[ "$target" == --app-store ]]; then
+  archive="$(node -e 'const { downloadArtifact } = require("@electron/get");
+    downloadArtifact({ version:require("electron/package.json").version, artifactName:"electron",
+      platform:"mas", arch:"arm64", checksums:require("./node_modules/electron/checksums.json") })
+      .then(path => console.log(path)).catch(error => { console.error(error.message); process.exitCode = 1; });')"
+  dist="$scratch/electron-mas"
+  mkdir "$dist"
+  ditto -x -k "$archive" "$dist"
+fi
+electron="$dist/Electron.app"
+[[ -d "$electron" ]] || { echo "Run npm ci first." >&2; exit 1; }
+[[ "$(lipo -archs "$electron/Contents/MacOS/Electron")" == arm64 ]] || { echo "Expected arm64 Electron." >&2; exit 1; }
+
+mkdir "$scratch/image"
+app="$scratch/image/SameReply.app"
+resources="$app/Contents/Resources"
+runtime="$resources/app"
+plist="$app/Contents/Info.plist"
+bundle_id="app.samereply.desktop"
+if [[ "$target" != --dmg ]]; then bundle_id="app.samereply.store"; fi
+buddy=/usr/libexec/PlistBuddy
+ditto "$electron" "$app"
+
+# Only the runtime and its locked dependencies belong in the app, not the developer's profile.
+mkdir "$runtime"
+cp package.json package-lock.json LICENSE README.md THIRD_PARTY_NOTICES.md desktop-preload.cjs voice.py "$runtime/"
+for source in ./*.mjs; do
+  if [[ "$source" != *.test.mjs ]]; then cp "$source" "$runtime/"; fi
+done
+ditto public "$runtime/public"
+ditto agent "$runtime/agent"
+(
+  cd "$runtime"
+  npm ci --omit=dev --no-audit --no-fund
+  if [[ "$target" != --dmg ]]; then npm pkg set distribution=mac-app-store; fi
+)
+cp "$dist/LICENSE" "$resources/LICENSE.electron.txt"
+cp "$dist/LICENSES.chromium.html" "$resources/"
+
+mv "$app/Contents/MacOS/Electron" "$app/Contents/MacOS/SameReply"
+"$buddy" -c 'Set :CFBundleName SameReply' -c 'Set :CFBundleDisplayName SameReply' \
+  -c 'Set :CFBundleExecutable SameReply' -c "Set :CFBundleIdentifier $bundle_id" \
+  -c "Set :CFBundleVersion $version" -c "Set :CFBundleShortVersionString $version" \
+  -c 'Set :CFBundleIconFile SameReply.icns' \
+  -c 'Set :NSMicrophoneUsageDescription SameReply uses the microphone only for dictation.' "$plist"
+for framework in "$app/Contents/Frameworks"/*.framework; do
+  codesign --force --sign - "$framework"
+done
+for helper in "$app/Contents/Frameworks"/Electron\ Helper*.app; do
+  info="$helper/Contents/Info.plist"
+  executable="${helper##*/}"
+  executable="${executable%.app}"
+  name="SameReply${executable#Electron}"
+  identifier="$bundle_id.helper"
+  case "$executable" in
+    *'(GPU)') identifier="$identifier.GPU" ;;
+    *'(Plugin)') identifier="$identifier.Plugin" ;;
+    *'(Renderer)') identifier="$identifier.Renderer" ;;
+  esac
+  helper_target="${helper%/*}/$name.app"
+  mv "$helper/Contents/MacOS/$executable" "$helper/Contents/MacOS/$name"
+  "$buddy" -c "Set :CFBundleName $name" -c "Add :CFBundleDisplayName string $name" \
+    -c "Add :CFBundleExecutable string $name" -c "Set :CFBundleIdentifier $identifier" "$info"
+  mv "$helper" "$helper_target"
+  codesign --force --sign - "$helper_target"
+done
+for helper in "$app/Contents/Library/LoginItems/"*.app; do
+  if [[ -d "$helper" ]]; then codesign --force --sign - "$helper"; fi
+done
+
+iconset="$scratch/SameReply.iconset"
+mkdir "$iconset"
+for size in 16 32 128 256 512; do
+  sips -s format png -z "$size" "$size" public/samereply.svg --out "$iconset/icon_${size}x${size}.png" >/dev/null
+  sips -s format png -z "$((size * 2))" "$((size * 2))" public/samereply.svg --out "$iconset/icon_${size}x${size}@2x.png" >/dev/null
+done
+iconutil -c icns "$iconset" -o "$resources/SameReply.icns"
+codesign --force --sign - "$app"
+codesign --verify --deep --strict "$app"
+
+mkdir -p "$release_dir"
+if [[ "$target" == --dmg ]]; then
+  ln -s /Applications "$scratch/image/Applications"
+  hdiutil create -quiet -volname SameReply -srcfolder "$scratch/image" -format UDZO "$scratch/$image"
+  hdiutil verify -quiet "$scratch/$image"
+  mv -n "$scratch/$image" "$destination"
+else
+  # Move a completed bundle under its distinct release name, never into /Applications.
+  mv "$app" "$scratch/$artifact"
+  mv -n "$scratch/$artifact" "$destination"
+fi
+printf '%s\n' "$destination"

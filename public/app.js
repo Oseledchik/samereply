@@ -1,0 +1,2523 @@
+import { messageLinks } from './links.js';
+import { maxBatchBytes, maxBatchFiles, maxFileBytes } from './attachment-limits.js';
+import { dayTitle, exactMessageTime, localDay, messageAge, messageClock } from './chat-time.js';
+import { parseMailConfig } from './mail-discovery.js';
+import { defaultLanguagePreferences, languages as langs } from './languages.js';
+import { maxIncomingTranslationChars } from './message-limits.js';
+import { createHelpGuide } from './help-guide.js';
+import { createCoach } from './coach.js';
+import { guideLessons } from './guide-content.js';
+import { tourSteps } from './tour-content.js';
+import { bindStaticText, getLanguage, getLocale, isInterfaceLanguage, localizedError, setLanguage, t } from './i18n.js';
+
+const $ = id => document.getElementById(id);
+const channels = { whatsapp:'WhatsApp', get email() { return t('Почта'); } };
+const outcomes = { get completed() { return t('Завершено'); }, get cancelled() { return t('Отменено'); } };
+const defaultLaneLabels = { new:'Новые', active:'В работе', done:'На проверке' };
+const laneLabel = lane => lane && (defaultLaneLabels[lane.id] === lane.name ? t(lane.name) : lane.name);
+const updateStaticText = bindStaticText(document);
+try { setLanguage(localStorage.getItem('dialog.interface-language')); } catch { /* The stored profile takes priority. */ }
+updateStaticText();
+const board = $('board'), chat = $('chat'), messages = $('messages'), textBox = $('compose-text');
+const chatFiles = $('chat-files');
+const emojiPicker = $('emoji-picker'), emojiToggle = $('compose-emoji');
+const mic = $('compose-mic'), dictationStatus = $('dictation-status');
+const canRecord = !!(navigator.mediaDevices?.getUserMedia && window.MediaRecorder);
+let dictation, voiceReady = false;
+let playingVoice;
+const chatDock = $('chat-dock'), chatHome = chat.parentElement;
+const compositions = new Map();
+const previewIntervalMs = 2500;
+const draftSaveDelay = 300;
+const staleAfter = 2 * 24 * 60 * 60 * 1000;
+let previewTimer, composingText = false;
+let lanes = [], active, dragged, boardVersion = 0, chatVersion = 0, searchTimer, laneId, noticeTimer;
+let view = 'pipeline', activeContact, deleteTarget, addressKind, onlyNeedsReply = false;
+let guideState = 'hidden', guideBoardEmpty = false;
+let tourActive = false, tourStep = 'translator', translatorReady = false;
+const layoutKey = 'dialog.pipeline-layout';
+let pipelineLayout = 'columns';
+let layoutChanged = false;
+try { if (localStorage.getItem(layoutKey) === 'list') pipelineLayout = 'list'; } catch { /* Use columns if storage is unavailable. */ }
+let reading, readFrame;
+
+function composition(id = active) {
+  if (!id) return;
+  if (!compositions.has(id)) compositions.set(id, { text:'', files:[], version:0, savedVersion:0, hydrated:false });
+  return compositions.get(id);
+}
+
+function el(tag, text, className) {
+  const node = document.createElement(tag);
+  if (text != null) node.textContent = text;
+  if (className) node.className = className;
+  return node;
+}
+function channelIcon(channel) {
+  const icon = el('img', null, 'channel-icon');
+  icon.src = channel === 'email' ? '/icons/email.svg' : '/icons/whatsapp.svg';
+  icon.alt = icon.title = channels[channel];
+  return icon;
+}
+function contactEndpoints(contact) {
+  if (contact.group_jid) {
+    const endpoint = el('span', null, 'contact-endpoint');
+    endpoint.append(channelIcon('whatsapp'),el('span',contact.group_since ? t('Группа WhatsApp') : t('Группа отключена')));
+    return [endpoint];
+  }
+  return [['whatsapp',contact.number],['email',contact.email]].filter(([,value]) => value).map(([kind,value]) => {
+    const endpoint = el('span', null, 'contact-endpoint');
+    endpoint.dataset.channel = kind;
+    endpoint.append(channelIcon(kind), el('span', value));
+    return endpoint;
+  });
+}
+function button(text, action, className = 'button') {
+  const node = el('button', text, className);
+  node.type = 'button';
+  node.onclick = action;
+  return node;
+}
+function timeTag(timestamp, label, className) {
+  const time = el('time', label, className);
+  time.dateTime = new Date(timestamp).toISOString();
+  time.title = exactMessageTime(timestamp);
+  return time;
+}
+function unreadBadge(count) {
+  const badge = el('span', count, 'unread-count');
+  badge.title = t("Непрочитанные: {0}", count);
+  return badge;
+}
+function updateVisibleTimes() {
+  if (document.hidden) return;
+  const now = Date.now();
+  for (const time of document.querySelectorAll('time[data-age], time[data-day]')) {
+    const label = time.dataset.age
+      ? messageAge(Number(time.dataset.age), now)
+      : dayTitle(Number(time.dataset.day), now);
+    if (time.textContent !== label) time.textContent = label;
+  }
+  for (const row of $('chat-list').querySelectorAll('[data-activity]')) updateChatListTone(row, now);
+}
+let workspaceRestoring = false;
+async function api(path, body, signal, keepalive = false) {
+  if (workspaceRestoring && body !== undefined) throw new DOMException('Workspace restore in progress','AbortError');
+  const res = await fetch(`/api${path}`, body === undefined ? {signal} : {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),signal,keepalive,
+  });
+  const data = await res.json();
+  if (!res.ok) throw Object.assign(new Error(data.error || t('Доска недоступна.')), { status:res.status });
+  return data;
+}
+function showError(error, target = chat.open ? $('chat-error') : $('notice')) {
+  clearTimeout(noticeTimer);
+  target.textContent = localizedError(error.message);
+  target.hidden = false;
+  if (target.id === 'notice') noticeTimer = setTimeout(() => { target.hidden = true; }, 7000);
+}
+function formError(form) {
+  const target = form.querySelector('.form-error');
+  target.hidden = true;
+  return target;
+}
+async function execute(control, action, errorTarget) {
+  control.disabled = true;
+  if (chat.open) $('chat-error').hidden = true;
+  try { return await action(); }
+  catch (error) { showError(error, errorTarget); }
+  finally { control.disabled = false; }
+}
+function dialogButton(id, dialog, prepare = () => {}) {
+  $(id).onclick = () => { prepare(); $(dialog).showModal(); };
+}
+for (const node of document.querySelectorAll('[data-close]')) node.onclick = () => node.closest('dialog').close();
+dialogButton('about-open','about-dialog');
+
+const exits = $('exits');
+function endDrag() {
+  const card = dragged;
+  dragged = undefined;
+  exits.hidden = true;
+  for (const node of document.querySelectorAll('[data-over]')) delete node.dataset.over;
+  return card;
+}
+function preview(c) {
+  if (c.mail_notice === 'oversized') return t('Письмо слишком большое');
+  if (c.mail_notice === 'unreadable') return t('Письмо не удалось прочитать');
+  if (c.direction && !c.left_text && !c.right_text) return c.voice_state ? t('Голосовое сообщение') : t('Вложение');
+  return (c.direction === 'in' ? c.left_text || c.right_text : c.left_text) || '';
+}
+function emptyBoardText() {
+  return $('search').value.trim() ? t('Нет совпадений') : onlyNeedsReply ? t('Никто не ждёт ответа') : t('Переписок пока нет');
+}
+function openDelete(card) {
+  deleteTarget = card;
+  $('delete-description').textContent = t("«{0}» и её сообщения исчезнут из SameReply. Сообщения в WhatsApp или на почте останутся.", card.name || card.number || card.email);
+  formError($('delete-form'));
+  $('delete-dialog').showModal();
+}
+async function moveOut(card, outcome, confirmed = false) {
+  await api(`/contacts/${card.id}/exit`, { outcome, confirmed });
+  if (active === card.id) chat.close();
+  await refreshBoard();
+}
+$('delete-form').onsubmit = e => {
+  e.preventDefault();
+  void execute(e.submitter, async () => {
+    await moveOut(deleteTarget, 'delete', true);
+    $('delete-dialog').close();
+  }, formError(e.currentTarget));
+};
+for (const zone of exits.children) {
+  zone.ondragover = e => { if (dragged) { e.preventDefault(); zone.dataset.over = ''; } };
+  zone.ondragleave = () => { delete zone.dataset.over; };
+  zone.ondrop = e => {
+    e.preventDefault();
+    const card = endDrag();
+    if (!card) return;
+    if (zone.dataset.exit === 'delete') openDelete(card);
+    else void moveOut(card, zone.dataset.exit).catch(showError);
+  };
+}
+
+function renderBoard(contacts) {
+  const content = document.createDocumentFragment();
+  for (const lane of lanes) {
+    const column = el('section', null, 'lane');
+    const holder = el('div', null, 'lane-body');
+    const heading = el('div', null, 'lane-header');
+    const list = contacts.filter(c => c.lane === lane.id);
+    const rename = button('✎', () => openLane(lane), 'button icon quiet');
+    rename.setAttribute('aria-label', t("Переименовать колонку «{0}»", laneLabel(lane)));
+    heading.append(el('h2', laneLabel(lane)), el('span', list.length, 'count'), rename);
+    column.append(heading, holder);
+    column.ondragover = event => {
+      if (!dragged) return;
+      event.preventDefault(); column.dataset.over = '';
+    };
+    column.ondragleave = event => { if (!column.contains(event.relatedTarget)) delete column.dataset.over; };
+    column.ondrop = event => {
+      event.preventDefault();
+      const selected = endDrag();
+      if (selected && selected.lane !== lane.id) void api(`/contacts/${selected.id}`, { lane: lane.id }).then(refreshBoard).catch(showError);
+      else void refreshBoard();
+    };
+    for (const c of list) {
+      const card = button(null, () => void openChat(c.id).catch(showError), 'contact-card');
+      card.dataset.tone = c.direction || '';
+      card.draggable = true;
+      card.ondragstart = e => { dragged = c; exits.hidden = false; e.dataTransfer.setData('text/plain', c.id); e.dataTransfer.effectAllowed = 'move'; };
+      card.ondragend = () => { endDrag(); void refreshBoard(); };
+      const title = el('span', null, 'card-title');
+      const channel = c.channel || (c.number ? 'whatsapp' : 'email');
+      title.append(channelIcon(channel), el('b', c.name || t('Без имени')));
+      if (c.last_at) {
+        const time = timeTag(c.last_at, messageAge(c.last_at), 'card-time');
+        time.dataset.age = c.last_at;
+        title.append(time);
+      }
+      if (c.unread) title.append(unreadBadge(c.unread));
+      card.append(title, el('small', (c.channel === 'email' ? c.email : c.number) || c.email));
+      const snippet = preview(c);
+      if (snippet) card.append(el('span', snippet));
+      card.title = c.direction === 'in' ? t('Требуется ответ') : c.direction === 'out' ? t('Ответ отправлен') : t('Новый контакт');
+      holder.append(card);
+    }
+    if (!list.length) holder.append(el('p', emptyBoardText(), 'lane-empty'));
+    content.append(column);
+  }
+  const scroll = board.scrollLeft;
+  board.replaceChildren(content);
+  board.scrollLeft = scroll;
+}
+function updateChatListTone(row, now) {
+  const last = Number(row.dataset.activity);
+  row.toggleAttribute('data-stale', last > 0 && now - last >= staleAfter);
+}
+const inactiveGroup = c => !!c?.group_jid && !c.group_since;
+const usesChatDock = () => view === 'groups' || view === 'pipeline' && pipelineLayout === 'list';
+function listRow(id) {
+  return id ? $('chat-list').querySelector(`[data-contact="${CSS.escape(id)}"] .chat-list-row`) : null;
+}
+function updateChatDock() {
+  const shown = chat.open && chat.parentElement === chatDock;
+  $('list-view').toggleAttribute('data-chat-open', shown);
+  $('chat-placeholder').hidden = shown;
+  $('chat-list').querySelector('[aria-current]')?.removeAttribute('aria-current');
+  if (shown) listRow(active)?.setAttribute('aria-current','true');
+}
+function renderChatList(contacts) {
+  const list = $('chat-list');
+  const ordered = [...contacts.filter(c => c.last_at), ...contacts.filter(c => !c.last_at)];
+  const stages = new Map(lanes.map(lane => [lane.id, laneLabel(lane)]));
+  const focused = list.contains(document.activeElement) ? document.activeElement : null;
+  const remaining = new Map([...list.children].map(item => [item.dataset.contact, item]));
+  const now = Date.now();
+  let cursor = list.firstElementChild;
+  for (const c of ordered) {
+    const item = remaining.get(c.id) || el('li');
+    remaining.delete(c.id);
+    item.dataset.contact = c.id;
+    const row = item.firstElementChild || item.appendChild(button(null, () => void openChat(c.id).catch(showError), 'chat-list-row'));
+    row.dataset.activity = c.last_at || c.created;
+    updateChatListTone(row, now);
+    const channel = c.channel || (c.number || c.group_jid ? 'whatsapp' : 'email');
+    const name = c.name || c.number || c.email;
+    const stage = c.group_jid ? '' : stages.get(c.lane);
+    const snippet = preview(c);
+    const text = snippet && ((c.direction === 'out' ? t('Вы: ') : '') + snippet);
+    const signature = JSON.stringify([getLanguage(), name, c.number, c.email, c.group_jid, c.group_since, channel, stage, text, c.direction, c.last_at, c.unread]);
+    if (item.signature !== signature) {
+      item.signature = signature;
+      row.dataset.tone = c.direction || '';
+      row.toggleAttribute('data-unread', c.unread > 0);
+      const initials = c.name?.trim().split(/\s+/).slice(0, 2).map(word => [...word][0]).join('').toUpperCase();
+      const avatar = el('span', initials || (channel === 'email' ? '@' : 'WA'), 'chat-list-avatar');
+      avatar.setAttribute('aria-hidden','true');
+      const main = el('span', null, 'chat-list-main');
+      const meta = el('small', null, 'chat-list-meta');
+      const status = el('span');
+      status.append(el('span', stage), el('span', t(' · Без движения'), 'chat-list-idle'));
+      meta.append(...contactEndpoints(c));
+      if (stage) meta.append(status);
+      main.append(el('b', name));
+      if (text) main.append(el('span', text, 'chat-list-preview'));
+      main.append(meta);
+      const detail = el('span', null, 'chat-list-detail');
+      if (c.last_at) {
+        const time = timeTag(c.last_at, messageAge(c.last_at), 'card-time');
+        time.dataset.age = c.last_at;
+        detail.append(time);
+      }
+      if (c.unread) {
+        const badge = unreadBadge(c.unread);
+        badge.setAttribute('aria-hidden','true');
+        detail.append(badge, el('span', t("Непрочитанные: {0}", c.unread), 'sr-only'));
+      }
+      row.replaceChildren(avatar, main, detail);
+    }
+    if (item !== cursor) {
+      if (item.parentNode === list && list.moveBefore) list.moveBefore(item, cursor);
+      else list.insertBefore(item, cursor);
+    }
+    cursor = item.nextElementSibling;
+  }
+  for (const item of remaining.values()) item.remove();
+  updateChatDock();
+  if (focused?.isConnected && focused !== document.activeElement) focused.focus({ preventScroll:true });
+  const empty = $('chat-list-empty');
+  empty.textContent = view === 'groups' && !$('search').value.trim() ? t('Подключённых групп пока нет.') : emptyBoardText();
+  empty.hidden = !!ordered.length;
+}
+function renderArchive(contacts) {
+  const rows = contacts.map(c => {
+    const tr = el('tr');
+    const name = el('td');
+    name.append(button(c.name || c.number || c.email, () => void openChat(c.id).catch(showError), 'archive-link'));
+    if (c.unread) name.append(unreadBadge(c.unread));
+    const status = el('td', outcomes[c.closed] || laneLabel(lanes.find(l => l.id === c.lane)) || t('В работе'));
+    status.dataset.state = c.closed || 'active';
+    tr.append(name, status, el('td', channels[c.channel || (c.number ? 'whatsapp' : 'email')]), el('td', preview(c)),
+      el('td', exactMessageTime(c.closed_at || c.last_at || c.created)));
+    return tr;
+  });
+  $('archive-rows').replaceChildren(...rows);
+  $('archive-empty').hidden = !!rows.length;
+}
+function renderAddressBook(entries) {
+  const rows = $('book-rows');
+  const signature = JSON.stringify([getLanguage(),entries]);
+  if (rows.dataset.signature !== signature) {
+    rows.dataset.signature = signature;
+    rows.replaceChildren(...entries.map(entry => {
+      const { id, name, number, email, chat_id } = entry;
+      const tr = el('tr');
+      const cell = el('td');
+      const open = button(chat_id ? t('Открыть чат') : t('В воронку'), () => void execute(open, async () => {
+        const chat = await api(`/address-book/${id}/open-chat`,{});
+        $('search').value = '';
+        onlyNeedsReply = false;
+        $('needs-reply').setAttribute('aria-pressed','false');
+        showView('pipeline');
+        await openChat(chat.id);
+      }));
+      cell.append(open);
+      tr.append(...[name || number || email,number,email].map(value => {
+        const td = el('td');
+        td.append(el('bdi',value || '—'));
+        if (value) td.title = value;
+        return td;
+      }),cell);
+      return tr;
+    }));
+  }
+  $('book-scroll').hidden = !entries.length;
+  const empty = $('book-empty');
+  empty.hidden = !!entries.length;
+  empty.textContent = $('search').value.trim() ? t('По этому запросу ничего не найдено.') : t('Записная книжка пока пуста.');
+}
+async function refreshBoard() {
+  const version = ++boardVersion;
+  try {
+    const query = new URLSearchParams({ q:$('search').value, view, status:$('archive-status').value });
+    const data = await api(`/${view === 'contacts' ? 'address-book' : 'board'}?${query}`);
+    if (version !== boardVersion || dragged) return;
+    if (view === 'contacts') { renderAddressBook(data); return; }
+    lanes = data.lanes;
+    if (view === 'archive') renderArchive(data.contacts);
+    else {
+      if (view === 'pipeline') { guideBoardEmpty = !data.contacts.length; updateGuideLink(); }
+      const contacts = view === 'pipeline' && onlyNeedsReply ? data.contacts.filter(c => c.direction === 'in') : data.contacts;
+      if (usesChatDock()) renderChatList(contacts);
+      else renderBoard(contacts);
+    }
+    if (chat.open && activeContact) updateLanes(activeContact.lane);
+  } catch (error) { showError(error); }
+}
+$('search').oninput = () => {
+  clearTimeout(searchTimer);
+  searchTimer = setTimeout(refreshBoard, 130);
+};
+function updateGuideLink() {
+  $('guide-link').hidden = tourActive || tourStep === 'done' || guideState !== 'later' || view !== 'pipeline' || !guideBoardEmpty || !!$('search').value.trim();
+}
+function updateView() {
+  const archived = view === 'archive';
+  const contacts = view === 'contacts';
+  const groups = view === 'groups';
+  const pipeline = view === 'pipeline';
+  const list = pipelineLayout === 'list';
+  $('pipeline-open').setAttribute('aria-pressed', pipeline);
+  $('archive-open').setAttribute('aria-pressed', archived);
+  $('groups-open').setAttribute('aria-pressed',groups);
+  $('address-book-open').setAttribute('aria-pressed', contacts);
+  $('layout-columns').setAttribute('aria-pressed', !list);
+  $('layout-list').setAttribute('aria-pressed', list);
+  $('pipeline-layout').hidden = $('needs-reply').hidden = !pipeline;
+  board.hidden = $('lane-open').hidden = !pipeline || list;
+  $('list-view').hidden = !groups && (!pipeline || !list);
+  $('archive').hidden = !archived;
+  $('address-book').hidden = !contacts;
+  $('contact-open').hidden = contacts || groups;
+  $('group-add').hidden = !groups;
+  updateGuideLink();
+  const searchLabel = contacts ? t('Поиск по имени, номеру или почте') : t('Найти контакт или сообщение');
+  $('search').placeholder = searchLabel;
+  $('search').setAttribute('aria-label',searchLabel);
+  $('view-heading').textContent = groups ? t('Группы') : contacts ? t('Контакты') : archived ? t('Архив') : t('Переписки');
+}
+function showView(selected) {
+  if (view !== selected && (view === 'groups' || selected === 'groups')) {
+    if (chat.open) chat.close();
+    $('chat-list').replaceChildren();
+  }
+  view = selected;
+  if (!usesChatDock() && chat.parentElement === chatDock && chat.open) chat.close();
+  updateView();
+  void refreshBoard();
+}
+for (const layout of ['columns','list']) {
+  $(`layout-${layout}`).onclick = () => {
+    if (pipelineLayout === layout) return;
+    if (dragged) endDrag();
+    pipelineLayout = layout;
+    layoutChanged = true;
+    try { localStorage.setItem(layoutKey, layout); } catch { /* The current tab can still switch views. */ }
+    if (window.dialogDesktop) void api('/layout',{ layout }).catch(showError);
+    showView('pipeline');
+  };
+}
+updateView();
+if (window.dialogDesktop) void api('/layout').then(({ layout }) => {
+  if (layoutChanged || !['columns','list'].includes(layout)) return;
+  pipelineLayout = layout;
+  showView(view);
+}).catch(showError);
+$('pipeline-open').onclick = () => showView('pipeline');
+$('groups-open').onclick = () => showView('groups');
+$('archive-open').onclick = () => showView('archive');
+$('address-book-open').onclick = () => showView('contacts');
+$('needs-reply').onclick = e => {
+  onlyNeedsReply = !onlyNeedsReply;
+  e.currentTarget.setAttribute('aria-pressed', onlyNeedsReply);
+  void refreshBoard();
+};
+$('archive-status').onchange = refreshBoard;
+function openLane(lane) {
+  laneId = lane?.id;
+  $('lane-title').textContent = lane ? t('Переименовать колонку') : t('Новая колонка');
+  $('lane-form').elements.name.value = lane?.name ?? '';
+  formError($('lane-form'));
+  $('lane-dialog').showModal();
+}
+$('lane-open').onclick = () => openLane();
+$('lane-form').onsubmit = e => {
+  e.preventDefault();
+  const form = e.currentTarget;
+  void execute(form.querySelector('[type=submit],button:not([type])'), async () => {
+    await api(laneId ? `/lanes/${laneId}` : '/lanes', { name: form.elements.name.value });
+    $('lane-dialog').close();
+  }, formError(form));
+};
+dialogButton('contact-open', 'contact-dialog', () => { $('contact-form').reset(); formError($('contact-form')); });
+$('contact-form').onsubmit = e => {
+  e.preventDefault();
+  const form = e.currentTarget;
+  void execute(form.querySelector('button:not([type])'), async () => {
+    const c = await api('/contacts', Object.fromEntries(new FormData(form)));
+    $('contact-dialog').close();
+    await openChat(c.id);
+  }, formError(form));
+};
+
+const groupForm = $('group-form');
+$('group-add').onclick = e => void execute(e.currentTarget,async () => {
+  const groups = await api('/whatsapp/groups/list',{});
+  const enabled = new Set((await api('/board?view=groups')).contacts.filter(g => g.group_since).map(g => g.group_jid));
+  const available = groups.filter(g => !enabled.has(g.jid));
+  $('group-choice').replaceChildren(new Option(t('Выбери группу WhatsApp'),''), ...available.map(g => new Option(g.name,g.jid)));
+  $('group-language').value = 'es';
+  $('group-connect').disabled = !available.length;
+  const error = formError(groupForm);
+  if (!available.length) { error.textContent = t('Нет других групп для подключения.'); error.hidden = false; }
+  $('group-dialog').showModal();
+});
+groupForm.onsubmit = e => {
+  e.preventDefault();
+  void execute(e.submitter,async () => {
+    const group = await api('/whatsapp/groups/enable',Object.fromEntries(new FormData(groupForm)));
+    $('group-dialog').close();
+    await refreshBoard();
+    await openChat(group.id);
+  },formError(groupForm));
+};
+$('group-off').onclick = e => {
+  if (!activeContact?.group_jid) return;
+  const id = activeContact.id;
+  void execute(e.currentTarget,async () => {
+    await api(`/whatsapp/groups/${id}/disable`,{});
+    await refreshChat();
+  },$('chat-error'));
+};
+
+const settings = $('settings');
+const languageForm = $('language-form');
+const displayNames = new Map();
+function languageName(code) {
+  if (!langs[code] || isInterfaceLanguage(code)) return langs[code];
+  const locale = getLocale();
+  if (!displayNames.has(locale)) displayNames.set(locale,new Intl.DisplayNames(locale,{ type:'language' }));
+  return displayNames.get(locale).of(code);
+}
+function updateLanguageOptions() {
+  const entries = Object.keys(langs).map(code => [code,languageName(code)]);
+  for (const [id, placeholder] of [['left-lang'], ['primary-language'], ['right-lang','Определить автоматически'],
+    ['contact-language','По первому сообщению'], ['group-language']]) {
+    const select = $(id), previous = select.value;
+    select.replaceChildren(...(placeholder ? [new Option(t(placeholder),'')] : []),
+      ...entries.map(([code,label]) => new Option(label,code)));
+    if (Object.hasOwn(langs,previous) || placeholder && !previous) select.value = previous;
+  }
+  for (const [code,label] of entries) {
+    const text = $('fluent-'+code)?.parentNode.lastChild;
+    if (text) text.nodeValue = label;
+  }
+}
+for (const code of Object.keys(langs)) {
+  const input = el('input'), label = el('label', languageName(code));
+  Object.assign(input, { type:'checkbox', name:'fluent', value:code, id:'fluent-' + code });
+  label.htmlFor = input.id;
+  label.prepend(input);
+  $('fluent-languages').append(label);
+}
+updateLanguageOptions();
+let savedLanguagePreferences = defaultLanguagePreferences;
+function setLanguageForm(prefs) {
+  savedLanguagePreferences = prefs;
+  languageForm.elements.primary.value = prefs.primary;
+  for (const input of languageForm.querySelectorAll('[name=fluent]')) input.checked = prefs.fluent.includes(input.value);
+  $('language-summary').textContent = t("Основной: {0}", languageName(prefs.primary)) +
+    (prefs.fluent.length ? t(" · Без перевода: {0}", prefs.fluent.map(languageName).join(', ')) : '');
+}
+setLanguageForm(defaultLanguagePreferences);
+$('language-open').onclick = e => void execute(e.currentTarget, async () => {
+  setLanguageForm(await api('/languages'));
+  formError(languageForm);
+  $('language-dialog').showModal();
+}, formError(settings));
+languageForm.onsubmit = e => {
+  e.preventDefault();
+  const data = new FormData(languageForm);
+  void execute(e.submitter, async () => {
+    setLanguageForm(await api('/languages', { primary:data.get('primary'), fluent:data.getAll('fluent') }));
+    $('language-dialog').close();
+  }, formError(languageForm));
+};
+dialogButton('settings-open', 'settings', () => {
+  const error = formError(settings);
+  void refreshStatus();
+  void api('/languages').then(setLanguageForm).catch(failure => showError(failure, error));
+});
+const aiDialog = $('openai-dialog'), modelForm = $('openai-model-form'), keyForm = $('openai-key-form');
+const aiPages = ['openai-method','openai-connection','openai-model-step','openai-result'];
+const modelSelect = $('openai-model'), effortSelect = $('openai-effort');
+const effortLabels = { '':'По умолчанию', none:'Без размышления', minimal:'Минимальный (Minimal)', low:'Низкий (Low)', medium:'Средний (Medium)',
+  high:'Высокий (High)', xhigh:'Очень высокий (Extra High)', max:'Максимальный (Max)' };
+const desktop = window.dialogDesktop;
+const welcomeGuide = $('welcome-guide');
+let reviewDemo, reviewSent = false, reviewHadPreview = false, guideBusy = false;
+let reviewCoachHidden = false, tourSave = Promise.resolve();
+const coach = createCoach();
+function presentTour() {
+  const index = tourSteps.findIndex(step => step.id === tourStep);
+  const step = tourSteps[index];
+  const practiceButton = $('tour-demo-open');
+  practiceButton.hidden = !tourActive || !translatorReady || !['demo','files'].includes(tourStep);
+  practiceButton.textContent = t(tourStep === 'files' ? 'Попробовать вложения' : 'Демочат');
+  updateGuideLink();
+  if (!tourActive || !step || aiDialog.open) { coach.hide(); return; }
+  const lesson = guideLessons.find(item => item.id === step.id);
+  const connect = tourStep === 'translator' && !translatorReady;
+  const number = tourStep === 'translator' ? 1 : index + aiPages.length;
+  coach.show({ ...step, title:lesson.text[getLanguage()][0], message:step.hints[getLanguage()],
+    backToBoard:t('Закрой это окно, чтобы увидеть нужную кнопку.'), count:t('Шаг {0}',number),
+    close:pauseTour, prev:index > 1 ? () => navigateTour(index-1) : null,
+    next:connect ? () => void openAISettings() : () => navigateTour(index+1),
+    nextLabel:connect ? t('Настроить переводчик') : !practiceButton.hidden ? t('Пропустить') :
+      index === tourSteps.length-1 ? t('Завершить обучение') : undefined });
+}
+function pauseTour() { tourActive = false; presentTour(); }
+function navigateTour(index) {
+  const step = tourStep = tourSteps[index]?.id ?? 'done';
+  if (step === 'done') tourActive = false;
+  if (step === 'voice' && !$('voice-settings').hidden && !settings.open) settings.showModal();
+  if (['demo','files'].includes(step) && settings.open && !aiDialog.open) settings.close();
+  tourSave = tourSave.then(() => api('/guide/tour',{step})).catch(showError);
+  presentTour();
+}
+function advanceFromTranslator() {
+  if (!tourActive || tourStep !== 'translator' || !translatorReady || aiDialog.open) return false;
+  navigateTour(1);
+  return true;
+}
+async function startTour() {
+  await refreshStatus();
+  const index = tourSteps.findIndex(step => step.id === tourStep);
+  tourActive = true;
+  if (index <= 1) {
+    navigateTour(translatorReady ? 1 : 0);
+    if (!translatorReady) await openAISettings();
+  } else navigateTour(index);
+}
+async function setGuideVisibility(state) {
+  guideState = (await api('/guide',{state})).state;
+  updateGuideLink();
+}
+function revealSetting(id) {
+  if (!settings.open) $('settings-open').click();
+  const target = $(id);
+  target.scrollIntoView({block:'nearest'});
+  if (!target.hidden) target.focus({preventScroll:true});
+}
+const helpGuide = createHelpGuide({
+  save:progress => api('/guide/progress',progress),
+  hideReminder:() => setGuideVisibility('hidden'),
+  runAction(id) {
+    if (id === 'demo') return translatorReady ? desktop.openPractice() : openAISettings();
+    if (id === 'translator') return openAISettings();
+    if (id === 'language') { revealSetting('language-open'); $('language-open').click(); return; }
+    const setting = { interface:'interface-language',whatsapp:'wa-status',workspace:'workspace-save',settings:'settings-title' }[id];
+    if (setting) { revealSetting(setting); return; }
+    if (settings.open) settings.close();
+    if (id === 'email') { $('email-open').click(); return; }
+    if (chat.open) chat.close();
+    showView({contact:'pipeline',board:'pipeline',archive:'archive',contacts:'contacts',groups:'groups'}[id]);
+    if (id === 'contact') $('contact-open').click();
+  },
+});
+if (desktop?.reviewShortcut) {
+  $('review-open').hidden = false;
+  $('review-open').onclick = e => void execute(e.currentTarget,desktop.openDemo);
+}
+async function actOnGuide(control, choice) {
+  if (guideBusy) return;
+  guideBusy = true;
+  try {
+    await execute(control,async () => {
+      await setGuideVisibility(choice === 'hidden' ? 'hidden' : 'later');
+      if (welcomeGuide.open) welcomeGuide.close();
+      if (choice === 'try') await startTour();
+    }, welcomeGuide.open ? formError(welcomeGuide) : settings.open ? formError(settings) : $('notice'));
+  } finally { guideBusy = false; }
+}
+if (desktop) {
+  $('guide-settings').hidden = false;
+  $('help-open').hidden = false;
+  for (const [id,choice] of [['guide-try','try'],['guide-later','later'],['guide-hide','hidden']]) {
+    $(id).onclick = e => void actOnGuide(e.currentTarget,choice);
+  }
+  for (const id of ['help-open','guide-settings-open']) {
+    $(id).onclick = () => {
+      if (welcomeGuide.open) { welcomeGuide.close(); void setGuideVisibility('later').catch(showError); }
+      if (settings.open) settings.close();
+      pauseTour();
+      helpGuide.open();
+    };
+  }
+  $('guide-link').onclick = () => void startTour();
+  $('help-tour').onclick = () => { $('help-guide').close(); void startTour(); };
+  $('tour-demo-open').onclick = e => void execute(e.currentTarget,() => desktop.openPractice(tourStep === 'files'));
+  desktop.onPracticeCompleted(mode => {
+    if (tourActive && tourStep === (mode === 'files' ? 'files' : 'demo')) navigateTour(tourSteps.findIndex(step => step.id === tourStep)+1);
+  });
+  welcomeGuide.addEventListener('cancel', e => { e.preventDefault(); $('guide-later').click(); });
+}
+
+function updateReviewTip(ready) {
+  if (!reviewDemo) return;
+  reviewHadPreview ||= ready;
+  const practiceTip = reviewSent ? t(reviewDemo.files ? 'Вложение осталось в демочате. Ничего не ушло в WhatsApp или почту.' :
+    'Сообщение осталось в демочате. Снизу слева язык А, на котором пишешь ты, справа язык Б, на который переводим. Попробуй поменять оба.') :
+    ready ? t('Справа готовый перевод. Только зелёная стрелка отправляет. Попробуй сначала поправить или стереть текст слева.') :
+    reviewHadPreview ? t('После правки стрелка снова синяя: она обновит перевод, но не отправит. Если стереть весь текст, перевод исчезнет.') :
+    t(reviewDemo.files ? 'Нажми скрепку или перетащи файл в чат. Можешь добавить подпись: переводится только она, сам файл не меняется.' :
+      'Напиши свой текст слева. Синяя стрелка готовит перевод справа и ничего не отправляет. Текст для перевода получает твой ИИ-провайдер.');
+  const tip = reviewDemo.practice ? practiceTip : reviewSent ? t('Готово! Ответ остался в демочате. Можешь закрыть окно или попробовать ещё раз.')
+    : ready ? t('Перевод готов. Попробуй поменять фразу или нажми зелёную стрелку, чтобы отправить ответ в демочат.')
+    : reviewHadPreview ? t('Черновик изменился. Синяя стрелка ничего не отправит: дождись нового перевода.')
+    : t('Справа сообщение собеседника, слева его перевод. Выбери фразу ниже и посмотри, как переводится твой ответ.');
+  const help = $('review-help');
+  if (help.textContent !== tip) help.textContent = tip;
+  if (reviewDemo.guided && !reviewCoachHidden) {
+    const targets = reviewSent ? [reviewDemo.files ? '#chat .chat-close' : '#left-lang'] : ready ? ['#create-draft']
+      : [reviewDemo.files && !reviewHadPreview ? '#compose-attach' : '#compose-text'];
+    coach.show({ id:targets[0], targets, title:t('Демочат'), message:tip,
+      next:reviewSent ? () => window.close() : null, nextLabel:t('Продолжить показ'),
+      close() { reviewCoachHidden = true; coach.hide(); delete document.body.dataset.guidedDemo; } });
+  }
+}
+
+function showReviewDemo(demo) {
+  reviewDemo = demo;
+  document.body.dataset.reviewDemo = '';
+  document.body.toggleAttribute('data-practice-demo',!!demo.practice);
+  document.body.toggleAttribute('data-practice-files',!!demo.files);
+  if (demo.guided) document.body.dataset.guidedDemo = '';
+  $('review-guide').hidden = false;
+  updateReviewTip(false);
+  $('chat-name').readOnly = true;
+  textBox.setAttribute('aria-describedby','review-help');
+  for (const sample of demo.samples) {
+    const choice = button(sample, () => {
+      if (textBox.disabled || textBox.readOnly) return;
+      textBox.value = sample;
+      textBox.dispatchEvent(new Event('input'));
+      textBox.focus();
+    });
+    choice.lang = 'en';
+    $('review-samples').append(choice);
+  }
+  chat.querySelector('.chat-close').onclick = () => window.close();
+  chat.addEventListener('cancel',e => { e.preventDefault(); window.close(); });
+  void openChat(demo.id);
+}
+let waitingBrowserSignIn = false, agentConnection;
+if (desktop) {
+  $('workspace-settings').hidden = false;
+  for (const [id, run] of [['open',desktop.openWorkspace],['save',desktop.saveBackup],['restore',desktop.restoreBackup]]) {
+    $(`workspace-${id}`).onclick = e => void execute(e.currentTarget,async () => {
+      $('workspace-result').textContent = localizedError(await run());
+    }, settings.querySelector('.form-error'));
+  }
+}
+let statusVersion = 0, aiState, aiMode = 'chatgpt', modelVersion = 0, aiStep = 0, aiChoices = [], aiCheck;
+const agentNames = { antigravity:'Antigravity',claude:'Claude' };
+const keyNames = { api:'OpenAI','claude-api':'Claude','gemini-api':'Gemini' };
+const keyHelp = { api:'https://platform.openai.com/api-keys','claude-api':'https://platform.claude.com/settings/keys','gemini-api':'https://aistudio.google.com/api-keys' };
+const isKeyMode = mode => Object.hasOwn(keyNames,mode);
+const isManualAgent = mode => Object.hasOwn(agentNames,mode);
+const isExternalMode = mode => isManualAgent(mode) || (isKeyMode(mode) && mode !== 'api');
+const isConfiguredMode = mode => mode === 'chatgpt' || isKeyMode(mode) || isManualAgent(mode);
+const manualName = () => agentNames[reviewDemo?.manual || aiState?.mode];
+const usesManualAgent = () => !!reviewDemo?.manual || isManualAgent(aiState?.mode);
+const previewProvider = () => isConfiguredMode(aiState?.mode) || aiState?.mode === 'off'
+  ? JSON.stringify([aiState.mode,aiState.model || '',aiState.effort || '']) : '';
+const effortLabel = value => t(effortLabels[value] || value);
+let waRetryTimer;
+function showWhatsAppStatus(wa) {
+  clearInterval(waRetryTimer);
+  const status = $('wa-status');
+  const connecting = t('Подключаемся…');
+  if (wa.state === 'connecting' && wa.retryAt) {
+    const tick = () => {
+      const seconds = Math.ceil((wa.retryAt - Date.now()) / 1000);
+      status.textContent = seconds > 0 ? t('Связь прервалась. Следующая попытка через {0} с.',seconds) : connecting;
+      if (seconds <= 0) clearInterval(waRetryTimer);
+    };
+    waRetryTimer = setInterval(tick,1000);
+    tick();
+  } else {
+    status.textContent = localizedError(wa.message) || ({
+      idle:t('Не подключён'), connecting, qr:t('Ожидается привязка с телефона'), connected:t('Подключён · {0}',wa.number),
+    })[wa.state];
+  }
+}
+function showVoiceInstall(state) {
+  $('voice-settings').hidden = !state;
+  $('voice-install').hidden = state !== 'idle' && state !== 'error';
+  const labels = {
+    idle:'Whisper скачивается по кнопке. После установки распознавание работает без интернета.',
+    runtime:'Скачиваем среду распознавания…',
+    libraries:'Устанавливаем компоненты распознавания…',
+    model:'Скачиваем модель Whisper…',
+    verifying:'Проверяем распознавание…',
+    ready:'Распознавание установлено. Доступны диктовка и расшифровка голосовых.',
+    error:'Не удалось установить распознавание. Проверь интернет и свободное место, затем попробуй снова.',
+  };
+  const status = $('voice-install-status');
+  const message = state ? t(labels[state]) : '';
+  if (status.textContent !== message) status.textContent = message;
+}
+async function refreshStatus() {
+  const version = ++statusVersion;
+  try {
+    const { version:appVersion, whatsapp: wa, email, translationConfigured, codexLogin = {}, openai, antigravity, claude,
+      claudeApi, geminiApi, externalProvider, manualProvider, translatorReady: readyForPractice, voiceReady: readyForVoice, voiceInstall, demo } = await api('/status');
+    const external = {antigravity,claude,'claude-api':claudeApi,'gemini-api':geminiApi};
+    const mode = externalProvider ?? manualProvider;
+    const nextState = openai || Object.values(external).some(Boolean) ? { ...openai,openai,external,
+      ...(mode && { ...external[mode]?.selection,mode }) } : undefined;
+    if (version !== statusVersion) return nextState;
+    if (demo && !reviewDemo) showReviewDemo(demo);
+    const practiceChanged = translatorReady !== readyForPractice;
+    translatorReady = readyForPractice;
+    $('about-version').textContent = appVersion;
+    $('about-version-line').hidden = !appVersion;
+    voiceReady = readyForVoice;
+    showVoiceInstall(voiceInstall);
+    showDictation();
+    $('connection-dot').dataset.online = wa.state === 'connected' || email.state === 'connected';
+    showWhatsAppStatus(wa);
+    $('wa-connect').hidden = !['idle','error'].includes(wa.state);
+    $('wa-stop').hidden = !['connected','connecting','qr'].includes(wa.state);
+    $('wa-import-open').hidden = wa.state !== 'connected';
+    $('qr').hidden = $('qr-help').hidden = wa.state !== 'qr';
+    if (wa.image && $('qr').getAttribute('src') !== wa.image) $('qr').src = wa.image;
+    else if (!wa.image) $('qr').removeAttribute('src');
+    $('email-recover').hidden = email.state !== 'gap';
+    $('email-status').textContent = email.state === 'gap' ?
+      t('Приём приостановлен: выбери, откуда читать письма. Отправка доступна.') :
+      email.state === 'connected' ? t("Подключена · {0}", email.address) :
+      email.state === 'error' ? email.outgoingReady ? t('Входящие временно недоступны. Отправка доступна.') :
+        t('Нет доступа. Проверь настройки почты.') : t('Не подключена');
+    const was = previewProvider();
+    aiState = nextState;
+    const codexIsActive = translationConfigured && !aiState?.mode;
+    $('openai-open').hidden = !aiState;
+    $('antigravity-method').hidden = !antigravity;
+    $('claude-method').hidden = !claude;
+    $('claude-api-method').hidden = !claudeApi;
+    $('gemini-api-method').hidden = !geminiApi;
+    const ready = isConfiguredMode(aiState?.mode);
+    const reconnect = aiState?.mode === 'chatgpt' && aiState.chatgptReconnect;
+    const currentModel = ready ? `${aiState.name || aiState.model} · ${effortLabel(aiState.effort || '')}` : '';
+    $('translator-indicator').hidden = !ready && !codexIsActive;
+    $('translator-indicator').toggleAttribute('data-reconnect',!!reconnect);
+    $('chatgpt-reconnect').hidden = !reconnect;
+    $('translator-badge').textContent = reconnect ? t('Войти в ChatGPT снова') : usesManualAgent() ? `${manualName()} · ${currentModel}` : isKeyMode(aiState?.mode)
+      ? `${keyNames[aiState.mode]} API · ${currentModel}` : ready ? currentModel : codexIsActive ? t('Переводчик · Codex') : '';
+    $('translator-indicator').title = reconnect ? localizedError(reconnect) :
+      ready ? t('Настроить модель и уровень размышления') : t('Настройки переводчика');
+    $('openai-manage').hidden = !(ready || openai?.chatgptLinked || openai?.api || claudeApi?.key || geminiApi?.key);
+    $('openai-off').hidden = !ready;
+    $('openai-remove-chatgpt').hidden = !openai?.chatgptLinked;
+    $('openai-remove-api').hidden = !openai?.api;
+    $('openai-remove-claude-api').hidden = !claudeApi?.key;
+    $('openai-remove-gemini-api').hidden = !geminiApi?.key;
+    $('openai-usage').hidden = !openai?.chatgptLinked;
+    $('translation-status').textContent = usesManualAgent() ? t('{0} · {1} · перевод по нажатию',manualName(),currentModel) :
+      aiState?.mode === 'chatgpt' ? localizedError(reconnect) || t("Подписка ChatGPT · {0}", currentModel) :
+      isKeyMode(aiState?.mode) ? t("Ключ API {0} · {1}",keyNames[aiState.mode],currentModel) : codexIsActive
+      ? codexLogin.source === 'device' ? t('Codex подключён через ChatGPT по коду') : t('Codex использует вход на этом компьютере')
+      : t('Перевод не подключён');
+    const waiting = ['starting','pending'].includes(codexLogin.state);
+    $('translation-connect').hidden = waiting || (codexIsActive && codexLogin.source !== 'device');
+    $('translation-device').hidden = waiting || (codexIsActive && codexLogin.source === 'device');
+    $('translation-stop').hidden = !codexIsActive;
+    $('translation-cancel').hidden = !waiting;
+    $('device-instructions').hidden = codexLogin.state !== 'pending';
+    $('device-code').textContent = codexLogin.code || '';
+    $('translation-progress').textContent = localizedError(codexLogin.message) || (codexLogin.state === 'starting' ? t('Запрашиваем код у OpenAI…') : '');
+    $('translation-progress').hidden = !$('translation-progress').textContent;
+    if (waitingBrowserSignIn && aiMode === 'chatgpt' && aiDialog.open && aiStep === 1 &&
+        (hasConnection() || aiState?.message)) {
+      waitingBrowserSignIn = false;
+      if (hasConnection()) void enterModels();
+      else showAIStep(1);
+    }
+    if (aiDialog.open && aiMode === 'chatgpt' && aiStep === 2 && aiState?.chatgptReconnect) showAIStep(1);
+    if (tourActive && practiceChanged && !advanceFromTranslator()) presentTour();
+    if (was !== previewProvider() && chat.open) { showComposePreview(); schedulePreview(); }
+    return aiState;
+  } catch (error) { showError(error, settings.open ? settings.querySelector('.form-error') : $('notice')); }
+}
+
+const directPath = '/translation/openai';
+const antigravityPath = '/translation/antigravity';
+const translatorPath = mode => isExternalMode(mode) ? `/translation/${mode}` : directPath;
+const aiNext = $('openai-next'), aiBack = $('openai-back');
+const agentExistingLogin = $('agent-use-login'), agentLoginProgress = $('agent-login-progress');
+function hasConnection() {
+  return aiMode === 'chatgpt' ? aiState?.chatgpt : aiMode === 'api' ? aiState?.api : aiState?.external?.[aiMode]?.key;
+}
+function setupError(error) {
+  const target = aiDialog.querySelector('.form-error');
+  showError(error,target);
+  target.focus();
+}
+function showAIStep(step) {
+  aiStep = step;
+  modelVersion++;
+  formError(aiDialog);
+  for (const [index,id] of aiPages.entries()) {
+    $(id).hidden = step !== index;
+  }
+  const title = $('openai-title');
+  $('openai-step').textContent = t('Шаг {0}',step+1);
+  title.textContent = [t('Способ подключения'),t('Подключение'),t('Модель и размышление'),t('Переводчик настроен')][step];
+  aiBack.textContent = step === 0 ? t('Отмена') : t('Назад');
+  $('openai-checking').hidden = true;
+  $('openai-loading').hidden = true;
+  $('antigravity-load-effort').hidden = true;
+  agentLoginProgress.textContent = '';
+  agentExistingLogin.disabled = false;
+  modelSelect.disabled = false;
+  aiNext.removeAttribute('form');
+  aiNext.type = 'button';
+  aiNext.disabled = false;
+  aiNext.textContent = t('Далее');
+  if (step === 1) {
+    const linked = hasConnection();
+    keyForm.hidden = !isKeyMode(aiMode) || !!linked;
+    $('openai-key').value = '';
+    if (isKeyMode(aiMode)) $('api-key-help').href = keyHelp[aiMode];
+    $('antigravity-help').hidden = aiMode !== 'antigravity';
+    $('claude-help').hidden = aiMode !== 'claude';
+    $('agent-login').hidden = !isManualAgent(aiMode);
+    $('openai-account').textContent = aiMode === 'chatgpt' ? linked
+      ? t("ChatGPT подключён{0}", aiState.email ? `: ${aiState.email}` : '')
+      : localizedError(aiState.message || aiState.chatgptReconnect) || t('Войди в свой аккаунт на странице OpenAI.') :
+      isKeyMode(aiMode) && linked ? t('Ключ API подключён.') : '';
+    if (isManualAgent(aiMode)) aiNext.textContent = t(aiMode === 'claude' ? 'Войти через Claude' : 'Войти через Google');
+    if (!linked && aiMode === 'chatgpt') aiNext.textContent = t('Войти через ChatGPT');
+    if (!linked && isKeyMode(aiMode)) {
+      aiNext.type = 'submit';
+      aiNext.setAttribute('form',keyForm.id);
+    }
+  }
+  if (step === 2) {
+    modelForm.hidden = !aiChoices.length;
+    if (aiChoices.length) {
+      aiNext.type = 'submit';
+      aiNext.setAttribute('form',modelForm.id);
+      aiNext.textContent = t('Проверить');
+    } else {
+      aiNext.textContent = t('Загрузить модели');
+    }
+  }
+  if (step === 3) aiNext.textContent = t('Готово');
+  title.focus();
+}
+function renderEfforts(preferred) {
+  const efforts = aiChoices.find(m => m.id === modelSelect.value)?.efforts || [];
+  effortSelect.replaceChildren(new Option(t(effortLabels['']),''), ...efforts.map(value => new Option(t(effortLabels[value]),value)));
+  effortSelect.value = preferred !== undefined && (preferred === '' || efforts.includes(preferred)) ? preferred : efforts.includes('low') ? 'low' : '';
+  showEffortControl(efforts.length || aiMode === 'antigravity');
+  effortSelect.disabled = !efforts.length;
+}
+function showEffortControl(visible) { $('openai-effort-label').hidden = effortSelect.hidden = !visible; }
+let effortVersion = 0;
+async function loadAntigravityEfforts(preferred) {
+  const version = ++effortVersion, stepVersion = modelVersion, model = modelSelect.value;
+  renderEfforts();
+  if (!model) return;
+  $('antigravity-load-effort').hidden = false;
+  modelSelect.disabled = true;
+  aiNext.disabled = true;
+  try {
+    const { efforts } = await api(antigravityPath + '/efforts',{ model });
+    if (version !== effortVersion || stepVersion !== modelVersion || !aiDialog.open) return;
+    effortSelect.replaceChildren(new Option(t('По умолчанию'),''),...efforts.map(({id,name}) => new Option(t(effortLabels[id] || name),id)));
+    effortSelect.value = efforts.some(option => option.id === preferred) ? preferred : efforts.some(option => option.id === 'low') ? 'low' : '';
+    effortSelect.disabled = !efforts.length;
+    showEffortControl(efforts.length);
+  } catch (error) {
+    if (version === effortVersion && stepVersion === modelVersion && aiDialog.open) setupError(error);
+  } finally {
+    if (version === effortVersion && stepVersion === modelVersion) {
+      $('antigravity-load-effort').hidden = true;
+      modelSelect.disabled = false;
+      aiNext.disabled = false;
+    }
+  }
+}
+modelSelect.onchange = () => {
+  aiCheck = undefined;
+  if (aiMode === 'antigravity') void loadAntigravityEfforts();
+  else renderEfforts();
+};
+effortSelect.onchange = () => { aiCheck = undefined; };
+async function showModels(models) {
+  const remembered = isExternalMode(aiMode) ? aiState?.external?.[aiMode]?.selection : aiState?.openai?.mode === aiMode ? aiState.openai :
+    aiMode === 'chatgpt' ? aiState?.openai?.planSelection : aiState?.openai?.apiSelection;
+  const previous = aiChoices.length ? modelSelect.value : remembered?.model;
+  const effort = aiChoices.length ? effortSelect.value : remembered?.effort;
+  const version = ++modelVersion;
+  $('openai-loading').hidden = false;
+  aiNext.disabled = true;
+  try {
+    const list = models ?? (isExternalMode(aiMode) ? await api(translatorPath(aiMode) + '/models',{}) : await api(`${directPath}/models/${aiMode}`)).models;
+    if (modelVersion !== version || !aiDialog.open) return;
+    aiChoices = list;
+    showAIStep(2);
+    const prompt = new Option(t('Выбрать модель'),'');
+    prompt.disabled = true;
+    modelSelect.replaceChildren(prompt,...list.map(m => new Option(m.name,m.id)));
+    modelSelect.value = list.some(m => m.id === previous) ? previous : '';
+    if (aiMode === 'antigravity') void loadAntigravityEfforts(effort);
+    else renderEfforts(modelSelect.value ? effort : undefined);
+    modelForm.hidden = !list.length;
+    if (!list.length) setupError(new Error(t('Нет доступных моделей. Проверь подключение.')));
+  } catch (error) {
+    if (modelVersion === version && aiDialog.open) setupError(error);
+  } finally {
+    if (modelVersion === version) { $('openai-loading').hidden = true; aiNext.disabled = false; }
+  }
+}
+async function openAISettings(resume = false) {
+  if (aiDialog.open) return;
+  if (!settings.open && !(tourActive && tourStep === 'translator')) settings.showModal();
+  const loaded = await refreshStatus();
+  aiState ??= loaded;
+  if (!aiState || aiDialog.open) return;
+  aiMode = !resume && isConfiguredMode(aiState.mode) ? aiState.mode : 'chatgpt';
+  for (const radio of aiDialog.querySelectorAll('[name=openai-method]')) radio.checked = radio.value === aiMode;
+  aiChoices = [];
+  aiCheck = undefined;
+  aiDialog.showModal();
+  if (tourActive) presentTour();
+  showAIStep(resume ? hasConnection() ? 2 : 1 : 0);
+  if (resume && hasConnection()) await showModels();
+}
+$('openai-open').onclick = () => void openAISettings();
+$('chatgpt-reconnect').onclick = () => void openAISettings(true);
+$('translator-indicator').onclick = () => {
+  if (isConfiguredMode(aiState?.mode)) void openAISettings(aiState.mode === 'chatgpt' && !!aiState.chatgptReconnect);
+  else if (!settings.open) { settings.showModal(); void refreshStatus(); }
+};
+function enterModels(models) {
+  showAIStep(2);
+  return showModels(models);
+}
+aiDialog.addEventListener('close', () => {
+  agentConnection?.abort(); $('openai-key').value = ''; modelVersion++; aiCheck = undefined;
+  if (tourActive && !advanceFromTranslator()) presentTour();
+});
+aiBack.onclick = () => {
+  agentConnection?.abort();
+  if (!aiStep) { aiDialog.close(); return; }
+  aiCheck = undefined;
+  showAIStep(aiStep - 1);
+};
+async function loadAgentConnection(signIn) {
+  const version = ++modelVersion, mode = aiMode;
+  const attempt = agentConnection = new AbortController();
+  formError(aiDialog);
+  agentExistingLogin.disabled = aiNext.disabled = true;
+  agentLoginProgress.textContent = t(signIn ? 'Войди в браузере, затем вернись в SameReply.' : 'Загружаем модели…');
+  try {
+    const {models} = await api(translatorPath(mode) + (signIn ? '/sign-in' : '/models'),{},attempt.signal);
+    if (modelVersion === version && aiDialog.open) await enterModels(models);
+  } catch (error) {
+    if (modelVersion === version && aiDialog.open) setupError(error);
+  } finally {
+    if (agentConnection === attempt) agentConnection = undefined;
+    if (modelVersion === version) {
+      agentLoginProgress.textContent = '';
+      agentExistingLogin.disabled = aiNext.disabled = false;
+    }
+  }
+}
+agentExistingLogin.onclick = () => void loadAgentConnection(false);
+aiNext.onclick = () => {
+  if (aiNext.type === 'submit') return;
+  if (!aiStep) {
+    const choice = aiDialog.querySelector('[name=openai-method]:checked').value;
+    if (aiMode !== choice) { aiMode = choice; aiChoices = []; }
+    showAIStep(1);
+  } else if (aiStep === 1) {
+    if (isManualAgent(aiMode)) { void loadAgentConnection(true); return; }
+    if (hasConnection()) { void enterModels(); return; }
+    void execute(aiNext, async () => {
+      const { url } = await api(directPath + '/sign-in', {});
+      const destination = new URL(url);
+      if (destination.origin !== 'https://auth.openai.com' || destination.pathname !== '/api/accounts/authorize') {
+        throw new Error(t('Страница входа не распознана.'));
+      }
+      if (desktop) {
+        waitingBrowserSignIn = true;
+        $('openai-account').textContent = t('Войди в браузере, затем вернись в SameReply.');
+        window.open(destination.href,'_blank','noopener');
+      } else location.assign(destination.href);
+    }, formError(aiDialog));
+  } else if (aiStep === 2) {
+    void showModels();
+  } else if (aiCheck) {
+    void execute(aiNext, async () => {
+      aiBack.disabled = true;
+      try {
+        await api(translatorPath(aiMode) + '/finish', { token:aiCheck.token });
+        await refreshStatus();
+        aiDialog.close();
+        if (settings.open) settings.close();
+        advanceFromTranslator();
+      } finally { aiBack.disabled = false; }
+    }, formError(aiDialog));
+  }
+};
+keyForm.onsubmit = e => {
+  e.preventDefault();
+  const mode = aiMode, version = modelVersion, input = $('openai-key');
+  void execute(e.submitter ?? aiNext, async () => {
+    try {
+      const data = await api(translatorPath(mode) + '/key', { key:input.value });
+      await refreshStatus();
+      if (modelVersion === version && aiDialog.open) {
+        input.value = '';
+        await enterModels(data.models);
+      }
+    } catch (error) { if (modelVersion === version && aiDialog.open) setupError(error); }
+  }, formError(aiDialog));
+};
+modelForm.onsubmit = e => {
+  e.preventDefault();
+  if (aiNext.disabled) return;
+  const mode = aiMode, model = modelSelect.value, effort = effortSelect.value, version = modelVersion;
+  void execute(e.submitter, async () => {
+    $('openai-checking').hidden = false;
+    try {
+      const data = await api(translatorPath(mode) + '/test', { mode, model, effort });
+      if (modelVersion !== version || !aiDialog.open || modelSelect.value !== model || effortSelect.value !== effort) return;
+      aiCheck = data;
+      const name = isKeyMode(mode) ? `${keyNames[mode]} API` : agentNames[mode];
+      $('openai-summary').textContent = `${name ? name + ' · ' : ''}${modelSelect.selectedOptions[0].textContent} · ${effortLabel(effort)}`;
+      $('openai-report').textContent = t("«Привет, как дела?» → {0}", data.text);
+      showAIStep(3);
+    } catch (error) {
+      if (modelVersion === version && aiDialog.open) setupError(error);
+    } finally {
+      if (modelVersion === version) $('openai-checking').hidden = true;
+    }
+  }, formError(aiDialog));
+};
+for (const mode of ['chatgpt',...Object.keys(keyNames)]) {
+  $('openai-remove-' + mode).onclick = e => void execute(e.currentTarget, async () => {
+    await api(translatorPath(mode) + '/disconnect', { mode });
+    const status = await refreshStatus();
+    if (mode === 'chatgpt' && status?.message) showError(new Error(status.message),settings.querySelector('.form-error'));
+  }, formError(settings));
+}
+$('openai-off').onclick = e => void execute(e.currentTarget, async () => {
+  await api(translatorPath(aiState?.mode) + '/off', {});
+  await refreshStatus();
+}, formError(settings));
+if (new URLSearchParams(location.search).get('ai') === '1') {
+  history.replaceState(null, '', location.pathname);
+  void openAISettings(true);
+}
+
+for (const [id, verb] of [['translation-device','start'], ['translation-cancel','cancel']]) {
+  $(id).onclick = () => void execute($(id), async () => { await api(`/translation/device/${verb}`, {}); await refreshStatus(); }, formError(settings));
+}
+const emailForm = $('email-form');
+const mailProviders = [
+  { name:'Gmail / Google Workspace', domains:['gmail.com','googlemail.com'], imapHost:'imap.gmail.com',
+    smtpHost:'smtp.gmail.com', help:'https://support.google.com/accounts/answer/185833?hl=ru' },
+  { name:'iCloud Mail', domains:['icloud.com','me.com','mac.com'], imapHost:'imap.mail.me.com',
+    smtpHost:'smtp.mail.me.com', help:'https://support.apple.com/ru-ru/102654' },
+  { name:'Yahoo Mail', domains:['yahoo.com','ymail.com','rocketmail.com'], imapHost:'imap.mail.yahoo.com',
+    smtpHost:'smtp.mail.yahoo.com', help:'https://help.yahoo.com/kb/SLN15241.html' },
+  { name:'Outlook / Hotmail', domains:['outlook.com','hotmail.com','live.com','msn.com'] },
+];
+const emailFields = emailForm.elements, emailServers = $('email-servers');
+const emailProvider = $('email-provider'), emailButton = $('email-connect');
+const emailCredentials = $('email-credentials'), emailOpen = $('email-open');
+function recoverEmail(button, input) {
+  return execute(button, async () => { await api('/email/recover',input); await refreshStatus(); }, formError(settings));
+}
+$('email-recover').onsubmit = e => {
+  e.preventDefault();
+  void recoverEmail(e.submitter ?? e.currentTarget.querySelector('[type=submit]'),{ since:e.currentTarget.elements.since.value });
+};
+$('email-new-only').onclick = e => void recoverEmail(e.currentTarget,{ newOnly:true });
+for (const provider of mailProviders.filter(provider => provider.imapHost)) {
+  emailProvider.add(new Option(provider.name, provider.name));
+}
+let emailAddress = '', emailDomain = '', mailSettingsKey = '';
+let mailLookup;
+function discoverMail(domain) {
+  const lookup = mailLookup = { pending:true };
+  lookup.timer = setTimeout(async () => {
+    for (const source of ['provider','directory']) {
+      if (mailLookup !== lookup) return;
+      try {
+        const { xml } = await api('/email/discover', { domain, source });
+        lookup.provider = parseMailConfig(xml, domain);
+        if (lookup.provider) break;
+      } catch { /* An unavailable source leaves the next one or manual setup. */ }
+    }
+    if (mailLookup !== lookup) return;
+    lookup.pending = false;
+    updateEmailForm();
+  }, 350);
+}
+function updateEmailForm() {
+  const address = emailFields.address.value.toLowerCase();
+  const host = address.split('@').at(-1);
+  const domain = emailFields.address.validity.valid && host.includes('.') ? host : '';
+  const builtIn = mailProviders.find(provider => provider.domains.includes(domain));
+  if (domain !== emailDomain) {
+    clearTimeout(mailLookup?.timer);
+    mailLookup = undefined;
+    emailProvider.value = '';
+    if (domain && !builtIn) discoverMail(domain);
+  }
+  const detected = builtIn ?? mailLookup?.provider;
+  const provider = detected ?? mailProviders.find(provider => provider.name === emailProvider.value);
+  const unsupported = Boolean(provider && !provider.imapHost);
+  const searching = Boolean(mailLookup?.pending);
+  const canConnect = Boolean(domain) && !unsupported && !searching;
+  const key = domain + '/' + (provider?.name ?? '');
+  const settingsChanged = key !== mailSettingsKey;
+  if (settingsChanged) {
+    for (const [name,value] of Object.entries({ user:'', imapHost:provider?.imapHost ?? '', imapPort:provider?.imapPort ?? 993,
+      smtpHost:provider?.smtpHost ?? '', smtpPort:provider?.smtpPort ?? 587, smtpSecure:provider?.smtpSecure ?? 'false' })) emailFields[name].value = value;
+    emailServers.open = canConnect && !provider;
+    mailSettingsKey = key;
+  }
+  if (domain && !searching && !provider && emailCredentials.hidden) emailServers.open = true;
+  if (provider?.localUser && (settingsChanged || address !== emailAddress)) emailFields.user.value = address.split('@')[0];
+  if (address !== emailAddress || settingsChanged) {
+    emailFields.password.value = '';
+    formError(emailForm);
+  }
+  emailAddress = address;
+  emailDomain = domain;
+  $('email-provider-choice').hidden = !domain || Boolean(detected) || searching;
+  $('email-discovery-progress').hidden = !searching;
+  const status = $('email-provider-status');
+  status.textContent = unsupported
+    ? t('Outlook / Hotmail требует входа через Microsoft. SameReply пока не поддерживает такой вход.')
+    : builtIn ? t("Почтовый сервис: {0}", builtIn.name)
+    : detected ? t("Настройки найдены: {0}", detected.name)
+    : domain && !searching && !provider ? t('Настройки не найдены. Их можно ввести вручную.') : '';
+  emailCredentials.hidden = emailCredentials.disabled = !canConnect;
+  $('email-password-label').textContent = provider?.help ? t('Пароль приложения') : t('Пароль почты или приложения');
+  const help = $('email-password-help');
+  help.hidden = !provider?.help;
+  if (provider?.help) help.href = provider.help;
+  else help.removeAttribute('href');
+  emailButton.hidden = emailButton.disabled = !canConnect;
+}
+dialogButton('email-open', 'email-dialog', () => { emailForm.reset(); formError(emailForm); updateEmailForm(); });
+$('email-dialog').addEventListener('close', () => {
+  clearTimeout(mailLookup?.timer);
+  mailLookup = undefined;
+  emailDomain = '';
+  emailFields.password.value = '';
+});
+emailFields.address.addEventListener('input', updateEmailForm);
+emailProvider.addEventListener('change', updateEmailForm);
+emailForm.addEventListener('invalid', e => {
+  if (emailServers.contains(e.target)) emailServers.open = true;
+}, true);
+emailForm.onsubmit = async e => {
+  e.preventDefault();
+  if (emailButton.disabled) return;
+  const values = Object.fromEntries(new FormData(emailForm));
+  values.smtpSecure = values.smtpSecure === 'true';
+  emailOpen.disabled = emailFields.address.disabled = emailProvider.disabled = emailCredentials.disabled = true;
+  emailButton.textContent = t('Проверяем подключение…');
+  await execute(emailButton, async () => {
+    await api('/email/connect', values);
+    $('email-dialog').close();
+    await refreshStatus();
+  }, formError(emailForm));
+  emailOpen.disabled = emailFields.address.disabled = emailProvider.disabled = emailCredentials.disabled = false;
+  emailButton.textContent = t('Проверить и подключить');
+};
+for (const [id, verb] of [['wa-connect','connect'], ['wa-stop','disconnect']]) {
+  $(id).onclick = () => void execute($(id), () => api(`/whatsapp/${verb}`, {}), formError(settings));
+}
+$('voice-install').onclick = () => void execute($('voice-install'),async () => {
+  await api('/voice/install',{});
+  await refreshStatus();
+}, formError(settings));
+const waImportDialog = $('wa-import-dialog'), waImportForm = $('wa-import-form');
+const waImportList = $('wa-import-list'), waImportSubmit = $('wa-import-submit'), waImportAll = $('wa-import-all');
+const bookFileDialog = $('book-file-dialog');
+let waImportId;
+function showContactPreview(control, load, parent) {
+  return execute(control, async () => {
+    const { id, candidates, existing, skipped } = await load();
+    if (parent ? !parent.open : view !== 'contacts') return;
+    waImportId = id;
+    waImportForm.reset();
+    formError(waImportForm);
+    $('book-import-result').hidden = true;
+    $('wa-import-summary').textContent = t('Доступно: {0} · Уже в контактах: {1} · Без доступного адреса: {2}', candidates.length, existing, skipped);
+    $('wa-import-empty').hidden = !!candidates.length;
+    $('wa-import-search-label').hidden = $('wa-import-fieldset').hidden = !candidates.length;
+    $('wa-import-no-match').hidden = true;
+    const labelFor = c => c.name || c.email || c.number;
+    candidates.sort((a,b) => labelFor(a).localeCompare(labelFor(b),getLocale()));
+    waImportList.replaceChildren(...candidates.map(({ key, name, number, email }) => {
+      const input = el('input');
+      Object.assign(input, { type:'checkbox', name:'contact', value:key });
+      const detail = el('bdi', [name,number,email].filter(Boolean).join(' · '));
+      const label = el('label');
+      label.dataset.number = number || '';
+      label.append(input,detail);
+      return label;
+    }));
+    updateImportSelection();
+    if (parent === bookFileDialog) parent.close();
+    waImportDialog.showModal();
+  }, parent ? formError(parent) : undefined);
+}
+for (const id of ['wa-import-open','book-import-wa']) {
+  $(id).onclick = e => {
+    const control = e.currentTarget;
+    control.textContent = t('Получаем контакты WhatsApp…');
+    void showContactPreview(control, () => api('/whatsapp/contacts/preview',{}), id === 'wa-import-open' ? settings : undefined)
+      .finally(() => { control.textContent = t('Импортировать контакты WhatsApp'); });
+  };
+}
+dialogButton('book-import-file', 'book-file-dialog', () => formError(bookFileDialog));
+$('book-file-choose').onclick = () => $('book-file').click();
+$('book-file').onchange = e => {
+  const file = e.currentTarget.files[0];
+  e.currentTarget.value = '';
+  if (!file) return;
+  void showContactPreview($('book-file-choose'), async () => {
+    if (file.size > 8 * 1024 * 1024) throw new Error(t('Файл контактов должен быть не больше 8 МБ.'));
+    return api('/address-book/preview-file',{ text:await file.text() });
+  }, bookFileDialog);
+};
+$('wa-import-search').oninput = e => {
+  const query = e.currentTarget.value.trim().normalize('NFKC').toLowerCase();
+  const digits = query.replace(/[\s()-]/g,'');
+  let visible = false;
+  for (const label of waImportList.children) {
+    label.hidden = !label.textContent.normalize('NFKC').toLowerCase().includes(query) &&
+      !(digits && label.dataset.number.includes(digits));
+    visible ||= !label.hidden;
+  }
+  $('wa-import-no-match').hidden = visible;
+};
+function updateImportSelection() {
+  const count = waImportList.querySelectorAll('input:checked').length;
+  waImportAll.checked = count > 0 && count === waImportList.childElementCount;
+  waImportAll.indeterminate = count > 0 && !waImportAll.checked;
+  waImportSubmit.disabled = !count;
+}
+waImportList.onchange = updateImportSelection;
+waImportAll.onchange = () => {
+  for (const input of waImportList.querySelectorAll('input')) input.checked = waImportAll.checked;
+  updateImportSelection();
+};
+waImportDialog.onclose = () => { waImportList.replaceChildren(); waImportId = undefined; };
+waImportForm.onsubmit = e => {
+  e.preventDefault();
+  if (waImportSubmit.disabled) return;
+  const selection = waImportAll.checked ? { all:true } : { keys:new FormData(waImportForm).getAll('contact').map(Number) };
+  void execute(waImportSubmit, async () => {
+    const { saved } = await api('/address-book/import', { id:waImportId, ...selection });
+    waImportDialog.close();
+    if (settings.open) settings.close();
+    $('search').value = '';
+    showView('contacts');
+    const result = $('book-import-result');
+    result.textContent = t('Сохранено контактов: {0}', saved);
+    result.hidden = false;
+  }, formError(waImportForm));
+};
+for (const [id, verb] of [['translation-connect','connect'], ['translation-stop','disconnect']]) {
+  $(id).onclick = () => void execute($(id), async () => {
+    await api(`/translation/${verb}`, {});
+    await refreshStatus();
+    $(verb === 'connect' ? 'translation-stop' : 'translation-device').focus();
+  }, formError(settings));
+}
+
+function updateLanes(selected) {
+  const select = $('move');
+  const signature = JSON.stringify([getLanguage(),lanes]);
+  if (select.dataset.signature !== signature) {
+    const ending = new Option(t('Завершено'), 'completed'), cancelled = new Option(t('Отменено'), 'cancelled');
+    const group = el('optgroup');
+    group.label = t('Убрать с доски');
+    group.append(ending, cancelled);
+    select.replaceChildren(...lanes.map(l => new Option(laneLabel(l), l.id)), group);
+    select.dataset.signature = signature;
+  }
+  if (selected) select.value = selected;
+}
+function stopVoice() {
+  playingVoice?.pause();
+  playingVoice = undefined;
+}
+async function openChat(id) {
+  if (active === id && chat.open) return;
+  if (active && !composingText) void autosaveDraft(composition(),active);
+  stopVoice();
+  cancelDictation();
+  const inline = usesChatDock();
+  if (inline) {
+    clearTimeout(previewTimer);
+    composingText = false;
+    clearFileDrop();
+  }
+  chat.inert = inline;
+  active = id;
+  activeContact = undefined;
+  reading = { contact:id, opening:true };
+  messages.replaceChildren();
+  chatFiles.open = false;
+  delete $('files-list').dataset.signature;
+  $('files-list').replaceChildren();
+  $('files-count').textContent = '0';
+  showComposeFiles();
+  showComposePreview();
+  $('chat-error').hidden = true;
+  textBox.value = composition().text;
+  if (!chat.open) {
+    const parent = inline ? chatDock : chatHome;
+    if (chat.parentElement !== parent) parent.append(chat);
+    if (inline) chat.show();
+    else chat.showModal();
+  }
+  if (inline) updateChatDock();
+  await refreshChat(true);
+  schedulePreview();
+}
+chat.addEventListener('close', () => {
+  if (chat.open) return;
+  stopVoice();
+  cancelDictation();
+  emojiPicker.hidePopover?.();
+  const previous = active;
+  if (previous && !composingText) void autosaveDraft(composition(),previous);
+  const inline = chat.parentElement === chatDock;
+  active = activeContact = undefined;
+  reading = undefined;
+  if (readFrame != null) cancelAnimationFrame(readFrame);
+  readFrame = undefined;
+  chatVersion++;
+  composingText = false;
+  clearTimeout(previewTimer);
+  clearFileDrop();
+  chat.inert = false;
+  if (inline) {
+    updateChatDock();
+    if (usesChatDock()) listRow(previous)?.focus({ preventScroll:true });
+  }
+});
+chat.addEventListener('click', event => {
+  if (chatFiles.open && !chatFiles.contains(event.target)) chatFiles.open = false;
+});
+chat.addEventListener('keydown', event => {
+  if (event.key !== 'Escape' || !chatFiles.open) return;
+  event.preventDefault();
+  chatFiles.open = false;
+  $('files-summary').focus();
+});
+textBox.addEventListener('compositionstart', () => {
+  composingText = true;
+  clearTimeout(previewTimer);
+  clearTimeout(composition()?.saveTimer);
+  showComposePreview();
+});
+textBox.addEventListener('compositionend', () => {
+  composingText = false;
+  const state = composition();
+  if (state) { state.text = textBox.value; changedComposition(state); }
+});
+textBox.oninput = () => {
+  const state = composition();
+  if (state) { state.text = textBox.value; changedComposition(state); }
+};
+for (const [id, prop] of [['chat-name','name'], ['move','lane'], ['left-lang','left_lang'], ['right-lang','right_lang'], ['chat-channel','channel_pin']]) {
+  $(id).onchange = async event => {
+    const ctrl = event.currentTarget, value = ctrl.value, opened = active;
+    if (prop === 'left_lang') cancelDictation();
+    const changes = { [prop]: prop === 'channel_pin' ? value || null : value };
+    if (prop.endsWith('_lang') || prop === 'channel_pin') changedComposition(composition());
+    await execute(ctrl, () => id === 'move' && Object.hasOwn(outcomes,value) ? moveOut(activeContact, value) : api(`/contacts/${opened}`, changes));
+    if (active === opened) await refreshChat();
+  };
+}
+$('chat-delete').onclick = () => { if (activeContact) openDelete(activeContact); };
+const mergeDialog = $('merge-dialog'), mergeForm = $('merge-form'), mergeOther = $('merge-other');
+let mergeSource, mergeCandidates = [], mergeBusy = false;
+const contactLabel = c => [c.name, c.number, c.email].filter(Boolean).join(' · ');
+function mergeChoice() {
+  return mergeCandidates.find(c => c.id === mergeOther.value);
+}
+function refreshMergeChoice() {
+  const other = mergeChoice(), summary = $('merge-summary'), names = $('merge-names');
+  formError(mergeForm);
+  $('merge-submit').disabled = !other;
+  names.replaceChildren();
+  $('merge-name-section').hidden = true;
+  summary.textContent = '';
+  if (!other) return;
+  if ((mergeSource.number && other.number && mergeSource.number !== other.number) ||
+      (mergeSource.email && other.email && mergeSource.email !== other.email)) {
+    $('merge-submit').disabled = true;
+    summary.textContent = t('В SameReply у карточки один номер WhatsApp и один адрес почты. Эти карточки нельзя объединить без потери адреса.');
+    return;
+  }
+  const winner = mergeCandidates.find(c => c.id === mergeSource.id || c.id === other.id);
+  const stage = laneLabel(lanes.find(l => l.id === winner.lane)) || t('В работе');
+  const pair = [langs[winner.left_lang], langs[winner.right_lang]].filter(Boolean).join(' / ');
+  summary.textContent = t("Номер, почта, сообщения и файлы останутся в одной карточке. Сохранятся этап «{0}» и языки {1}.", stage, pair || t('более ранней карточки'));
+  if (!mergeSource.name || !other.name || mergeSource.name === other.name) return;
+  $('merge-name-section').hidden = false;
+  for (const c of [mergeSource, other]) {
+    const radio = el('input');
+    Object.assign(radio, { type:'radio', name:'nameFrom', value:c.id, checked:c.id === winner.id });
+    const label = el('label');
+    label.append(radio, ' ', c.name);
+    names.append(label);
+  }
+}
+function searchMergeCards() {
+  const selected = mergeOther.value, query = $('merge-search').value.trim().toLowerCase();
+  const digits = query.replace(/[\s()+-]/g, '');
+  const cards = mergeCandidates.filter(c => c.id !== mergeSource.id &&
+    (contactLabel(c).toLowerCase().includes(query) || (/^\d+$/.test(digits) && c.number?.includes(digits))));
+  mergeOther.replaceChildren(new Option(cards.length ? t('Выбери карточку') : t('Подходящих карточек нет'),''),
+    ...cards.map(c => new Option(contactLabel(c),c.id)));
+  mergeOther.value = cards.some(c => c.id === selected) ? selected : '';
+  refreshMergeChoice();
+}
+$('contact-merge').onclick = e => {
+  const id = active;
+  if (!id || activeContact?.closed) return;
+  void execute(e.currentTarget, async () => {
+    const candidates = await api(`/contacts/${id}/merge-candidates`);
+    if (!chat.open || active !== id) return;
+    mergeSource = candidates.find(c => c.id === id);
+    mergeCandidates = candidates;
+    mergeForm.reset();
+    searchMergeCards();
+    mergeDialog.showModal();
+  });
+};
+mergeOther.onchange = refreshMergeChoice;
+$('merge-search').oninput = searchMergeCards;
+mergeDialog.addEventListener('cancel', e => { if (mergeBusy) e.preventDefault(); });
+mergeForm.onsubmit = e => {
+  e.preventDefault();
+  const other = mergeChoice();
+  if (!other || mergeBusy) return;
+  const error = formError(mergeForm);
+  if ([mergeSource.id, other.id].some(id => {
+    const state = compositions.get(id);
+    return state?.pending || hasComposeContent(state);
+  })) {
+    showError(new Error(t('Сначала отправь или убери черновики в обеих карточках.')), error);
+    return;
+  }
+  const nameFrom = new FormData(mergeForm).get('nameFrom');
+  void execute(e.submitter, async () => {
+    mergeBusy = $('merge-cancel').disabled = mergeOther.disabled = $('merge-search').disabled = true;
+    try {
+      const { id, removed } = await api(`/contacts/${mergeSource.id}/merge`, { other:other.id, nameFrom, confirmed:true });
+      compositions.delete(removed);
+      mergeDialog.close();
+      if (active === id) {
+        reading = { contact:id, opening:true };
+        await refreshChat(true);
+      } else await openChat(id);
+      await refreshBoard();
+    } finally {
+      mergeBusy = $('merge-cancel').disabled = mergeOther.disabled = $('merge-search').disabled = false;
+    }
+  }, error);
+};
+const addressForm = $('address-form');
+for (const [id, key, title] of [['add-email','email','Адрес почты'], ['add-whatsapp','number','Номер WhatsApp']]) {
+  dialogButton(id, 'address-dialog', () => {
+    addressKind = key;
+    addressForm.reset();
+    addressForm.elements.address.type = key === 'email' ? 'email' : 'tel';
+    $('address-title').textContent = t(key === 'email' ? 'Добавить адрес почты' : 'Добавить номер WhatsApp');
+    $('address-label').textContent = t(title);
+    formError(addressForm);
+  });
+}
+addressForm.onsubmit = e => {
+  e.preventDefault();
+  void execute(e.submitter, async () => {
+    await api(`/contacts/${active}`, { [addressKind]:addressForm.elements.address.value });
+    $('address-dialog').close();
+    await refreshChat();
+  }, formError(addressForm));
+};
+$('chat-name').onkeydown = event => { if (event.key === 'Enter' && !event.isComposing) event.currentTarget.blur(); };
+
+function newTabLink(label, href, className) {
+  const link = el('a', label, className);
+  link.href = href;
+  link.target = '_blank';
+  link.rel = 'noopener noreferrer';
+  return link;
+}
+function messageText(text) {
+  const p = el('p', null, 'message-text');
+  p.dir = 'auto';
+  let cursor = 0;
+  for (const { index, value, href } of messageLinks(text)) {
+    p.append(text.slice(cursor, index), newTabLink(value, href));
+    cursor = index + value.length;
+  }
+  p.append(text.slice(cursor));
+  return p;
+}
+const fileUrl = (id, file) => `/api/chats/${id}/files/${file.id}`;
+const matchesComposeRoute = (draft, contact, reply) => draft && contact &&
+  draft.channel === (reply?.channel || contact.channel) && (draft.reply_to ?? null) === (reply?.id ?? null) &&
+  draft.left_lang === contact.left_lang && draft.right_lang === contact.right_lang &&
+  draft.address === (draft.channel === 'email' ? contact.email : contact.group_jid || contact.number);
+const confirmedPreview = (state, contact = activeContact) => state?.readyAt === state?.version &&
+  matchesComposeRoute(state?.draft, contact, state?.reply);
+const replyText = row => (row.subject || row.right_text || (row.voice_state ? t('Голосовое сообщение') : row.files?.[0]?.name || t('Вложение'))).slice(0,180);
+function updateReplyPanel(state) {
+  const reply = state?.reply;
+  $('compose-reply').hidden = !reply;
+  $('compose-reply-channel').textContent = reply ? t("Ответ · {0}", channels[reply.channel]) : '';
+  $('compose-reply-text').textContent = reply ? replyText(reply) : '';
+  const select = $('chat-channel');
+  if (activeContact) {
+    select.disabled = !!activeContact.closed || !!reply;
+    select.value = reply?.channel || activeContact.channel_pin || '';
+    const route = reply?.channel || activeContact.channel;
+    const selected = select.selectedOptions[0];
+    select.title = `${t('Канал')}: ${selected?.textContent || channels[route]}`;
+    $('chat-number').dataset.route = select.parentElement.hidden ? '' : route;
+  }
+}
+function selectReply(row) {
+  const state = composition();
+  if (!state || activeContact?.closed || inactiveGroup(activeContact) || state.pending === 'send' || (row && row.contact !== active)) return;
+  state.reply = row;
+  changedComposition(state);
+  textBox.focus();
+}
+$('clear-reply').onclick = () => selectReply(null);
+const hasComposeContent = state => !!(state?.text.trim() || state?.files.length);
+const directCompose = contact => !!contact?.right_lang && contact.left_lang === contact.right_lang;
+const needsReplyLanguage = (state, contact) => !contact?.right_lang && !!state?.text.trim();
+const readyToSend = state => !composingText && !dictation && !state?.pending &&
+  hasComposeContent(state) && (directCompose(activeContact) ||
+    !!confirmedPreview(state) && (state.previewProvider ?? '') === previewProvider());
+function schedulePreview() {
+  clearTimeout(previewTimer);
+  const state = composition();
+  if (usesManualAgent() || !chat.open || !activeContact || activeContact.closed || inactiveGroup(activeContact) || document.hidden || composingText || dictation ||
+      !hasComposeContent(state) || directCompose(activeContact) || needsReplyLanguage(state, activeContact) ||
+      state.pending || state.attemptedVersion === state.version || !state.previewDue) return;
+  previewTimer = setTimeout(() => {
+    if (Date.now() < state.previewDue) schedulePreview();
+    else void runComposition(false);
+  }, Math.max(1, state.previewDue - Date.now()));
+}
+function changedComposition(state) {
+  if (state) {
+    state.version++;
+    if (hasComposeContent(state)) {
+      state.previewDue ??= Date.now() + previewIntervalMs;
+    } else {
+      Object.assign(state, { preview:null, readyAt:null, previewDue:null });
+    }
+    clearTimeout(state.saveTimer);
+    if (!composingText) {
+      const id = active;
+      if (hasComposeContent(state)) state.saveTimer = setTimeout(() => void autosaveDraft(state,id),draftSaveDelay);
+      else void autosaveDraft(state,id);
+    }
+  }
+  showComposePreview();
+  schedulePreview();
+}
+function showComposePreview() {
+  const state = composition();
+  const saveStatus = state?.saveFailed ? t('Черновик не сохранён. Попробуй ещё раз.') : hasComposeContent(state) ?
+    state.savedVersion === state.version ? t('Черновик сохранён') : t('Сохраняем черновик…') : '';
+  const draftStatus = $('compose-save-status');
+  if (draftStatus.textContent !== saveStatus) draftStatus.textContent = saveStatus;
+  draftStatus.toggleAttribute('data-error',!!state?.saveFailed);
+  draftStatus.hidden = !saveStatus;
+  updateReplyPanel(state);
+  const direct = directCompose(activeContact);
+  const needsLanguage = needsReplyLanguage(state, activeContact);
+  const ready = readyToSend(state);
+  updateReviewTip(ready);
+  const arrow = $('create-draft');
+  arrow.disabled = !activeContact || !!activeContact.closed || !!state?.pending || !!dictation || composingText;
+  arrow.toggleAttribute('data-ready', ready);
+  const title = state?.pending === 'send' ? t('Отправляем…') :
+    needsLanguage ? t('Выбрать язык собеседника') : direct || ready ? t('Отправить') :
+      state?.preview ? t('Обновить предпросмотр') : t('Подготовить предпросмотр');
+  arrow.setAttribute('aria-label', title);
+  $('create-draft-hint').textContent = needsLanguage ? t('Сначала выбери язык собеседника') :
+    direct ? t('Отправить без перевода') : ready ? t('Отправить сообщение') : usesManualAgent() ? t('Перевести через {0}',manualName()) :
+    state?.preview ? t('Обновить перевод без отправки') : t('Подготовить перевод без отправки');
+  $('compose-attach').disabled = !activeContact || !!activeContact.closed || !!dictation || state?.pending === 'send';
+  emojiToggle.disabled = !activeContact || !!activeContact.closed || state?.pending === 'send';
+  if (emojiToggle.disabled) emojiPicker.hidePopover?.();
+  showDictation();
+  textBox.disabled = !activeContact;
+  textBox.readOnly = state?.pending === 'send';
+  const preview = matchesComposeRoute(state?.preview, activeContact, state?.reply) ? state.preview : null;
+  const panel = $('compose-preview');
+  panel.hidden = direct || needsLanguage || !hasComposeContent(state) || !preview;
+  panel.toggleAttribute('data-ready', ready);
+  const status = preview && ready ? t('Готово к отправке') : '';
+  if ($('compose-preview-status').textContent !== status) $('compose-preview-status').textContent = status;
+  const content = $('compose-preview-content');
+  if (content.preview === preview) return;
+  content.preview = preview;
+  content.replaceChildren();
+  if (preview?.right_text) content.append(messageText(preview.right_text));
+  if (preview?.files?.length) {
+    const list = el('ul');
+    for (const file of preview.files) list.append(el('li', file.name));
+    content.append(list);
+  }
+}
+function showComposeFiles() {
+  const state = composition();
+  const files = state?.files || [];
+  const list = $('compose-files');
+  list.hidden = !files.length;
+  list.replaceChildren(...files.map((file, index) => {
+    const item = el('li', null, 'compose-file');
+    const name = el('span', file.name);
+    name.title = file.name;
+    const remove = button('×', () => {
+      if (!canAttach()) return;
+      state.files = files.filter((_, i) => i !== index);
+      showComposeFiles();
+      changedComposition(state);
+      const controls = list.querySelectorAll('button');
+      (controls[Math.min(index, controls.length - 1)] || textBox).focus();
+    }, 'button icon');
+    remove.setAttribute('aria-label', t("Снять вложение: {0}", file.name));
+    remove.title = t('Снять вложение');
+    item.append(name, remove);
+    return item;
+  }));
+  textBox.placeholder = files.length ? t('Добавить подпись…') : t('Написать на своём языке…');
+}
+const canAttach = () => (!reviewDemo || reviewDemo.files) && chat.open && !$('compose-attach').disabled;
+function stagePickedFile(files) {
+  if (!canAttach() || !files.length) return;
+  const state = composition();
+  const previous = state.files;
+  const picked = [...previous];
+  const rejected = [];
+  let total = picked.reduce((sum, file) => sum + file.size, 0);
+  for (const file of files) {
+    if (file.id && picked.some(other => other.id === file.id)) continue;
+    if (!file.size || file.size > maxFileBytes || picked.length >= maxBatchFiles || total + file.size > maxBatchBytes) {
+      rejected.push(file.name);
+      continue;
+    }
+    total += file.size;
+    picked.push(file);
+  }
+  if (picked.length !== previous.length) {
+    state.files = picked;
+    showComposeFiles();
+    changedComposition(state);
+    chatFiles.open = false;
+    $('chat-error').hidden = true;
+    textBox.focus();
+  }
+  if (rejected.length) showError(new Error(t("Не прикреплены: {0}. До 10 файлов, 10 МБ на файл и 30 МБ вместе. Пустые файлы не прикрепляются.", rejected.join(', '))));
+}
+function readAttachment(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve({ name:file.name, mime:file.type, base64:reader.result.split(',')[1] });
+    reader.onerror = reader.onabort = () => reject(new Error(t('Не удалось прочитать файл. Выбери его ещё раз.')));
+    reader.readAsDataURL(file);
+  });
+}
+$('compose-attach').onclick = () => { if (canAttach()) $('files-input').click(); };
+function showDictation() {
+  const phase = dictation?.phase;
+  const recording = phase === 'recording';
+  const label = recording ? t('Остановить диктовку') : t('Начать диктовку');
+  mic.disabled = !canRecord || !voiceReady || !activeContact || !!activeContact.closed ||
+    composition()?.pending === 'send' || !!(phase && !recording);
+  mic.setAttribute('aria-label', label);
+  mic.toggleAttribute('data-recording', recording);
+  mic.title = !canRecord ? t('Этот браузер не даёт записать звук') :
+    !voiceReady ? t('Локальное распознавание не установлено') : label;
+  const status = ({ requesting:t('Открываем микрофон…'), recording:t('Идёт запись'), recognizing:t('Распознаём…') })[phase] || '';
+  if (dictationStatus.textContent !== status) dictationStatus.textContent = status;
+}
+function releaseMic(session) {
+  clearTimeout(session.timer);
+  session.stream?.getTracks().forEach(track => track.stop());
+}
+function cancelDictation() {
+  const session = dictation;
+  if (!session) return;
+  dictation = undefined;
+  session.abort.abort();
+  if (session.recorder?.state === 'recording') session.recorder.stop();
+  releaseMic(session);
+}
+window.addEventListener('pagehide', cancelDictation);
+mic.onclick = async () => {
+  if (dictation?.recorder?.state === 'recording') { dictation.recorder.stop(); return; }
+  if (mic.disabled || dictation) return;
+  const opened = active, language = activeContact.left_lang;
+  const session = dictation = { phase:'requesting', abort:new AbortController() };
+  const current = () => dictation === session && active === opened && chat.open && !activeContact?.closed;
+  const finish = error => {
+    if (!current()) return;
+    cancelDictation();
+    if (error) showError(error);
+    showComposePreview();
+    schedulePreview();
+  };
+  $('chat-error').hidden = true;
+  clearTimeout(previewTimer);
+  showComposePreview();
+  try {
+    session.stream = await navigator.mediaDevices.getUserMedia({ audio:true });
+    if (!current()) { releaseMic(session); return; }
+    const recorder = session.recorder = new MediaRecorder(session.stream);
+    const chunks = [];
+    recorder.ondataavailable = e => { if (e.data.size) chunks.push(e.data); };
+    recorder.onerror = () => finish(new Error(t('Не удалось записать звук.')));
+    recorder.onstop = async () => {
+      releaseMic(session);
+      if (!current()) return;
+      session.phase = 'recognizing';
+      showComposePreview();
+      try {
+        const res = await fetch(`/api/chats/${opened}/dictation`, {
+          method:'POST', signal:session.abort.signal, headers:{ 'Content-Type':'application/octet-stream' }, body:new Blob(chunks),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error);
+        if (!current()) return;
+        if (activeContact.left_lang !== language || data.language !== language) {
+          throw new Error(t('Язык изменился. Запиши диктовку ещё раз.'));
+        }
+        const value = textBox.value + (textBox.value && !/\s$/.test(textBox.value) ? ' ' : '') + data.text;
+        if (value.length > textBox.maxLength) throw new Error(t('В черновике не хватает места для диктовки.'));
+        textBox.value = value;
+        textBox.dispatchEvent(new Event('input', { bubbles:true }));
+        textBox.focus();
+        textBox.setSelectionRange(value.length,value.length);
+        finish();
+      } catch (error) { finish(error); }
+    };
+    recorder.start();
+    session.phase = 'recording';
+    session.timer = setTimeout(() => {
+      if (recorder.state === 'recording') recorder.stop();
+    }, 119_000);
+    showComposePreview();
+  } catch { finish(new Error(t('Не удалось открыть микрофон. Проверь разрешение браузера.'))); }
+};
+for (const [emoji, label] of [
+  ['😀','Улыбка'], ['😄','Радость'], ['😂','Смех'], ['🙂','Лёгкая улыбка'], ['😉','Подмигивание'], ['😊','Довольная улыбка'],
+  ['😍','В глазах сердца'], ['😎','В очках'], ['🤔','Задумался'], ['😅','Неловкий смех'], ['😮','Удивление'], ['😢','Грусть'],
+  ['😬','Неловкость'], ['😴','Сон'], ['👍','Палец вверх'], ['👎','Палец вниз'], ['👌','Окей'], ['🙏','Спасибо или просьба'],
+  ['👋','Приветствие'], ['👏','Аплодисменты'], ['🤝','Рукопожатие'], ['❤️','Сердце'], ['🔥','Огонь'], ['🎉','Праздник'],
+]) {
+  const choice = button(emoji, () => {
+    if (!chat.open || emojiToggle.disabled) return;
+    const { selectionStart, selectionEnd, value, maxLength } = textBox;
+    if (value.length - (selectionEnd - selectionStart) + emoji.length > maxLength) {
+      showError(new Error(t('В черновике больше нет места.')));
+      return;
+    }
+    textBox.setRangeText(emoji, selectionStart, selectionEnd, 'end');
+    $('chat-error').hidden = true;
+    textBox.dispatchEvent(new Event('input', { bubbles:true }));
+  }, 'button icon');
+  choice.dataset.label = label;
+  choice.setAttribute('aria-label', t(label));
+  choice.title = t(label);
+  emojiPicker.append(choice);
+}
+$('files-input').onchange = e => {
+  const selected = [...e.currentTarget.files];
+  e.currentTarget.value = '';
+  stagePickedFile(selected);
+};
+const fileDrag = e => Array.from(e.dataTransfer?.types || []).includes('Files');
+let fileDragDepth = 0;
+function clearFileDrop() { fileDragDepth = 0; delete chat.dataset.fileDrop; }
+chat.addEventListener('dragenter', e => {
+  if (!fileDrag(e) || !canAttach()) return;
+  fileDragDepth++;
+  chat.dataset.fileDrop = '';
+});
+chat.addEventListener('dragleave', e => {
+  if (fileDragDepth && --fileDragDepth === 0) clearFileDrop();
+});
+chat.addEventListener('dragover', e => {
+  if (!fileDrag(e)) return;
+  e.preventDefault();
+  e.dataTransfer.dropEffect = canAttach() ? 'copy' : 'none';
+});
+chat.addEventListener('drop', e => {
+  clearFileDrop();
+  if (!e.dataTransfer?.files.length) return;
+  e.preventDefault();
+  stagePickedFile([...e.dataTransfer.files]);
+});
+document.addEventListener('dragover', e => { if (chat.open && fileDrag(e)) e.preventDefault(); });
+document.addEventListener('drop', e => {
+  if (chat.open && e.dataTransfer?.files.length) { e.preventDefault(); clearFileDrop(); }
+});
+function showFiles(contact, files) {
+  const list = $('files-list');
+  const signature = JSON.stringify([contact.id, contact.closed, files]);
+  if (list.dataset.signature === signature) return;
+  list.dataset.signature = signature;
+  $('files-count').textContent = files.length;
+  $('files-empty').hidden = !!files.length;
+  list.replaceChildren(...files.map(file => {
+    const row = el('li');
+    row.append(el('span', file.name, 'file-name'));
+    const open = newTabLink(t('Открыть'), fileUrl(contact.id, file), 'button');
+    open.setAttribute('aria-label', t("Открыть {0}", file.name));
+    row.append(open);
+    if (!contact.closed) {
+      const send = button(t('Отправить…'), () => stagePickedFile([file]));
+      const remove = button(t('Убрать из списка'), e => void execute(e.currentTarget, async () => {
+        await api(`/chats/${contact.id}/files/${file.id}/remove`, {});
+        if (active === contact.id) { await refreshChat(); $('files-summary').focus(); }
+      }));
+      send.setAttribute('aria-label', t("Отправить {0}", file.name));
+      remove.setAttribute('aria-label', t("Убрать {0} из списка", file.name));
+      row.append(send, remove);
+    }
+    return row;
+  }));
+}
+const acceptedMessage = state => ['sent','delivered','read'].includes(state);
+function deliveryMark(state) {
+  const label = ({ sending:'Отправляем…', sent:'Отправлено', delivered:'Доставлено', read:'Прочитано',
+    uncertain:'Отправка не подтверждена', failed:'Ошибка отправки' })[state];
+  if (!label) return null;
+  if (!acceptedMessage(state)) return el('small', t(label));
+  const mark = el('span', null, 'message-receipt');
+  mark.dataset.state = state;
+  mark.title = t(label);
+  mark.setAttribute('role','img');
+  mark.setAttribute('aria-label',mark.title);
+  for (let i = 0; i < (state === 'sent' ? 1 : 2); i++) {
+    const check = el('span','\u2713');
+    check.setAttribute('aria-hidden','true');
+    mark.append(check);
+  }
+  return mark;
+}
+messages.addEventListener('play', ({ target }) => {
+  if (playingVoice === target) return;
+  stopVoice();
+  playingVoice = target;
+}, true);
+
+function voicePlayer(url, previous) {
+  const existing = previous?.querySelector('.voice-player');
+  if (existing?.dataset.source === url && existing.dataset.language === getLanguage()) return existing;
+  const player = el('div', null, 'voice-player');
+  player.dataset.source = url;
+  player.dataset.language = getLanguage();
+  const audio = el('audio');
+  audio.preload = 'none';
+  audio.src = url;
+  audio.hidden = true;
+  const failed = el('small', t('Не удалось воспроизвести аудио.'), 'voice-error');
+  failed.setAttribute('role','status');
+  failed.hidden = true;
+  const play = button(null, () => {
+    if (!audio.paused) { audio.pause(); return; }
+    failed.hidden = true;
+    void audio.play().catch(error => { if (error.name !== 'AbortError') failed.hidden = false; });
+  }, 'voice-play');
+  const seek = el('input', null, 'voice-seek');
+  seek.type = 'range';
+  seek.setAttribute('aria-label',t('Позиция воспроизведения'));
+  const clock = el('div', null, 'voice-clock'), time = el('span'), total = el('span');
+  clock.append(time,total);
+  const timeline = el('div', null, 'voice-timeline');
+  timeline.append(seek,clock);
+  const stamp = seconds => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2,'0')}`;
+  const duration = () => Number.isFinite(audio.duration) ? audio.duration : 0;
+  function updatePosition() {
+    const length = duration();
+    seek.disabled = !length || !!audio.error;
+    seek.value = length ? audio.currentTime / length * 100 : 0;
+    time.textContent = stamp(audio.currentTime);
+    total.textContent = length ? stamp(length) : '--:--';
+    seek.setAttribute('aria-valuetext',time.textContent);
+  }
+  function updatePlayback() {
+    play.toggleAttribute('data-playing',!audio.paused && !audio.ended);
+    play.title = t(play.hasAttribute('data-playing') ? 'Приостановить голосовое сообщение' : 'Прослушать голосовое сообщение');
+    play.setAttribute('aria-label',play.title);
+  }
+  for (const event of ['timeupdate','durationchange','loadedmetadata','seeked','emptied']) audio.addEventListener(event,updatePosition);
+  for (const event of ['play','pause','ended','error']) audio.addEventListener(event,updatePlayback);
+  audio.addEventListener('error', () => { failed.hidden = false; updatePosition(); });
+  seek.addEventListener('input', () => {
+    if (duration()) audio.currentTime = seek.valueAsNumber / 100 * duration();
+  });
+  player.append(audio,play,timeline,failed);
+  updatePosition();
+  updatePlayback();
+  return player;
+}
+function messageRow(row, reply, previous) {
+  const node = el('div', null, 'message-row');
+  node.dataset.direction = row.direction;
+  if (row.direction === 'in') {
+    node.dataset.arrival = row.created;
+    node.toggleAttribute('data-unread', !row.seen);
+  }
+  const left = el('div', null, 'message-side'), right = el('div', null, 'message-side');
+  node.append(left,right);
+  const outgoing = row.direction === 'out';
+  const bubble = (side, text) => {
+    const piece = el('div', null, 'bubble');
+    if (!outgoing && row.group_sender !== null && row.group_sender !== undefined) {
+      piece.append(el('bdi',row.group_sender || t('Участник группы'),'group-sender'));
+    }
+    if (text) piece.append(messageText(text));
+    side.append(piece);
+    return piece;
+  };
+  const via = channels[row.channel] || 'WhatsApp';
+  function finishOriginal(original) {
+    if (!original) return;
+    if (reply) original.prepend(el('small', t("Ответ на: {0}", replyText(reply)), 'message-reply-context'));
+    const time = timeTag(row.created, messageClock(row.created), 'message-time');
+    time.title = `${via} · ${time.title}`;
+    if (outgoing) {
+      const footer = el('div', null, 'message-footer message-footer-out');
+      const mark = deliveryMark(row.state);
+      footer.append(time);
+      if (mark) footer.append(mark);
+      original.append(footer);
+    } else if (!activeContact?.closed && !inactiveGroup(activeContact)) {
+      const footer = el('div', null, 'message-footer');
+      footer.append(button(t('Ответить'), () => selectReply(row), 'reply-link'), time);
+      original.append(footer);
+    } else original.append(time);
+  }
+  if (row.voice_state) {
+    const [originalText, translatedText] = outgoing ? [row.left_text, row.right_text] : [row.right_text, row.left_text];
+    const original = bubble(outgoing ? left : right, originalText);
+    if (row.files?.length) {
+      const url = fileUrl(row.contact, row.files[0]);
+      original.classList.add('voice-bubble');
+      original.prepend(voicePlayer(url, previous));
+      original.append(newTabLink(t('Открыть аудио'), url, 'attachment-link voice-open'));
+    }
+    const voiceError = row.voice_state === 'recognize_error', translateError = row.voice_state === 'translate_error';
+    const detail = ({ recognizing:t('Распознаём речь…'), recognize_error:t('Не удалось распознать речь.'),
+      unavailable:t('Не удалось скачать голосовое. Оригинал можно проверить в WhatsApp.') })[row.voice_state];
+    if (detail) original.append(el('small', detail));
+    const translationText = translatedText || (translateError ? t(usesManualAgent() ? 'Перевод по нажатию' : 'Не удалось перевести') :
+      row.voice_state === 'translating' ? t('Переводим…') : '');
+    const translated = translationText ? bubble(outgoing ? right : left, translationText) : null;
+    if ((voiceError || translateError) && !activeContact?.closed && !inactiveGroup(activeContact)) {
+      (translateError ? translated : original).append(button(translateError ?
+        (usesManualAgent() ? t('Перевести через {0}',manualName()) : t('Повторить перевод')) : t('Повторить распознавание'),
+        e => void execute(e.currentTarget, () => api(`/messages/${row.id}/retry-voice`, {}))));
+    }
+    finishOriginal(original);
+    return node;
+  }
+  const showLeft = outgoing || row.left_text || ['translating','translate_error'].includes(row.state);
+  const a = showLeft ? bubble(left, row.left_text.trim() ? row.left_text : (outgoing && row.files?.length ? t('Файл без подписи') :
+    row.state === 'translating' ? t('Переводим…') : row.state === 'translate_error' ? t(usesManualAgent() ? 'Перевод по нажатию' : 'Не удалось перевести') : '')) : null;
+  if (row.state === 'translate_error' && !activeContact?.closed && !inactiveGroup(activeContact)) a.append(button(usesManualAgent() ? t('Перевести через {0}',manualName()) : t('Повторить перевод'),
+    e => void execute(e.currentTarget, () => api(`/messages/${row.id}/retry-translation`, {}))));
+  function attachments(piece) {
+    if (row.files?.length) {
+      const list = el('ul', null, 'message-files');
+      for (const file of row.files) {
+        const item = el('li');
+        item.append(newTabLink(file.name, fileUrl(row.contact, file), 'attachment-link'));
+        list.append(item);
+      }
+      piece.append(list);
+      if (row.state === 'uncertain' && row.files.some(file => file.state)) {
+        const sent = row.files.filter(file => acceptedMessage(file.state)).length;
+        piece.append(el('small', t("Отправка подтверждена для {0} из {1} файлов. Остальные проверь в WhatsApp.", sent, row.files.length)));
+      }
+    }
+    if (row.missing_files) piece.append(el('small', t("Не сохранено вложений: {0}. Оригинал можно проверить в канале.", row.missing_files)));
+  }
+  let original = a;
+  if (row.right_text || row.mail_notice || ((row.files?.length || row.missing_files) && (!outgoing || !row.left_text.trim()))) {
+    const b = bubble(right, row.right_text);
+    original = b;
+    if (row.subject) b.insertBefore(el('small', row.subject, 'mail-subject'), b.querySelector('p'));
+    if (row.mail_notice === 'oversized') b.append(el('small', t('Письмо слишком большое. Открой оригинал в почте.')));
+    if (row.mail_notice === 'unreadable') b.append(el('small', t('Не удалось прочитать письмо. Открой оригинал в почте.')));
+    if (!outgoing && row.right_lang && row.right_lang !== row.left_lang && row.right_text.length > maxIncomingTranslationChars) {
+      b.append(el('small', t('Оригинал сохранён целиком. Сообщение слишком длинное для перевода в SameReply.')));
+    }
+    attachments(b);
+  } else if (a) attachments(a);
+  finishOriginal(original);
+  return node;
+}
+function dayDivider(key, timestamp) {
+  const divider = el('div', null, 'chat-day');
+  const time = el('time', dayTitle(timestamp));
+  time.dateTime = key;
+  time.dataset.day = timestamp;
+  divider.append(time);
+  return divider;
+}
+function languagePair({ left_lang:left, right_lang:right }) {
+  return langs[left] && langs[right] ? `${left}:${right}` : '';
+}
+function languageDivider(pair) {
+  const divider = el('div', null, 'chat-day');
+  divider.append(el('span', pair.split(':').map(languageName).join(' · '), 'chat-language-pair'));
+  return divider;
+}
+function unreadDivider() {
+  const divider = el('h2', t('Непрочитанные'), 'unread-divider');
+  divider.tabIndex = -1;
+  return divider;
+}
+function queueVisibleRead() {
+  if (readFrame != null || !chat.open || !reading) return;
+  readFrame = requestAnimationFrame(() => {
+    readFrame = undefined;
+    const current = reading;
+    if (!current || current.pending || current.opening || !chat.open || document.hidden ||
+        !document.hasFocus() || !chat.contains(document.activeElement)) return;
+    const viewport = messages.getBoundingClientRect();
+    const incoming = messages.querySelectorAll('[data-arrival][data-unread]');
+    for (let i = incoming.length - 1; i >= 0; i--) {
+      const row = incoming[i];
+      const bounds = row.getBoundingClientRect();
+      if (!bounds.height || Math.min(bounds.bottom, viewport.bottom) - Math.max(bounds.top, viewport.top) < Math.min(24, bounds.height)) continue;
+      current.pending = true;
+      void api(`/chats/${current.contact}/read`, { message:row.dataset.id })
+        .then(() => {
+          current.pending = false;
+          if (current === reading) {
+            for (const unreadRow of incoming) {
+              if (Number(unreadRow.dataset.arrival) <= Number(row.dataset.arrival)) unreadRow.removeAttribute('data-unread');
+            }
+            queueVisibleRead();
+          }
+        }).catch(() => { current.pending = false; });
+      break;
+    }
+  });
+}
+messages.addEventListener('scroll', queueVisibleRead, { passive:true });
+chat.addEventListener('focusin', queueVisibleRead);
+window.addEventListener('focus', queueVisibleRead);
+window.addEventListener('resize', queueVisibleRead);
+document.addEventListener('visibilitychange', queueVisibleRead);
+function clearComposition(state) {
+  clearTimeout(state.saveTimer);
+  Object.assign(state, { text:'', files:[], reply:null, draft:null, preview:null, readyAt:null, previewDue:null,
+    saveFailed:false, savedVersion:state.version });
+  if (state === composition()) { textBox.value = ''; showComposeFiles(); }
+}
+async function saveComposition(state, opened, version, contact) {
+  while (state.saving) {
+    try { await state.saving; } catch { /* A newer edit can still be saved. */ }
+  }
+  if (!state.hydrated || state.version !== version || (!contact && state.pending === 'send')) return;
+  if (state.savedVersion === version && (!contact || matchesComposeRoute(state.draft,contact,state.reply))) return state.draft;
+  const {text,files,reply,draft} = state;
+  const keepalive = files.every(file => file.id);
+  state.saving = (async () => {
+    const attachments = await Promise.all(files.map(file => file.id ? {id:file.id} : readAttachment(file)));
+    if (state.version !== version) return;
+    const write = previous => {
+      if (!text.trim() && !files.length) {
+        return previous ? api(`/drafts/${previous.id}/delete`,{revision:previous.revision},undefined,true).then(() => null) : null;
+      }
+      return api(`/contacts/${opened}/draft`,{text,attachments,replyTo:reply?.id ?? null,
+        previous:previous ? {id:previous.id,revision:previous.revision} : undefined},undefined,keepalive);
+    };
+    let saved;
+    try { saved = await write(draft); }
+    catch (error) {
+      if (error.status !== 409 || !draft || state.version !== version) throw error;
+      // A translation may have finished and advanced the revision while we were saving.
+      const fresh = (await api(`/chats/${opened}`)).messages.find(row => row.id === draft.id);
+      if (fresh?.state !== 'draft' || fresh.left_text !== draft.left_text || fresh.revision <= draft.revision) throw error;
+      if (state.version !== version) return;
+      saved = await write(fresh);
+    }
+    state.draft = saved;
+    state.savedVersion = version;
+    state.saveFailed = false;
+    if (saved && files.some(file => !file.id)) {
+      const stored = new Map(files.map((file,index) => [file,saved.files[index]]));
+      state.files = state.files.map(file => stored.get(file) ?? file);
+      if (active === opened) showComposeFiles();
+    }
+    return saved;
+  })().finally(() => { state.saving = null; });
+  return state.saving;
+}
+async function autosaveDraft(state, opened) {
+  if (!state?.hydrated || state.savedVersion === state.version || state.pending === 'send') return;
+  clearTimeout(state.saveTimer);
+  const version = state.version;
+  try { await saveComposition(state,opened,version); }
+  catch { if (state.version === version) state.saveFailed = true; }
+  if (active === opened) showComposePreview();
+}
+async function flushDrafts() {
+  if (workspaceRestoring) return false;
+  const drafts = [...compositions].filter(([id]) => id !== active || !composingText);
+  await Promise.all(drafts.map(([id,state]) => autosaveDraft(state,id)));
+  return [...compositions.values()].every(state => state.version === state.savedVersion);
+}
+if (desktop) {
+  window.saveSameReplyDrafts = flushDrafts;
+  window.setSameReplyRestoring = restoring => {
+    workspaceRestoring = restoring;
+    if (!restoring) void flushDrafts();
+  };
+}
+document.addEventListener('visibilitychange', () => { if (document.hidden) flushDrafts(); });
+window.addEventListener('pagehide',flushDrafts);
+function restoreComposition(rows, listedFiles) {
+  const state = composition();
+  if (state.pending || state.saving) return;
+  if (!state.hydrated) {
+    state.hydrated = true;
+    const draft = rows.findLast(row => row.state === 'draft');
+    if (draft) {
+      state.draft = draft;
+      if (!state.version) {
+        state.text = textBox.value = draft.left_text;
+        state.files = draft.files || [];
+        state.reply = rows.find(row => row.id === draft.reply_to) ?? null;
+        if (draft.right_text || !draft.left_text.trim()) {
+          state.preview = draft;
+          state.readyAt = state.version;
+        } else state.previewDue = Date.now() + previewIntervalMs;
+        showComposeFiles();
+      }
+    }
+  } else if (state.draft) {
+    const row = rows.find(item => item.id === state.draft.id);
+    if (row?.state === 'draft' && row.revision > state.draft.revision) {
+      state.draft = row;
+      state.readyAt = null;
+    } else if (row?.state !== 'draft' && row?.state !== 'sending') {
+      if (row && state.readyAt === state.version) clearComposition(state);
+      else Object.assign(state, { draft:null, preview:null, readyAt:null });
+    }
+  }
+  const available = new Set([...listedFiles, ...(state.draft?.files || [])].map(file => file.id));
+  const files = state.files.filter(file => !file.id || available.has(file.id));
+  if (files.length !== state.files.length) {
+    state.files = files;
+    state.version++;
+    showComposeFiles();
+  }
+}
+async function refreshChat(forceScroll = false) {
+  if (!chat.open || !active) return;
+  const version = ++chatVersion;
+  try {
+    const data = await api(`/chats/${active}`);
+    if (version !== chatVersion || !chat.open) return;
+    const { contact: c, messages: rows } = data;
+    activeContact = c;
+    if (c.closed) cancelDictation();
+    const current = reading;
+    current.firstUnread ??= rows.find(row => row.direction === 'in' && !row.seen)?.id;
+    restoreComposition(rows, data.files ?? []);
+    showComposePreview();
+    showFiles(c, data.files ?? []);
+    if (document.activeElement !== $('chat-name')) $('chat-name').value = c.name;
+    const addresses = $('chat-number');
+    addresses.replaceChildren(...contactEndpoints(c));
+    if (c.closed) addresses.append(el('span', outcomes[c.closed]));
+    updateLanes(c.lane);
+    const multipleChannels = !!(c.number && c.email);
+    const select = $('chat-channel');
+    select.parentElement.hidden = !multipleChannels;
+    if (multipleChannels) {
+      const choices = [['',t("Авто · {0}", channels[c.channel])], ['whatsapp',channels.whatsapp], ['email',channels.email]];
+      const signature = JSON.stringify(choices);
+      if (select.dataset.signature !== signature) {
+        select.replaceChildren(...choices.map(([value,label]) => new Option(label,value)));
+        select.dataset.signature = signature;
+      }
+    }
+    $('add-email').hidden = !!(c.email || c.closed || c.group_jid);
+    $('add-whatsapp').hidden = !!(c.number || c.closed || c.group_jid);
+    $('contact-merge').hidden = !!(c.closed || c.group_jid);
+    $('move').hidden = $('chat-delete').hidden = !!c.group_jid;
+    $('group-off').hidden = !c.group_jid || inactiveGroup(c);
+    $('chat-name').readOnly = !!reviewDemo || !!c.closed;
+    for (const id of ['move','left-lang','right-lang']) $(id).disabled = !!c.closed || !!reviewDemo && (!reviewDemo.practice || id === 'move');
+    updateReplyPanel(composition());
+    composer.closest('.compose').hidden = !!c.closed || inactiveGroup(c);
+    const automatic = $('right-lang').querySelector('option[value=""]');
+    if (automatic) automatic.disabled = !!c.group_jid || !!reviewDemo?.practice;
+    for (const [id, value] of [['left-lang',c.left_lang], ['right-lang',c.right_lang]]) {
+      $(id).dataset.saved = $(id).value = value;
+    }
+    const follow = forceScroll || messages.scrollHeight - messages.scrollTop - messages.clientHeight < 55;
+    const old = new Map([...messages.children].map(n => [n.dataset.id,n]));
+    let position = messages.firstElementChild;
+    function place(id, build, signature) {
+      let node = old.get(id);
+      old.delete(id);
+      if (!node || node.dataset.signature !== signature) {
+        const replacement = build(node);
+        replacement.dataset.id = id;
+        if (signature !== undefined) replacement.dataset.signature = signature;
+        if (node) { if (position === node) position = replacement; node.replaceWith(replacement); }
+        node = replacement;
+      }
+      if (node !== position) messages.insertBefore(node, position);
+      position = node.nextElementSibling;
+    }
+    let lastDay, lastPair, hasExchange = false;
+    const originals = new Map(rows.map(row => [row.id,row]));
+    for (const row of rows) {
+      if (row.state === 'draft') continue;
+      const key = localDay(row.created);
+      if (key !== lastDay) {
+        place(`day:${key}`, () => dayDivider(key, row.created),getLanguage());
+        lastDay = key;
+      }
+      const exchanged = row.direction === 'in' || acceptedMessage(row.state);
+      hasExchange ||= exchanged;
+      const pair = exchanged && !row.external && !row.voice_state && languagePair(row);
+      if (pair && pair !== lastPair) {
+        place(`language:${row.id}`, () => languageDivider(pair), `${getLanguage()}:${pair}`);
+        lastPair = pair;
+      }
+      if (row.id === current.firstUnread) place('unread', unreadDivider,getLanguage());
+      const reply = originals.get(row.reply_to);
+      place(row.id, previous => messageRow(row, reply, previous), JSON.stringify([row,c.closed,c.group_since,getLanguage(),manualName()]));
+    }
+    const currentPair = languagePair(c);
+    if (hasExchange && currentPair && currentPair !== lastPair) {
+      place('language:current', () => languageDivider(currentPair), `${getLanguage()}:${currentPair}`);
+    }
+    for (const node of old.values()) node.remove();
+    chat.inert = false;
+    const marker = current.opening && messages.querySelector('.unread-divider');
+    if (marker) {
+      messages.scrollTop += marker.getBoundingClientRect().top - messages.getBoundingClientRect().top;
+      marker.focus({ preventScroll:true });
+    } else if (follow) messages.scrollTop = messages.scrollHeight;
+    if (current.opening && !marker && !c.closed) textBox.focus({ preventScroll:true });
+    current.opening = false;
+    queueVisibleRead();
+    schedulePreview();
+  } catch (error) {
+    if (version !== chatVersion) return;
+    if (chat.inert) {
+      chat.close();
+      showError(error, $('notice'));
+    } else showError(error);
+  }
+}
+const composer = $('composer');
+async function runComposition(manual, immediate = manual) {
+  const provider = previewProvider();
+  const manualMode = usesManualAgent();
+  if (manualMode && !manual) return;
+  const state = composition();
+  const canPreview = () => !composingText && (immediate || (!document.hidden && state?.previewDue &&
+    state.previewDue <= Date.now() &&
+    state.attemptedVersion !== state.version));
+  if (!chat.open || !activeContact || activeContact.closed || inactiveGroup(activeContact) || state?.pending || dictation || !hasComposeContent(state) || !canPreview()) return;
+  const contact = activeContact;
+  const direct = directCompose(contact);
+  if (needsReplyLanguage(state, activeContact)) {
+    if (manual) $('right-lang').focus();
+    return;
+  }
+  if (direct && !manual) return;
+  const opened = active;
+  const { version, text, draft, reply } = state;
+  const sending = manual && readyToSend(state);
+  if (!manual && readyToSend(state)) return;
+  const usablePreview = () => hasComposeContent(state) && provider === previewProvider() &&
+    (state.version === version || (text.trim() && state.text.startsWith(text)));
+  state.attemptedVersion = version;
+  state.previewDue = null;
+  clearTimeout(previewTimer);
+  state.pending = sending ? 'send' : 'preview';
+  $('chat-error').hidden = true;
+  showComposePreview();
+  try {
+    if (sending && !direct) {
+      await api(`/drafts/${draft.id}/send`, { revision:draft.revision, checkRoute:true });
+      if (reviewDemo) reviewSent = true;
+      clearComposition(state);
+    } else {
+      const saved = await saveComposition(state,opened,version,contact);
+      if (!saved) return;
+      let preview = saved;
+      if (direct && state.version === version) {
+        if (!matchesComposeRoute(saved, contact, reply)) throw new Error(t('Язык или канал изменился. Проверь сообщение и попробуй ещё раз.'));
+        await api(`/drafts/${saved.id}/send`, { revision:saved.revision, checkRoute:true });
+        if (reviewDemo) reviewSent = true;
+        clearComposition(state);
+      } else if (!direct && text.trim() && usablePreview()) {
+        const translated = await api(`/drafts/${saved.id}/translate`, { revision:saved.revision,
+          provider:provider ? JSON.parse(provider)[0] : '', fingerprint:provider || undefined,
+          ...(manualMode ? { manual:true } : { incremental:true }) });
+        preview = { ...translated, files:saved.files };
+        if (state.draft?.id === saved.id && state.draft.revision < preview.revision) state.draft = preview;
+      }
+      if (!direct && usablePreview() && (preview.right_text || (!text.trim() && preview.files.length))) {
+        state.preview = preview;
+        state.previewProvider = provider;
+        if (state.version === version && state.draft?.revision === preview.revision) state.readyAt = version;
+      }
+    }
+  } catch (error) {
+    if (active === opened && state.version === version) showError(error);
+  } finally {
+    state.pending = null;
+    if (active === opened) { showComposePreview(); await refreshChat(sending); schedulePreview(); }
+  }
+}
+composer.onsubmit = e => {
+  e.preventDefault();
+  if (e.submitter === draftArrow) void runComposition(true);
+};
+document.addEventListener('visibilitychange', schedulePreview);
+document.addEventListener('visibilitychange', updateVisibleTimes);
+setInterval(updateVisibleTimes, 15_000);
+textBox.onkeydown = e => {
+  if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.keyCode !== 229 && !composingText &&
+      !directCompose(activeContact) && !confirmedPreview(composition())) {
+    e.preventDefault();
+    if (!e.repeat && !$('create-draft').disabled) void runComposition(false, true);
+  }
+};
+const draftArrow = $('create-draft');
+let arrowAtPress;
+function rememberArrow() {
+  const state = composition();
+  arrowAtPress = { state, version:state?.version, ready:readyToSend(state) };
+}
+draftArrow.onpointerdown = rememberArrow;
+draftArrow.onpointercancel = () => { arrowAtPress = undefined; };
+draftArrow.onclick = e => {
+  const state = composition();
+  if (readyToSend(state) && (e.detail > 1 || (arrowAtPress &&
+    (!arrowAtPress.ready || arrowAtPress.state !== state || arrowAtPress.version !== state.version)))) e.preventDefault();
+  arrowAtPress = undefined;
+};
+draftArrow.onkeydown = e => {
+  if (e.key !== 'Enter' && e.key !== ' ') return;
+  if (e.repeat) e.preventDefault();
+  else rememberArrow();
+};
+const stream = new EventSource('/api/events');
+const interfaceSelect = $('interface-language');
+const welcomeLanguage = $('welcome-language');
+welcomeLanguage.replaceChildren(...[...interfaceSelect.options].map(option => option.cloneNode(true)));
+let localeVersion = 0;
+function applyInterface(locale) {
+  if (!isInterfaceLanguage(locale)) return;
+  const changed = getLanguage() !== locale;
+  setLanguage(locale);
+  try { localStorage.setItem('dialog.interface-language',locale); } catch { /* SQLite keeps the preference. */ }
+  interfaceSelect.value = welcomeLanguage.value = locale;
+  if (!changed) return;
+  updateStaticText();
+  helpGuide.refreshLanguage();
+  if (tourActive) presentTour();
+  updateLanguageOptions();
+  for (const choice of emojiPicker.querySelectorAll('[data-label]')) {
+    choice.title = t(choice.dataset.label);
+    choice.setAttribute('aria-label',choice.title);
+  }
+  setLanguageForm(savedLanguagePreferences);
+  delete $('files-list').dataset.signature;
+  showComposeFiles();
+  showComposePreview();
+  updateView();
+  updateVisibleTimes();
+  void refreshBoard();
+  void refreshChat();
+  void refreshStatus();
+}
+interfaceSelect.value = welcomeLanguage.value = getLanguage();
+function changeInterface(e) {
+  const control = e.currentTarget;
+  const desired = control.value;
+  const version = ++localeVersion;
+  void execute(control, async () => {
+    try {
+      const { locale } = await api('/interface',{ locale:desired });
+      if (version === localeVersion) applyInterface(locale);
+    } catch (error) { if (version === localeVersion) control.value = getLanguage(); throw error; }
+  }, formError(welcomeGuide.open ? welcomeGuide : settings));
+}
+interfaceSelect.onchange = welcomeLanguage.onchange = changeInterface;
+void api('/interface').then(async ({ locale }) => {
+  if (!localeVersion) applyInterface(locale);
+  if (!desktop) return;
+  const guide = await api('/guide');
+  guideState = guide.state;
+  tourStep = guide.tour;
+  helpGuide.load(guide.progress);
+  updateGuideLink();
+  if (guideState === 'welcome' && !document.querySelector('dialog[open]')) welcomeGuide.showModal();
+}).catch(showError);
+let refreshTimer;
+stream.onmessage = () => {
+  clearTimeout(refreshTimer);
+  refreshTimer = setTimeout(() => { void refreshBoard(); void refreshChat(); void refreshStatus(); }, 60);
+};
+void refreshBoard();
+void refreshStatus();
+
