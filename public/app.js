@@ -2409,12 +2409,13 @@ async function refreshChat(forceScroll = false) {
   }
 }
 const composer = $('composer');
-async function runComposition(manual, immediate = manual) {
+const draftArrow = $('create-draft');
+async function runComposition(manual) {
   const provider = previewProvider();
   const manualMode = usesManualAgent();
   if (manualMode && !manual) return;
   const state = composition();
-  const canPreview = () => !composingText && (immediate || (!document.hidden && state?.previewDue &&
+  const canPreview = () => !composingText && (manual || (!document.hidden && state?.previewDue &&
     state.previewDue <= Date.now() &&
     state.attemptedVersion !== state.version));
   if (!chat.open || !activeContact || activeContact.closed || inactiveGroup(activeContact) || state?.pending || dictation || !hasComposeContent(state) || !canPreview()) return;
@@ -2479,13 +2480,10 @@ document.addEventListener('visibilitychange', schedulePreview);
 document.addEventListener('visibilitychange', updateVisibleTimes);
 setInterval(updateVisibleTimes, 15_000);
 textBox.onkeydown = e => {
-  if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.keyCode !== 229 && !composingText &&
-      !directCompose(activeContact) && !confirmedPreview(composition())) {
-    e.preventDefault();
-    if (!e.repeat && !$('create-draft').disabled) void runComposition(false, true);
-  }
+  if (e.key !== 'Enter' || e.shiftKey || e.isComposing || e.keyCode === 229 || composingText) return;
+  e.preventDefault();
+  if (!e.repeat && !draftArrow.disabled) composer.requestSubmit(draftArrow);
 };
-const draftArrow = $('create-draft');
 let arrowAtPress;
 function rememberArrow() {
   const state = composition();

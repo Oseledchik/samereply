@@ -1052,7 +1052,7 @@ test('Antigravity uses ACP without a key, requires a checked selection and has n
   assert.equal(f.requests.length,0);
 });
 
-test('Chrome: start personal Google sign-in, choose thinking, and translate only on the blue arrow', { skip:!process.env.BROWSER_DRIVER }, async t => {
+test('Chrome: start personal Google sign-in, choose thinking, and translate on explicit Enter', { skip:!process.env.BROWSER_DRIVER }, async t => {
   const agy = antigravityFixture(), f = await fixture(t,agy);
   const { chromium } = await import(process.env.BROWSER_DRIVER);
   await f.call('/whatsapp/connect',{});
@@ -1086,7 +1086,7 @@ test('Chrome: start personal Google sign-in, choose thinking, and translate only
   assert.equal(await page.locator('#compose-preview').isVisible(),false);
   assert.equal(agy.prompts.length,1);
   const arrow = page.locator('#create-draft');
-  await arrow.click();
+  await page.locator('#compose-text').press('Enter');
   await page.locator('#compose-preview').getByText('Hola',{exact:true}).waitFor();
   assert.equal(await arrow.getAttribute('aria-label'),'Отправить');
   assert.equal(f.sent.length,0);
@@ -3151,7 +3151,7 @@ test('Chrome: original and translation align line by line in equally sized boxes
   assert.equal(f.sent.length,0);
 });
 
-test('Chrome: one arrow previews, a whitespace edit disarms sending, and the green arrow sends', { skip:!process.env.BROWSER_DRIVER }, async t => {
+test('Chrome: Enter acts like the arrow, never sends on repeat, and Shift+Enter adds a line', { skip:!process.env.BROWSER_DRIVER }, async t => {
   const { chromium } = await import(process.env.BROWSER_DRIVER);
   const liveCodex = process.env.DIALOG_TEST_LIVE_CODEX === '1';
   const { url, sent, hooks } = await fixture(t, { liveCodex });
@@ -3178,12 +3178,19 @@ test('Chrome: one arrow previews, a whitespace edit disarms sending, and the gre
   const arrow = page.locator('#create-draft');
   const preview = page.locator('#compose-preview .message-text');
   await composer.fill('Привет');
-  await composer.press('Enter');
+  await page.keyboard.down('Enter');
   await preview.getByText(liveCodex ? /hola/i : 'Hola', { exact:!liveCodex }).waitFor();
   await page.locator('#create-draft[data-ready]').waitFor();
+  await page.keyboard.down('Enter');
+  await page.keyboard.up('Enter');
+  await composer.dispatchEvent('keydown',{ key:'Enter', isComposing:true });
+  assert.equal(await arrow.isDisabled(),false);
   assert.equal(await composer.inputValue(), 'Привет');
   assert.equal(await page.locator('#messages .message-row').count(), 0);
   assert.equal(sent.length,0);
+  await composer.press('Shift+Enter');
+  assert.equal(await composer.inputValue(), 'Привет\n');
+  assert.equal(await arrow.getAttribute('data-ready'), null);
   await composer.fill('Привет ');
   assert.equal(await arrow.getAttribute('data-ready'), null);
   await composer.fill('Привет');
@@ -3195,7 +3202,7 @@ test('Chrome: one arrow previews, a whitespace edit disarms sending, and the gre
   if (liveCodex) assert.match(previewText, /hola.*c[oó]mo/i);
   else assert.equal(previewText, 'Hola, ¿cómo estás?');
   assert.equal(sent.length, 0);
-  await arrow.click();
+  await composer.press('Enter');
   const firstReceipt = page.getByRole('img',{ name:'Отправлено',exact:true });
   await firstReceipt.waitFor();
   assert.equal(await firstReceipt.locator('span').count(),1);
@@ -3693,13 +3700,13 @@ test('Chrome: live preview catches up during typing, preserves earlier translati
   assert.equal(await page.locator('#compose-preview-content').textContent(), 'De nuevo.');
   assert.equal(f.sent.length, 0);
   assert.equal(await box.inputValue(), 'Заново.');
-  await box.press('Enter');
+  await box.press('Shift+Enter');
   assert.equal(await arrow.getAttribute('data-ready'), null);
   assert.equal(f.sent.length, 0);
   await page.clock.runFor(2700);
   await green.waitFor();
   assert.equal(f.requests.length, 3);
-  await green.click();
+  await box.press('Enter');
   await page.getByRole('img',{ name:'Отправлено',exact:true }).waitFor();
   assert.equal(f.sent.length, 1);
   assert.equal(f.sent[0].body, 'De nuevo.');
@@ -3733,7 +3740,7 @@ test('Chrome: language settings, direct English reply, manual translation, and a
   assert.equal(await right.inputValue(),'en');
   assert.equal(await chat.locator('[data-direction=in] .bubble').count(),1);
   await page.locator('#compose-text').fill('Yes, I can help.');
-  await chat.getByRole('button',{ name:'Отправить', exact:true }).click();
+  await page.locator('#compose-text').press('Enter');
   await chat.getByText('Yes, I can help.',{ exact:true }).waitFor();
   assert.equal(f.mailed[0].body,'Yes, I can help.');
   assert.equal(f.requests.length,0);
