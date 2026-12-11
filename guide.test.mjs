@@ -283,6 +283,24 @@ test('Mac tour counts the Antigravity setup once and each forward click reaches 
   await board.locator('#welcome-guide').waitFor({state:'hidden'});
   assert.equal(await guideState(board),'later');
   assert.deepEqual(await board.evaluate(async () => (await (await fetch('/api/board')).json()).contacts),[]);
+  await board.locator('#coach-next').click();
+  await board.locator('#contact-open[data-coach-focus]').waitFor();
+  assert.equal(await board.locator('#settings').isVisible(),false);
+  await board.locator('#coach-prev').click();
+  await board.locator('#settings-open[data-coach-focus]').waitFor();
+  await board.locator('#settings-open').click();
+  await board.locator('#wa-connect[data-coach-focus]').waitFor();
+  await board.locator('#coach-next').click();
+  await board.locator('#contact-open[data-coach-focus]').waitFor();
+  await board.locator('#coach-next').click();
+  await board.locator('#settings-open[data-coach-focus]').click();
+  await board.locator('#email-open[data-coach-focus]').click();
+  const email = board.locator('#email-dialog');
+  const address = email.locator('[name="address"]');
+  await address.fill('unfinished');
+  await board.locator('#coach-next').click();
+  assert.equal(await email.isVisible(),true);
+  assert.equal(await address.inputValue(),'unfinished');
 });
 
 test('Mac Not now leaves a quiet link, even after restarting', native, async t => {

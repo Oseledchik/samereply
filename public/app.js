@@ -599,10 +599,12 @@ function presentTour() {
 }
 function pauseTour() { tourActive = false; presentTour(); }
 function navigateTour(index) {
-  const step = tourStep = tourSteps[index]?.id ?? 'done';
+  const next = tourSteps[index];
+  const step = tourStep = next?.id ?? 'done';
   if (step === 'done') tourActive = false;
   if (step === 'voice' && !$('voice-settings').hidden && !settings.open) settings.showModal();
-  if (['demo','files'].includes(step) && settings.open && !aiDialog.open) settings.close();
+  const usesSettings = next?.targets.some(selector => selector.startsWith('#settings '));
+  if (!usesSettings && settings.open && !document.querySelector('dialog:modal:not(#settings)')) settings.close();
   tourSave = tourSave.then(() => api('/guide/tour',{step})).catch(showError);
   presentTour();
 }
