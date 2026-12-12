@@ -535,7 +535,11 @@
       </div>
     </form>
     <section id="compose-preview" class="compose-preview" aria-label="Предпросмотр перевода" hidden>
-      <div id="compose-preview-content"></div>
+      <div id="compose-preview-content">
+        <label for="compose-translation" class="sr-only">Перевод для отправки</label>
+        <textarea id="compose-translation" dir="auto" maxlength="16000" rows="1" readonly hidden></textarea>
+        <ul id="compose-preview-files" hidden></ul>
+      </div>
       <p id="compose-preview-status" role="status"></p>
     </section>
     <label class="chat-language chat-language-theirs"><span class="sr-only">Язык Б · собеседник</span><select id="right-lang"></select></label>

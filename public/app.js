@@ -18,6 +18,9 @@ const updateStaticText = bindStaticText(document);
 try { setLanguage(localStorage.getItem('dialog.interface-language')); } catch { /* The stored profile takes priority. */ }
 updateStaticText();
 const board = $('board'), chat = $('chat'), messages = $('messages'), textBox = $('compose-text');
+const translationBox = $('compose-translation');
+let lastComposeBox = textBox;
+for (const field of [textBox,translationBox]) field.onfocus = () => { lastComposeBox = field; };
 const chatFiles = $('chat-files');
 const emojiPicker = $('emoji-picker'), emojiToggle = $('compose-emoji');
 const mic = $('compose-mic'), dictationStatus = $('dictation-status');
@@ -29,7 +32,7 @@ const compositions = new Map();
 const previewIntervalMs = 2500;
 const draftSaveDelay = 300;
 const staleAfter = 2 * 24 * 60 * 60 * 1000;
-let previewTimer, composingText = false;
+let previewTimer, composingText = false, composingTranslation = false;
 let lanes = [], active, dragged, boardVersion = 0, chatVersion = 0, searchTimer, laneId, noticeTimer;
 let view = 'pipeline', activeContact, deleteTarget, addressKind, onlyNeedsReply = false;
 let guideState = 'hidden', guideBoardEmpty = false;
@@ -724,7 +727,7 @@ function updateReviewTip(ready) {
   if (!reviewDemo) return;
   reviewHadPreview ||= ready;
   const practiceTip = reviewSent ? t(reviewDemo.files ? 'Дальше: голосовые и диктовка.' : 'Дальше: подключение WhatsApp.') :
-    ready ? t('Проверь перевод справа и нажми зелёную стрелку. Enter в поле ответа действует как стрелка, Shift+Enter переносит строку.') :
+    ready ? t('Проверь перевод справа. Можешь поправить текст прямо там: стрелка останется зелёной. Нажми Enter или зелёную стрелку, чтобы отправить текст справа. Shift+Enter переносит строку.') :
     reviewHadPreview ? t('Стрелка снова синяя. Нажми её, чтобы обновить перевод. Когда она станет зелёной, проверь новый текст справа.') :
     t(reviewDemo.files ? 'Нажми скрепку или перетащи файл в чат. Если добавишь подпись, SameReply переведёт её. Рядом со скрепкой можно выбрать смайлик.' :
       'Напиши слева короткую фразу, например «Привет! Ты уже дома?». Нажми синюю стрелку, чтобы получить перевод справа.');
@@ -735,7 +738,7 @@ function updateReviewTip(ready) {
   const help = $('review-help');
   if (help.textContent !== tip) help.textContent = tip;
   if (reviewDemo.guided && !reviewCoachHidden) {
-    const targets = reviewSent ? [reviewDemo.files ? '#chat .chat-close' : '#left-lang'] : ready ? ['#create-draft']
+    const targets = reviewSent ? [reviewDemo.files ? '#chat .chat-close' : '#left-lang'] : ready ? ['#compose-translation','#create-draft']
       : [reviewDemo.files && !reviewHadPreview ? '#compose-attach' : '#compose-text'];
     coach.show({ id:targets[0], targets, title:t('Демочат'), message:tip,
       next:() => window.close(),
@@ -1466,7 +1469,9 @@ function stopVoice() {
 }
 async function openChat(id) {
   if (active === id && chat.open) return;
-  if (active && !composingText) void autosaveDraft(composition(),active);
+  if (active && !composingText && !composingTranslation) void autosaveDraft(composition(),active);
+  composingTranslation = false;
+  lastComposeBox = textBox;
   stopVoice();
   cancelDictation();
   const inline = usesChatDock();
@@ -1504,7 +1509,7 @@ chat.addEventListener('close', () => {
   cancelDictation();
   emojiPicker.hidePopover?.();
   const previous = active;
-  if (previous && !composingText) void autosaveDraft(composition(),previous);
+  if (previous && !composingText && !composingTranslation) void autosaveDraft(composition(),previous);
   const inline = chat.parentElement === chatDock;
   active = activeContact = undefined;
   reading = undefined;
@@ -1512,6 +1517,7 @@ chat.addEventListener('close', () => {
   readFrame = undefined;
   chatVersion++;
   composingText = false;
+  composingTranslation = false;
   clearTimeout(previewTimer);
   clearFileDrop();
   chat.inert = false;
@@ -1690,6 +1696,8 @@ const matchesComposeRoute = (draft, contact, reply) => draft && contact &&
   draft.address === (draft.channel === 'email' ? contact.email : contact.group_jid || contact.number);
 const confirmedPreview = (state, contact = activeContact) => state?.readyAt === state?.version &&
   matchesComposeRoute(state?.draft, contact, state?.reply);
+const needsTranslationSave = state => !!state?.previewEdit?.trim() &&
+  state.readyAt === state.version && state.previewEdit !== state.draft?.right_text;
 const replyText = row => (row.subject || row.right_text || (row.voice_state ? t('Голосовое сообщение') : row.files?.[0]?.name || t('Вложение'))).slice(0,180);
 function updateReplyPanel(state) {
   const reply = state?.reply;
@@ -1719,7 +1727,7 @@ const directCompose = contact => !!contact?.right_lang && contact.left_lang === 
 const needsReplyLanguage = (state, contact) => !contact?.right_lang && !!state?.text.trim();
 const readyToSend = state => !composingText && !dictation && !state?.pending &&
   hasComposeContent(state) && (directCompose(activeContact) ||
-    !!confirmedPreview(state) && (state.previewProvider ?? '') === previewProvider());
+    !!confirmedPreview(state) && (state.previewProvider === undefined || state.previewProvider === previewProvider()));
 function schedulePreview() {
   clearTimeout(previewTimer);
   const state = composition();
@@ -1734,6 +1742,7 @@ function schedulePreview() {
 function changedComposition(state) {
   if (state) {
     state.version++;
+    state.previewEdit = undefined;
     if (hasComposeContent(state)) {
       state.previewDue ??= Date.now() + previewIntervalMs;
     } else {
@@ -1752,7 +1761,7 @@ function changedComposition(state) {
 function showComposePreview() {
   const state = composition();
   const saveStatus = state?.saveFailed ? t('Черновик не сохранён. Попробуй ещё раз.') : hasComposeContent(state) ?
-    state.savedVersion === state.version ? t('Черновик сохранён') : t('Сохраняем черновик…') : '';
+    state.savedVersion === state.version && !needsTranslationSave(state) ? t('Черновик сохранён') : t('Сохраняем черновик…') : '';
   const draftStatus = $('compose-save-status');
   if (draftStatus.textContent !== saveStatus) draftStatus.textContent = saveStatus;
   draftStatus.toggleAttribute('data-error',!!state?.saveFailed);
@@ -1761,9 +1770,11 @@ function showComposePreview() {
   const direct = directCompose(activeContact);
   const needsLanguage = needsReplyLanguage(state, activeContact);
   const ready = readyToSend(state);
+  const blankEdit = ready && !direct && state.previewEdit !== undefined && !state.previewEdit.trim();
   updateReviewTip(ready);
   const arrow = $('create-draft');
-  arrow.disabled = !activeContact || !!activeContact.closed || !!state?.pending || !!dictation || composingText;
+  arrow.disabled = !activeContact || !!activeContact.closed || !!state?.pending || !!dictation ||
+    composingText || composingTranslation || blankEdit;
   arrow.toggleAttribute('data-ready', ready);
   const title = state?.pending === 'send' ? t('Отправляем…') :
     needsLanguage ? t('Выбрать язык собеседника') : direct || ready ? t('Отправить') :
@@ -1782,19 +1793,32 @@ function showComposePreview() {
   const panel = $('compose-preview');
   panel.hidden = direct || needsLanguage || !hasComposeContent(state) || !preview;
   panel.toggleAttribute('data-ready', ready);
-  const status = preview && ready ? t('Готово к отправке') : '';
+  translationBox.hidden = !preview?.right_text;
+  translationBox.readOnly = !ready || panel.hidden || !!activeContact?.closed || inactiveGroup(activeContact);
+  const rightText = preview ? state.previewEdit ?? preview.right_text : '';
+  if (translationBox.value !== rightText) translationBox.value = rightText;
+  const status = blankEdit ? t('Перевод пуст') : preview && ready ? t('Готово к отправке') : '';
   if ($('compose-preview-status').textContent !== status) $('compose-preview-status').textContent = status;
-  const content = $('compose-preview-content');
-  if (content.preview === preview) return;
-  content.preview = preview;
-  content.replaceChildren();
-  if (preview?.right_text) content.append(messageText(preview.right_text));
-  if (preview?.files?.length) {
-    const list = el('ul');
-    for (const file of preview.files) list.append(el('li', file.name));
-    content.append(list);
-  }
+  const list = $('compose-preview-files');
+  if (list.preview === preview) return;
+  list.preview = preview;
+  list.hidden = !preview?.files?.length;
+  list.replaceChildren(...(preview?.files || []).map(file => el('li',file.name)));
 }
+function editComposeTranslation() {
+  const state = composition();
+  if (!state || translationBox.hidden || translationBox.readOnly) return;
+  state.previewEdit = translationBox.value;
+  clearTimeout(state.saveTimer);
+  if (!composingTranslation && needsTranslationSave(state)) {
+    const opened = active;
+    state.saveTimer = setTimeout(() => void autosaveDraft(state,opened),draftSaveDelay);
+  }
+  showComposePreview();
+}
+translationBox.oninput = editComposeTranslation;
+translationBox.oncompositionstart = () => { composingTranslation = true; showComposePreview(); };
+translationBox.oncompositionend = () => { composingTranslation = false; editComposeTranslation(); showComposePreview(); };
 function showComposeFiles() {
   const state = composition();
   const files = state?.files || [];
@@ -1944,14 +1968,15 @@ for (const [emoji, label] of [
 ]) {
   const choice = button(emoji, () => {
     if (!chat.open || emojiToggle.disabled) return;
-    const { selectionStart, selectionEnd, value, maxLength } = textBox;
+    const target = lastComposeBox === translationBox && !translationBox.hidden && !translationBox.readOnly ? translationBox : textBox;
+    const { selectionStart, selectionEnd, value, maxLength } = target;
     if (value.length - (selectionEnd - selectionStart) + emoji.length > maxLength) {
       showError(new Error(t('В черновике больше нет места.')));
       return;
     }
-    textBox.setRangeText(emoji, selectionStart, selectionEnd, 'end');
+    target.setRangeText(emoji, selectionStart, selectionEnd, 'end');
     $('chat-error').hidden = true;
-    textBox.dispatchEvent(new Event('input', { bubbles:true }));
+    target.dispatchEvent(new Event('input', { bubbles:true }));
   }, 'button icon');
   choice.dataset.label = label;
   choice.setAttribute('aria-label', t(label));
@@ -2243,7 +2268,7 @@ window.addEventListener('resize', queueVisibleRead);
 document.addEventListener('visibilitychange', queueVisibleRead);
 function clearComposition(state) {
   clearTimeout(state.saveTimer);
-  Object.assign(state, { text:'', files:[], reply:null, draft:null, preview:null, readyAt:null, previewDue:null,
+  Object.assign(state, { text:'', files:[], reply:null, draft:null, preview:null, previewEdit:undefined, readyAt:null, previewDue:null,
     saveFailed:false, savedVersion:state.version });
   if (state === composition()) { textBox.value = ''; showComposeFiles(); }
 }
@@ -2252,7 +2277,18 @@ async function saveComposition(state, opened, version, contact) {
     try { await state.saving; } catch { /* A newer edit can still be saved. */ }
   }
   if (!state.hydrated || state.version !== version || (!contact && state.pending === 'send')) return;
-  if (state.savedVersion === version && (!contact || matchesComposeRoute(state.draft,contact,state.reply))) return state.draft;
+  if (state.savedVersion === version && (!contact || matchesComposeRoute(state.draft,contact,state.reply))) {
+    if (!needsTranslationSave(state)) return state.draft;
+    const { draft, previewEdit } = state;
+    state.saving = api(`/drafts/${draft.id}/edit-translation`,{revision:draft.revision,text:previewEdit},undefined,previewEdit.length <= 10000)
+      .then(row => {
+        state.draft = {...row,files:draft.files};
+        if (state.version === version) state.preview = state.draft;
+        state.saveFailed = false;
+        return state.draft;
+      }).finally(() => { state.saving = null; });
+    return state.saving;
+  }
   const {text,files,reply,draft} = state;
   const keepalive = files.every(file => file.id);
   state.saving = (async () => {
@@ -2288,7 +2324,7 @@ async function saveComposition(state, opened, version, contact) {
   return state.saving;
 }
 async function autosaveDraft(state, opened) {
-  if (!state?.hydrated || state.savedVersion === state.version || state.pending === 'send') return;
+  if (!state?.hydrated || state.savedVersion === state.version && !needsTranslationSave(state) || state.pending === 'send') return;
   clearTimeout(state.saveTimer);
   const version = state.version;
   try { await saveComposition(state,opened,version); }
@@ -2297,9 +2333,9 @@ async function autosaveDraft(state, opened) {
 }
 async function flushDrafts() {
   if (workspaceRestoring) return false;
-  const drafts = [...compositions].filter(([id]) => id !== active || !composingText);
+  const drafts = [...compositions].filter(([id]) => id !== active || !composingText && !composingTranslation);
   await Promise.all(drafts.map(([id,state]) => autosaveDraft(state,id)));
-  return [...compositions.values()].every(state => state.version === state.savedVersion);
+  return [...compositions.values()].every(state => state.version === state.savedVersion && !needsTranslationSave(state));
 }
 if (desktop) {
   window.saveSameReplyDrafts = flushDrafts;
@@ -2334,9 +2370,10 @@ function restoreComposition(rows, listedFiles) {
     if (row?.state === 'draft' && row.revision > state.draft.revision) {
       state.draft = row;
       state.readyAt = null;
+      state.previewEdit = undefined;
     } else if (row?.state !== 'draft' && row?.state !== 'sending') {
       if (row && state.readyAt === state.version) clearComposition(state);
-      else Object.assign(state, { draft:null, preview:null, readyAt:null });
+      else Object.assign(state, { draft:null, preview:null, previewEdit:undefined, readyAt:null });
     }
   }
   const available = new Set([...listedFiles, ...(state.draft?.files || [])].map(file => file.id));
@@ -2469,8 +2506,9 @@ async function runComposition(manual) {
   }
   if (direct && !manual) return;
   const opened = active;
-  const { version, text, draft, reply } = state;
+  const { version, text, reply } = state;
   const sending = manual && readyToSend(state);
+  if (sending && (composingTranslation || !direct && state.previewEdit !== undefined && !state.previewEdit.trim())) return;
   if (!manual && readyToSend(state)) return;
   const usablePreview = () => hasComposeContent(state) && provider === previewProvider() &&
     (state.version === version || (text.trim() && state.text.startsWith(text)));
@@ -2482,7 +2520,9 @@ async function runComposition(manual) {
   showComposePreview();
   try {
     if (sending && !direct) {
-      await api(`/drafts/${draft.id}/send`, { revision:draft.revision, checkRoute:true });
+      const saved = await saveComposition(state,opened,version,contact);
+      if (!saved || state.version !== version || !matchesComposeRoute(saved,contact,reply)) return;
+      await api(`/drafts/${saved.id}/send`, { revision:saved.revision, checkRoute:true });
       if (reviewDemo) reviewSent = true;
       clearComposition(state);
     } else {
@@ -2503,6 +2543,7 @@ async function runComposition(manual) {
       }
       if (!direct && usablePreview() && (preview.right_text || (!text.trim() && preview.files.length))) {
         state.preview = preview;
+        state.previewEdit = undefined;
         state.previewProvider = provider;
         if (state.version === version && state.draft?.revision === preview.revision) state.readyAt = version;
       }
@@ -2521,8 +2562,9 @@ composer.onsubmit = e => {
 document.addEventListener('visibilitychange', schedulePreview);
 document.addEventListener('visibilitychange', updateVisibleTimes);
 setInterval(updateVisibleTimes, 15_000);
-textBox.onkeydown = e => {
-  if (e.key !== 'Enter' || e.shiftKey || e.isComposing || e.keyCode === 229 || composingText) return;
+textBox.onkeydown = translationBox.onkeydown = e => {
+  if (e.key !== 'Enter' || e.shiftKey || e.isComposing || e.keyCode === 229 || composingText || composingTranslation ||
+      e.currentTarget === translationBox && translationBox.readOnly) return;
   e.preventDefault();
   if (!e.repeat && !draftArrow.disabled) composer.requestSubmit(draftArrow);
 };

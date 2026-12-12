@@ -24,6 +24,9 @@ import { messageAge } from './public/chat-time.js';
 import { languages } from './public/languages.js';
 import { maxIncomingTranslationChars } from './public/message-limits.js';
 
+const waitForTranslation = (page,text) =>
+  page.waitForFunction(expected => document.getElementById('compose-translation').value === expected,text);
+
 async function fixture(t, { timeout = false, translateRequest, login = 'Logged in using ChatGPT', liveCodex = false, createDirect, createAntigravity, createClaude, createKeys,
   discoverMail = async () => null, recognizeVoice, installVoice, sessionToken, waContacts = [], waGroups = [], waStatus = { state:'idle' }, database = ':memory:', createMail } = {}) {
   const store = openStore(database);
@@ -891,7 +894,7 @@ test('Chrome: ChatGPT reconnect opens the existing sign-in flow and keeps the dr
   await page.waitForFunction(expected => document.querySelector('#compose-text').value === expected,value);
   await reconnect.waitFor({state:'hidden'});
   await page.locator('#create-draft').click();
-  await page.getByText('Hola, ¿cómo estás?',{exact:true}).waitFor();
+  await waitForTranslation(page,'Hola, ¿cómo estás?');
   assert.equal(f.sent.length + f.mailed.length,0);
   assert.equal((await f.call('/chats/'+c.id)).messages[0].state,'draft');
 });
@@ -1087,12 +1090,34 @@ test('Chrome: start personal Google sign-in, choose thinking, and translate on e
   assert.equal(agy.prompts.length,1);
   const arrow = page.locator('#create-draft');
   await page.locator('#compose-text').press('Enter');
-  await page.locator('#compose-preview').getByText('Hola',{exact:true}).waitFor();
+  await waitForTranslation(page,'Hola');
   assert.equal(await arrow.getAttribute('aria-label'),'Отправить');
   assert.equal(f.sent.length,0);
-  await arrow.click();
-  await page.locator('#messages').getByText('Hola',{exact:true}).waitFor();
-  assert.deepEqual(f.sent,[{number:inbound.number,body:'Hola'}]);
+  const right = page.getByRole('textbox',{name:'Перевод для отправки'});
+  const saved = page.waitForResponse(response => response.url().endsWith('/edit-translation') && response.ok());
+  await right.fill('Hola, ¿qué tal?');
+  assert.equal(await arrow.getAttribute('data-ready'),'');
+  await saved;
+  await page.reload();
+  await page.locator('#chat-list').getByRole('button',{name:/Ana/}).click();
+  await waitForTranslation(page,'Hola, ¿qué tal?');
+  await page.locator('#create-draft[data-ready]').waitFor();
+  await right.fill('');
+  assert.equal(await arrow.isDisabled(),true);
+  await right.press('Enter');
+  assert.equal(f.sent.length,0);
+  await right.fill('Hola, ¿qué tal?');
+  await right.press('Shift+Enter');
+  await page.keyboard.insertText('lol ');
+  await page.getByRole('button',{name:'Добавить смайлик'}).click();
+  await page.getByRole('button',{name:'Лёгкая улыбка'}).click();
+  assert.equal(await right.inputValue(),'Hola, ¿qué tal?\nlol 🙂');
+  assert.equal(await page.locator('#compose-text').inputValue(),'Привет');
+  assert.equal(await arrow.getAttribute('data-ready'),'');
+  await right.press('Enter');
+  await page.getByRole('img',{ name:'Отправлено',exact:true }).waitFor();
+  assert.deepEqual(f.sent,[{number:inbound.number,body:'Hola, ¿qué tal?\nlol 🙂'}]);
+  assert.equal(agy.prompts.length,2);
   assert.equal(f.requests.length,0);
 });
 
@@ -1373,6 +1398,7 @@ test('HTTP: edit invalidates translation; explicit send and reply keep one conta
   const draft = await call(`/contacts/${c.id}/draft`, { text:'Привет' });
   const path = `/drafts/${draft.id}`;
   await call(`${path}/send`, { revision:0 }, 409);
+  await call(`${path}/edit-translation`, { revision:0, text:'Hola' }, 409);
   const first = await call(`${path}/translate`, { revision:0 });
   assert.equal(first.right_text, 'Hola');
   const edited = await call(`${path}/edit`, { revision:first.revision, text:'Привет, как дела?' });
@@ -1380,9 +1406,13 @@ test('HTTP: edit invalidates translation; explicit send and reply keep one conta
   await call(`${path}/send`, { revision:first.revision }, 409);
   assert.equal(sent.length, 0);
   const second = await call(`${path}/translate`, { revision:edited.revision });
-  const result = await call(`${path}/send`, { revision:second.revision });
+  await call(`${path}/edit-translation`, { revision:second.revision, text:' ' }, 400);
+  const manual = await call(`${path}/edit-translation`, { revision:second.revision, text:'Hola, ¿cómo estás? 🙂' });
+  assert.equal(manual.left_text,edited.left_text);
+  await call(`${path}/send`, { revision:second.revision }, 409);
+  const result = await call(`${path}/send`, { revision:manual.revision });
   assert.equal(result.state, 'sent');
-  assert.deepEqual(sent, [{ number:c.number, body:'Hola, ¿cómo estás?' }]);
+  assert.deepEqual(sent, [{ number:c.number, body:'Hola, ¿cómo estás? 🙂' }]);
   assert.equal((await call('/board')).contacts[0].direction, 'out');
   await call(`${path}/edit`, { revision:second.revision, text:'Нет' }, 409);
   await call(`${path}/send`, { revision:second.revision }, 409);
@@ -1680,7 +1710,7 @@ test('Chrome: Groups picks just one chat, shows who wrote, and only sends the cu
   await draft.fill('Привет, как дела?');
   assert.equal(await arrow.getAttribute('data-ready'),null);
   assert.equal(f.sent.length,0);
-  await page.locator('#compose-preview-content').getByText('Hola, ¿cómo estás?',{exact:true}).waitFor();
+  await waitForTranslation(page,'Hola, ¿cómo estás?');
   await page.locator('#create-draft[data-ready]').click();
   await page.locator('#messages').getByText('Hola, ¿cómo estás?',{exact:true}).waitFor();
   assert.deepEqual(f.sent.map(({number,body}) => [number,body]),[[schoolGroup.jid,'Hola, ¿cómo estás?']]);
@@ -3054,11 +3084,10 @@ test('Chrome: original and translation align line by line in equally sized boxes
   await theirLanguage.waitFor();
   assert.equal(await preview.isVisible(),false);
   const assertColumns = async expected => {
-    const translation = preview.locator('.message-text');
+    const translation = preview.locator('#compose-translation');
     const status = preview.getByRole('status');
-    await translation.getByText(expected,{ exact:true }).waitFor();
+    await waitForTranslation(page,expected);
     await status.getByText('Готово к отправке',{ exact:true }).waitFor();
-    assert.equal((await preview.textContent()).replace(expected,'').replace('Готово к отправке','').trim(), '');
     const [left,right,header,messages] = await Promise.all([
       composer.boundingBox(),preview.boundingBox(),chat.locator('.chat-head').boundingBox(),
       chat.locator('#messages').boundingBox(),
@@ -3176,11 +3205,12 @@ test('Chrome: Enter acts like the arrow, never sends on repeat, and Shift+Enter 
   await page.getByRole('button', { name:'Открыть чат' }).click();
   const composer = page.locator('#compose-text');
   const arrow = page.locator('#create-draft');
-  const preview = page.locator('#compose-preview .message-text');
+  const preview = page.locator('#compose-translation');
   await composer.fill('Привет');
   await page.keyboard.down('Enter');
-  await preview.getByText(liveCodex ? /hola/i : 'Hola', { exact:!liveCodex }).waitFor();
   await page.locator('#create-draft[data-ready]').waitFor();
+  if (liveCodex) assert.match(await preview.inputValue(),/hola/i);
+  else assert.equal(await preview.inputValue(),'Hola');
   await page.keyboard.down('Enter');
   await page.keyboard.up('Enter');
   await composer.dispatchEvent('keydown',{ key:'Enter', isComposing:true });
@@ -3188,9 +3218,11 @@ test('Chrome: Enter acts like the arrow, never sends on repeat, and Shift+Enter 
   assert.equal(await composer.inputValue(), 'Привет');
   assert.equal(await page.locator('#messages .message-row').count(), 0);
   assert.equal(sent.length,0);
+  await preview.fill('Este texto no se envía.');
   await composer.press('Shift+Enter');
   assert.equal(await composer.inputValue(), 'Привет\n');
   assert.equal(await arrow.getAttribute('data-ready'), null);
+  assert.ok(await preview.getAttribute('readonly') !== null);
   await composer.fill('Привет ');
   assert.equal(await arrow.getAttribute('data-ready'), null);
   await composer.fill('Привет');
@@ -3198,7 +3230,7 @@ test('Chrome: Enter acts like the arrow, never sends on repeat, and Shift+Enter 
   await composer.fill('Привет, как дела?');
   await arrow.click();
   await page.locator('#create-draft[data-ready]').waitFor();
-  const previewText = await preview.textContent();
+  const previewText = await preview.inputValue();
   if (liveCodex) assert.match(previewText, /hola.*c[oó]mo/i);
   else assert.equal(previewText, 'Hola, ¿cómo estás?');
   assert.equal(sent.length, 0);
@@ -3366,9 +3398,8 @@ test('Chrome: accumulate files from repeated picks and drops, then translate one
   const input = await page.locator('#compose-text').boundingBox();
   assert.ok(position.x > clip.x && position.y === clip.y && position.y > input.y);
   await arrow.click();
-  const translated = page.locator('#compose-preview .message-text');
-  await translated.getByRole('link', { name:link }).waitFor();
-  assert.equal(await translated.textContent(), `Reserva: ${link}`);
+  const translated = page.locator('#compose-translation');
+  await waitForTranslation(page,`Reserva: ${link}`);
   const prepared = await f.call(`/chats/${c.id}`);
   assert.deepEqual(prepared.files, []);
   assert.deepEqual(await page.locator('#compose-files li span').allTextContents(), originalNames);
@@ -3383,12 +3414,15 @@ test('Chrome: accumulate files from repeated picks and drops, then translate one
   assert.equal(updated.messages.length, 1);
   assert.equal(updated.messages[0].id, prepared.messages[0].id);
   assert.equal(f.sent.length, 0);
+  const caption = `Reserva confirmada: ${link}`;
+  await translated.fill(caption);
+  assert.equal(await arrow.getAttribute('data-ready'),'');
   await arrow.click();
   await page.getByRole('img',{ name:'Отправлено',exact:true }).waitFor();
   assert.equal(f.sent.length, 1);
   assert.deepEqual(f.sent[0].wire.map(doc => doc.payload.fileName), names);
   assert.deepEqual(f.sent[0].wire.map(doc => doc.payload.document), names.map(() => pdf));
-  assert.deepEqual(f.sent[0].wire.map(doc => doc.payload.caption), [`Reserva: ${link}`, ...names.slice(1).map(() => undefined)]);
+  assert.deepEqual(f.sent[0].wire.map(doc => doc.payload.caption), [caption, ...names.slice(1).map(() => undefined)]);
   await page.reload();
   await page.getByRole('button', { name:/Ana.*12025550101/ }).click();
   await page.locator('#files-summary').click();
@@ -3398,6 +3432,7 @@ test('Chrome: accumulate files from repeated picks and drops, then translate one
   assert.equal(await page.locator('#files-list li').count(), names.length - 1);
   assert.equal(await page.locator('#files-count').textContent(),String(names.length - 1));
   await page.locator('#messages').getByRole('link', { name:'Бронь.pdf' }).waitFor();
+  await page.locator('#messages .message-text').filter({hasText:caption}).getByRole('link', { name:link }).waitFor();
 });
 
 test('Chrome: an attachment without text still needs preview and an explicit send', { skip:!process.env.BROWSER_DRIVER }, async t => {
@@ -3458,7 +3493,7 @@ test('Chrome: a translation that finishes after an edit never enables sending', 
   assert.equal(await arrow.getAttribute('data-ready'), null);
   assert.equal(await box.inputValue(), 'Второй');
   await arrow.click();
-  await page.locator('#compose-preview').getByText('Segundo').waitFor();
+  await waitForTranslation(page,'Segundo');
   assert.equal(f.sent.length, 0);
   await page.locator('#create-draft[data-ready]').click();
   await page.getByRole('img',{ name:'Отправлено',exact:true }).waitFor();
@@ -3670,7 +3705,7 @@ test('Chrome: live preview catches up during typing, preserves earlier translati
   assert.equal(await page.locator('#compose-preview').isVisible(), false);
   await box.fill('Первое. Вто');
   first.resolve();
-  await page.locator('#compose-preview-content').getByText('Primero.',{ exact:true }).waitFor();
+  await waitForTranslation(page,'Primero.');
   assert.equal(await arrow.getAttribute('data-ready'), null);
   assert.equal(await box.inputValue(), 'Первое. Вто');
   await page.clock.runFor(1000);
@@ -3680,7 +3715,7 @@ test('Chrome: live preview catches up during typing, preserves earlier translati
   await Promise.race([secondRequest.promise, delay(3000).then(() => assert.fail('The second sentence was not sent for translation'))]);
   assert.equal(f.requests[1].message, 'Второе.');
   assert.equal(f.requests[1].context.preceding.translation, 'Primero.');
-  assert.equal(await page.locator('#compose-preview-content').textContent(), 'Primero.');
+  assert.equal(await page.locator('#compose-translation').inputValue(), 'Primero.');
   assert.equal(await arrow.getAttribute('data-ready'), null);
   assert.equal(f.sent.length, 0);
   const discard = page.waitForResponse(response => response.url().endsWith('/delete') && response.ok());
@@ -3697,7 +3732,7 @@ test('Chrome: live preview catches up during typing, preserves earlier translati
   await page.clock.runFor(2700);
   await green.waitFor();
   await page.mouse.up();
-  assert.equal(await page.locator('#compose-preview-content').textContent(), 'De nuevo.');
+  assert.equal(await page.locator('#compose-translation').inputValue(), 'De nuevo.');
   assert.equal(f.sent.length, 0);
   assert.equal(await box.inputValue(), 'Заново.');
   await box.press('Shift+Enter');

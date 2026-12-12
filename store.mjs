@@ -573,6 +573,14 @@ export function openStore(file, initialPrimaryLanguage) {
       });
       return message(id);
     },
+    editTranslation(id, revision, text) {
+      const row = draftAt(id, revision);
+      assertDraftRoute(row, contact(row.contact));
+      if (!row.right_text || row.left_lang === row.right_lang) throw fail(409, 'Сначала подготовь сообщение на языке собеседника.');
+      if (typeof text !== 'string' || !text.trim() || text.length > 16000) throw fail(400, 'Перевод: от 1 до 16000 символов.');
+      run('UPDATE messages SET right_text=?, revision=revision+1 WHERE id=?', text, id);
+      return message(id);
+    },
     claim(id, revision, providerId, checkRoute = false) {
       const row = draftAt(id, revision);
       if (checkRoute || row.reply_to) assertDraftRoute(row, contact(row.contact));

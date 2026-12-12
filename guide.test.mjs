@@ -245,10 +245,12 @@ test('Mac tour walks through every step, dismisses unused windows and preserves 
   assert.equal(await demo.locator('#left-lang').inputValue(),'pt');
   assert.equal(await demo.locator('#right-lang').inputValue(),'es');
   const input = demo.locator('#compose-text');
+  const right = demo.locator('#compose-translation');
   await input.fill('My train leaves at nine.');
   await demo.locator('#create-draft:not([data-ready])').click();
-  await demo.locator('#compose-preview').getByText('Translated: My train leaves at nine.',{exact:true}).waitFor();
-  await demo.locator('#create-draft[data-coach-focus][data-ready]').waitFor();
+  await demo.locator('#compose-translation[data-coach-focus]:not([readonly])').waitFor();
+  assert.equal(await right.inputValue(),'Translated: My train leaves at nine.');
+  await demo.locator('#coach-message').getByText(/You can edit it there/).waitFor();
   assert.ok(await demo.locator('#context-coach').evaluate(box => {
     const coach = box.getBoundingClientRect(), preview = document.getElementById('compose-preview').getBoundingClientRect();
     return coach.right <= preview.left || preview.right <= coach.left || coach.bottom <= preview.top || preview.bottom <= coach.top;
@@ -256,14 +258,17 @@ test('Mac tour walks through every step, dismisses unused windows and preserves 
   await input.fill('My train leaves at ten.');
   await demo.locator('#context-coach:popover-open').getByText(/arrow is blue again/).waitFor();
   await demo.locator('#create-draft:not([data-ready])').click();
-  await demo.locator('#compose-preview').getByText('Translated: My train leaves at ten.',{exact:true}).waitFor();
+  await demo.locator('#create-draft[data-ready]').waitFor();
+  assert.equal(await right.inputValue(),'Translated: My train leaves at ten.');
   await input.fill('');
   await demo.locator('#compose-preview').waitFor({state:'hidden'});
   await input.fill('I will take the bus instead.');
   await demo.locator('#create-draft:not([data-ready])').click();
-  await demo.locator('#create-draft[data-ready]').click();
+  await demo.locator('#compose-translation:not([readonly])').waitFor();
+  await right.fill('Edited: I will take the bus instead.');
+  await right.press('Enter');
   await demo.locator('#context-coach:popover-open').getByText('Next: connect WhatsApp.',{exact:true}).waitFor();
-  await demo.locator('#messages').getByText('Translated: I will take the bus instead.',{exact:true}).waitFor();
+  await demo.locator('#messages').getByText('Edited: I will take the bus instead.',{exact:true}).waitFor();
   await demo.locator('#left-lang').selectOption('fr');
   await demo.locator('#right-lang').selectOption('pt');
   await demo.locator('#left-lang[data-saved="fr"]').waitFor();

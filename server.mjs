@@ -173,7 +173,7 @@ export function createApp({ store, translation, direct, antigravity, claude, cla
       return res.status(403).json({ error: 'Действие доступно только с открытой локальной доски.' });
     }
     const practiceLanguages = demo?.practice && req.path === `/api/contacts/${demo.id}`;
-    if (demo && req.method !== 'GET' && !practiceLanguages && !/^\/api\/(?:chats\/[^/]+\/read|contacts\/[^/]+\/draft|drafts\/[^/]+\/(?:translate|send|delete))$/.test(req.path)) {
+    if (demo && req.method !== 'GET' && !practiceLanguages && !/^\/api\/(?:chats\/[^/]+\/read|contacts\/[^/]+\/draft|drafts\/[^/]+\/(?:translate|edit-translation|send|delete))$/.test(req.path)) {
       return res.status(403).json({ error:'Действие недоступно в демочате.' });
     }
     next();
@@ -320,6 +320,10 @@ export function createApp({ store, translation, direct, antigravity, claude, cla
     return store.draft(id, b.text, attachments, b.previous, b.replyTo);
   });
   action('/drafts/:id/edit', (b, { id }) => store.editDraft(id, b.revision, b.text));
+  action('/drafts/:id/edit-translation', (b, { id }) => {
+    if (sending.has(id)) throw fail(409,'Дождись окончания отправки.');
+    return store.editTranslation(id, b.revision, b.text);
+  });
   action('/drafts/:id/delete', (b, { id }) => store.deleteDraft(id, b.revision));
   action('/drafts/:id/translate', async (b, { id }) => {
     const row = store.draftAt(id, b.revision);

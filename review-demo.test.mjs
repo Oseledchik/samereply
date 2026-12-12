@@ -72,11 +72,11 @@ test('packaged SameReply on Mac opens the review chat and uses the production co
     const messages = demo.locator('#messages');
     await messages.getByText('Hi! When can I pick up my order?',{exact:true}).waitFor();
     await demo.locator('#review-samples button').first().click();
-    await demo.locator('#compose-preview-content').getByText('Tu pedido estará listo el viernes.',{exact:true}).waitFor();
+    await demo.waitForFunction(() => document.getElementById('compose-translation').value === 'Tu pedido estará listo el viernes.');
     const arrow = demo.locator('#create-draft');
     await demo.locator('#compose-text').fill('Your order will be ready on Saturday.');
     assert.equal(await arrow.getAttribute('data-ready'),null);
-    await demo.locator('#compose-preview-content').getByText('Tu pedido estará listo el sábado.',{exact:true}).waitFor();
+    await demo.waitForFunction(() => document.getElementById('compose-translation').value === 'Tu pedido estará listo el sábado.');
     await demo.locator('#create-draft[data-ready]').click();
     await messages.getByText('Great, thank you!',{exact:true}).waitFor();
     assert.deepEqual(await board.evaluate(async () => (await (await fetch('/api/board')).json()).contacts),[]);

@@ -381,10 +381,12 @@ dialog::backdrop { background:#050a12ba; overflow:hidden; overscroll-behavior:co
 .compose-reply button { width:26px; height:26px; }
 .compose .compose-preview { grid-area:1 / 2; border-color:#38586e; background:#102131; }
 .compose .compose-preview[data-ready] { border-color:#3d7865; }
+.compose .compose-preview[data-ready]:focus-within { border-color:#65cda6; }
 #compose-preview-status { display:flex; align-items:center; min-block-size:var(--tool-height); margin-block-start:auto;
   inline-size:33%; padding-inline:8px; overflow-wrap:anywhere; color:var(--green); font-size:11px; line-height:1.2; font-weight:650; }
 .compose-preview ul { padding-left:18px; margin:4px 0 0; color:var(--muted); overflow-wrap:anywhere; }
-.compose textarea,#compose-preview-content { min-block-size:1lh; max-block-size:32vh; padding:0 8px; overflow:auto; overscroll-behavior:contain; }
+#compose-preview-content { display:flex; flex-direction:column; min-inline-size:0; }
+.compose textarea { min-block-size:1lh; max-block-size:32vh; padding:0 8px; overflow:auto; overscroll-behavior:contain; }
 .compose textarea { width:100%; resize:none; border:0; outline:none; background:transparent; }
 .compose textarea::placeholder { color:var(--muted); }
 #compose-save-status[data-error] { position:static; width:auto; height:auto; clip-path:none; white-space:normal; padding-inline:8px; color:var(--red); font-size:12px; }
