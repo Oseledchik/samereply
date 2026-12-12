@@ -78,6 +78,14 @@ mkdir "$runtime"
 )
 cp "$dist/LICENSE" "$resources/LICENSE.electron.txt"
 cp "$dist/LICENSES.chromium.html" "$resources/"
+if [[ "$target" == --app-store ]]; then
+  headers="$(node -p 'require("node:path").resolve(process.execPath,"../../include/node")')"
+  xcrun clang -target arm64-apple-macosx12.0 -DNAPI_VERSION=8 -I"$headers" -c mac-store/bridge.c -o "$scratch/bridge.o"
+  xcrun swiftc -target arm64-apple-macosx12.0 -parse-as-library -O -emit-library \
+    mac-store/Store.swift "$scratch/bridge.o" -Xlinker -undefined -Xlinker dynamic_lookup \
+    -Xlinker -install_name -Xlinker '@rpath/SameReplyStore.node' -o "$runtime/SameReplyStore.node"
+  codesign --force --sign - "$runtime/SameReplyStore.node"
+fi
 
 mv "$app/Contents/MacOS/Electron" "$app/Contents/MacOS/SameReply"
 "$buddy" -c 'Set :CFBundleName SameReply' -c 'Set :CFBundleDisplayName SameReply' \

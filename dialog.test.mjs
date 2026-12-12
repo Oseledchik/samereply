@@ -28,7 +28,7 @@ const waitForTranslation = (page,text) =>
   page.waitForFunction(expected => document.getElementById('compose-translation').value === expected,text);
 
 async function fixture(t, { timeout = false, translateRequest, login = 'Logged in using ChatGPT', liveCodex = false, createDirect, createAntigravity, createClaude, createKeys,
-  discoverMail = async () => null, recognizeVoice, installVoice, sessionToken, waContacts = [], waGroups = [], waStatus = { state:'idle' }, database = ':memory:', createMail } = {}) {
+  discoverMail = async () => null, recognizeVoice, installVoice, sessionToken, waContacts = [], waGroups = [], waStatus = { state:'idle' }, database = ':memory:', createMail, storeKit } = {}) {
   const store = openStore(database);
   if (!store.getSetting('language_preferences')) store.setLanguagePreferences({ primary:'ru',fluent:['en'] });
   const sent = [], requests = [], mailed = [];
@@ -49,7 +49,7 @@ async function fixture(t, { timeout = false, translateRequest, login = 'Logged i
       return JSON.stringify({ translation: answer ?? 'OK' });
     } });
   const service = createApp({ store, translation, direct:createDirect?.(store), antigravity:createAntigravity?.(store), claude:createClaude?.(store),
-    ...createKeys?.(store), discoverMail, recognizeVoice, installVoice, sessionToken, transport: handlers => {
+    ...createKeys?.(store), discoverMail, recognizeVoice, installVoice, sessionToken, storeKit, transport: handlers => {
     hooks = handlers;
     return {
       status: () => status,
@@ -125,6 +125,230 @@ async function fixture(t, { timeout = false, translateRequest, login = 'Logged i
   return { call, stop, url, sent, mailed, requests, hooks, emailHooks, store, waitForIncoming:service.waitForIncoming };
 }
 const inbound = { number:'+12025550101', name:'Client', body:'Todo bien!', providerId:'incoming-1', timestamp:Date.now() + 2000 };
+
+async function storeFixture(t,options = {}) {
+  const sim = { owned:false, elapsed:0, date:new Date(2026,11,11,23,59), mode:'ok', mail:0 };
+  const storeKit = {
+    today:() => sim.date,
+    clock:() => sim.elapsed,
+    async request(action) {
+      if (action === 'access') return { owned:sim.owned };
+      if (action === 'product') return { status:'product',price:'4,99 €',owned:sim.owned };
+      return sim.shop(action);
+    },
+    ...options,
+  };
+  const f = await fixture(t,{storeKit,createMail:() => ({
+    status:() => ({state:'connected'}),
+    async send(address,text,claim) {
+      claim('mail-'+ ++sim.mail);
+      if (sim.mode !== 'ok') throw Object.assign(new Error('SMTP'),{status:502,smtpRejected:sim.mode==='error'});
+    },
+  })});
+  await f.call('/whatsapp/connect',{});
+  const wa = await f.call('/contacts',{name:'Ana',number:inbound.number,right_lang:'ru'});
+  const email = await f.call('/contacts',{name:'Mail',email:'ana@example.com',right_lang:'ru'});
+  const draft = contact => f.call('/contacts/'+contact.id+'/draft',{text:'Тест'});
+  const send = (row,ticket,status) => f.call('/drafts/'+row.id+'/send',{revision:row.revision,checkRoute:true,ticket},status);
+  const first30 = async () => {
+    for (let n=1;n<=30;n++) assert.equal((await send(await draft(n%2 ? wa : email))).state,'sent');
+    assert.equal(f.sent.length,15);
+  };
+  return { ...f,sim,wa,email,draft,send,first30 };
+}
+
+test('Mac App Store: mixed channels, 30/31/32, cancel, one-shot ticket, failed and uncertain sends, local midnight', async t => {
+  const {first30,sim,wa,email,draft,send,call,hooks,sent} = await storeFixture(t);
+  sim.mode = 'error';
+  const rejected = await draft(email);
+  await send(rejected,undefined,502);
+  await call('/drafts/'+rejected.id+'/delete',{revision:rejected.revision});
+  sim.mode = 'timeout';
+  assert.equal((await send(await draft(email))).state,'uncertain');
+  sim.mode = 'ok';
+  hooks.onMessage(inbound);
+  hooks.onExternalMessage({...inbound,providerId:'external'});
+  await first30();
+  const a = await draft(wa);
+  const first = await send(a);
+  assert.equal(first.delay.remaining,10000);
+  await call('/store/cancel',{ticket:first.delay.ticket});
+  sim.elapsed += 12000;
+  await send(a,first.delay.ticket,409);
+  assert.equal(sent.length,15);
+  const {delay} = await send(a);
+  sim.elapsed += 9999;
+  assert.equal((await send(a,delay.ticket)).delay.remaining,1);
+  sim.elapsed++;
+  assert.equal((await send(a,delay.ticket)).state,'sent');
+  await send(a,delay.ticket,409);
+  assert.equal(sent.length,16);
+  const b = await draft(email);
+  const other = (await send(b)).delay;
+  assert.equal(other.remaining,10000);
+  sim.elapsed += 10000;
+  assert.equal((await send(b,other.ticket)).state,'sent');
+  sim.date = new Date(2026,11,12,0,0);
+  assert.equal((await send(await draft(wa))).state,'sent');
+});
+
+test('Mac App Store: late receipts count once, survive restart and deletion, and a late failure releases the slot', () => {
+  const tmp = mkdtempSync(join(tmpdir(),'samereply-daily-'));
+  const file = join(tmp,'test.sqlite');
+  let store = openStore(file);
+  try {
+    const count = store.trackDailySends();
+    store.setLanguagePreferences({primary:'ru',fluent:[]});
+    const c = store.createContact(inbound.number,'Ana',null,'ru');
+    const row = store.draft(c.id,'Тест',[]);
+    store.claim(row.id,row.revision,'one');
+    store.uncertain(row.id);
+    assert.equal(count(),0);
+    store.receipt('one','sent');
+    store.receipt('one','delivered');
+    store.receipt('one','read');
+    assert.equal(count(),1);
+    const other = store.draft(c.id,'Второе',[]);
+    store.claim(other.id,other.revision,'two');
+    store.sent(other.id);
+    assert.equal(count(),2);
+    store.receipt('two','failed');
+    assert.equal(count(),1);
+    store.exit(c.id,'delete');
+    store.close();
+    store = openStore(file);
+    assert.equal(store.trackDailySends()(),1);
+  } finally { store.close(); rmSync(tmp,{recursive:true,force:true}); }
+});
+
+test('Mac App Store: purchase, redeem and restore freeze the current send and unlock the next only if verified', async t => {
+  const {first30,sim,wa,draft,send,call,sent} = await storeFixture(t);
+  await first30();
+  for (const action of ['buy','redeem','restore']) {
+    sim.owned = false;
+    const row = await draft(wa);
+    const {delay:{ticket}} = await send(row);
+    sim.elapsed += 3000;
+    const started = Promise.withResolvers(), finish = Promise.withResolvers();
+    sim.shop = name => { started.resolve(name); return finish.promise; };
+    const shopping = call('/store/'+action,{ticket});
+    assert.equal(await started.promise,action);
+    sim.elapsed += 30000;
+    await send(row,ticket,409);
+    sim.owned = true;
+    finish.resolve({owned:true});
+    assert.equal((await shopping).remaining,7000);
+    sim.elapsed += 6999;
+    assert.equal((await send(row,ticket)).delay.remaining,1);
+    sim.elapsed++;
+    assert.equal((await send(row,ticket)).state,'sent');
+    assert.equal((await send(await draft(wa))).state,'sent');
+  }
+  assert.equal(sent.length,21);
+  sim.owned = false;
+  sim.shop = () => ({status:'pending',owned:false});
+  assert.equal((await call('/store/buy',{})).owned,false);
+  assert.ok((await send(await draft(wa))).delay);
+});
+
+test('Mac App Store: the real ten-second countdown sends the edited translation once, even after a double click',
+  {skip:!process.env.BROWSER_DRIVER,timeout:25000}, async t => {
+  const f = await storeFixture(t,{clock:() => performance.now()});
+  await f.first30();
+  await f.call('/contacts/'+f.wa.id,{left_lang:'ru',right_lang:'es'});
+  const { chromium } = await import(process.env.BROWSER_DRIVER);
+  const browser = await chromium.launch({channel:'chrome',headless:true});
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  page.setDefaultTimeout(4500);
+  await page.goto(f.url);
+  await page.locator('#chat-list').getByRole('button',{name:/Ana/}).click();
+  await page.locator('#compose-text').fill('Привет');
+  await page.locator('#create-draft').click();
+  await waitForTranslation(page,'Hola');
+  await page.locator('#compose-translation').fill('Hola, Ana');
+  const start = performance.now();
+  await page.locator('#create-draft[data-ready]').dblclick();
+  await page.locator('#delay-count').waitFor();
+  assert.equal(f.sent.length,15);
+  await page.locator('#delay-result').getByText('Отправлено',{exact:true}).waitFor({timeout:14000});
+  assert.ok(performance.now()-start >= 10000);
+  assert.equal(f.sent.length,16);
+  assert.equal(f.sent.at(-1).body,'Hola, Ana');
+});
+
+test('non-store builds never gate sends and never expose purchase operations', async t => {
+  const f = await fixture(t);
+  assert.equal((await f.call('/status')).storeAvailable,false);
+  assert.equal((await fetch(f.url+'/api/store/buy',{method:'POST',headers:{
+    'Content-Type':'application/json',origin:f.url},body:'{}'})).status,404);
+  await f.call('/whatsapp/connect',{});
+  const c = await f.call('/contacts',{number:inbound.number,right_lang:'ru'});
+  for (let n=0;n<32;n++) {
+    const draft = await f.call('/contacts/'+c.id+'/draft',{text:'Без паузы'});
+    assert.equal((await f.call('/drafts/'+draft.id+'/send',{revision:draft.revision})).state,'sent');
+  }
+  assert.equal(f.sent.length,32);
+});
+
+test('Chrome: Mac App Store countdown cancels safely, pauses for code entry and sends once without a second click',
+  {skip:!process.env.BROWSER_DRIVER,timeout:30000}, async t => {
+  const f = await storeFixture(t);
+  await f.first30();
+  const { chromium } = await import(process.env.BROWSER_DRIVER);
+  const browser = await chromium.launch({channel:'chrome',headless:true});
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  page.setDefaultTimeout(5000);
+  await page.clock.install();
+  await page.goto(f.url);
+  await page.locator('#chat-list').getByRole('button',{name:/Ana/}).click();
+  const box = page.locator('#compose-text'), arrow = page.locator('#create-draft');
+  await box.fill('Мой ответ');
+  await arrow.click();
+  await page.getByText('Купить за 4,99 €').waitFor();
+  await page.getByText('Отменить отправку').click();
+  assert.equal(await box.inputValue(),'Мой ответ');
+  await arrow.click();
+  await page.locator('#delay-count').waitFor();
+  await page.keyboard.press('Escape');
+  await page.clock.fastForward(12000);
+  assert.equal(f.sent.length,15);
+  await arrow.click();
+  const started = Promise.withResolvers(), finish = Promise.withResolvers();
+  f.sim.shop = name => { started.resolve(name); return finish.promise; };
+  f.sim.elapsed += 2000;
+  await page.locator('#delay-redeem').click();
+  assert.equal(await started.promise,'redeem');
+  f.sim.elapsed += 15000;
+  await page.clock.fastForward(15000);
+  assert.equal(f.sent.length,15);
+  finish.resolve({status:'cancelled',owned:false});
+  await page.getByText(/Ваше сообщение отправится/).waitFor();
+  f.sim.elapsed += 10000;
+  await page.clock.fastForward(10000);
+  await page.locator('#delay-result').getByText('Отправлено',{exact:true}).waitFor();
+  assert.equal(f.sent.at(-1).body,'Мой ответ');
+  await page.clock.fastForward(15000);
+  assert.equal(f.sent.length,16);
+  assert.equal(await box.inputValue(),'');
+  await page.locator('#chat-list').getByRole('button',{name:/Mail/}).click();
+  await box.fill('Ответ по почте');
+  f.sim.mode = 'error';
+  await arrow.click();
+  await page.locator('#delay-count').waitFor();
+  f.sim.elapsed += 10000;
+  await page.clock.fastForward(10000);
+  await page.locator('#delay-result').getByText('Не удалось отправить',{exact:true}).waitFor();
+  assert.equal(await box.inputValue(),'Ответ по почте');
+  await page.locator('#delay-close').click();
+  f.sim.mode = 'timeout';
+  await arrow.click();
+  await page.locator('#delay-count').waitFor();
+  f.sim.elapsed += 10000;
+  await page.clock.fastForward(10000);
+  await page.locator('#delay-result').getByText('Отправка не подтверждена',{exact:true}).waitFor();
+});
 const pdf = Buffer.from('%PDF-1.7\noriginal booking attachment\n%%EOF\n');
 const apiKey = 'sk-test-dont-send-123456';
 const directPath = '/translation/openai';

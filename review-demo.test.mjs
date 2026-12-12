@@ -9,7 +9,8 @@ import { prepareWorkspace, workspaceFile } from './workspace.mjs';
 
 test('review chat translates, validates edits and simulates delivery without real channels', async t => {
   const token = 'review-test';
-  const demo = await startDialog({ demoLocale:'en', sessionToken:Buffer.from(token), port:0 });
+  const demo = await startDialog({ demoLocale:'en', sessionToken:Buffer.from(token), port:0,
+    storeKit:{request:() => assert.fail('The review demo must not use StoreKit')} });
   t.after(() => demo.stop());
   const req = (path, body) => fetch(demo.origin+'/api'+path, { method:body ? 'POST' : 'GET',
     headers:{ 'X-Dialog-Session':token, 'Content-Type':'application/json', Origin:demo.origin }, body:JSON.stringify(body) });
@@ -20,7 +21,9 @@ test('review chat translates, validates edits and simulates delivery without rea
     return data;
   };
   assert.equal((await fetch(demo.origin+'/api/status')).status,403);
-  const { demo:{ id,samples }, whatsapp, email } = await json('/status');
+  const { demo:{ id,samples }, whatsapp, email, storeAvailable } = await json('/status');
+  assert.equal(storeAvailable,false);
+  assert.equal((await req('/store/buy',{})).status,403);
   assert.equal(whatsapp.state,'idle');
   assert.equal(email.state,'idle');
   const board = await json('/board');
@@ -65,6 +68,9 @@ test('packaged SameReply on Mac opens the review chat and uses the production co
     t.after(() => app.close());
     const board = await app.firstWindow();
     board.setDefaultTimeout(6000);
+    await board.locator('#store-settings:not([hidden])').waitFor({state:'attached'});
+    assert.equal(await board.locator('.about-actions a').getAttribute('hidden'),'');
+    assert.equal(await board.evaluate(async () => (await (await fetch('/api/status')).json()).storeAvailable),true);
     const opened = app.waitForEvent('window',{ timeout:6000 });
     await board.locator('#review-open').click();
     const demo = await opened;

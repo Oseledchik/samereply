@@ -5,6 +5,7 @@ import { parseMailConfig } from './mail-discovery.js';
 import { defaultLanguagePreferences, languages as langs } from './languages.js';
 import { maxIncomingTranslationChars } from './message-limits.js';
 import { createHelpGuide } from './help-guide.js';
+import { createSendDialog } from './send-delay.js';
 import { activeModal, createCoach } from './coach.js';
 import { tourSteps, setupHints, demoWithoutTranslator, voiceWithoutInstall } from './tour-content.js';
 import { bindStaticText, getLanguage, getLocale, isInterfaceLanguage, localizedError, setLanguage, t } from './i18n.js';
@@ -571,6 +572,8 @@ const modelSelect = $('openai-model'), effortSelect = $('openai-effort');
 const effortLabels = { '':'По умолчанию', none:'Без размышления', minimal:'Минимальный (Minimal)', low:'Низкий (Low)', medium:'Средний (Medium)',
   high:'Высокий (High)', xhigh:'Очень высокий (Extra High)', max:'Максимальный (Max)' };
 const desktop = window.dialogDesktop;
+const sendDialog = createSendDialog(api);
+desktop?.onWindowHidden?.(sendDialog.cancel);
 const welcomeGuide = $('welcome-guide');
 let reviewDemo, reviewSent = false, reviewHadPreview = false, guideBusy = false;
 let reviewCoachHidden = false, tourSave = Promise.resolve(), reviewTranslatorSteps = false;
@@ -820,13 +823,15 @@ function showVoiceInstall(state) {
 async function refreshStatus() {
   const version = ++statusVersion;
   try {
-    const { version:appVersion, whatsapp: wa, email, translationConfigured, codexLogin = {}, openai, antigravity, claude,
+    const { version:appVersion, storeAvailable, whatsapp: wa, email, translationConfigured, codexLogin = {}, openai, antigravity, claude,
       claudeApi, geminiApi, externalProvider, manualProvider, translatorReady: readyForPractice, voiceReady: readyForVoice, voiceInstall, demo } = await api('/status');
     const external = {antigravity,claude,'claude-api':claudeApi,'gemini-api':geminiApi};
     const mode = externalProvider ?? manualProvider;
     const nextState = openai || Object.values(external).some(Boolean) ? { ...openai,openai,external,
       ...(mode && { ...external[mode]?.selection,mode }) } : undefined;
     if (version !== statusVersion) return nextState;
+    $('store-settings').hidden = !storeAvailable;
+    document.querySelector('.about-actions a').hidden = !!storeAvailable;
     if (demo && !reviewDemo) showReviewDemo(demo);
     const practiceChanged = translatorReady !== readyForPractice;
     translatorReady = readyForPractice;
@@ -2510,22 +2515,19 @@ async function runComposition(manual) {
   $('chat-error').hidden = true;
   showComposePreview();
   try {
-    if (sending && !direct) {
+    if (sending) {
       const saved = await saveComposition(state,opened,version,contact);
       if (!saved || state.version !== version || !matchesComposeRoute(saved,contact,reply)) return;
-      await api(`/drafts/${saved.id}/send`, { revision:saved.revision, checkRoute:true });
+      const sent = await sendDialog.send(saved, () => chat.open && active === opened && state.version === version &&
+        matchesComposeRoute(saved,activeContact,state.reply));
+      if (!sent) return;
       if (reviewDemo) reviewSent = true;
       clearComposition(state);
     } else {
       const saved = await saveComposition(state,opened,version,contact);
       if (!saved) return;
       let preview = saved;
-      if (direct && state.version === version) {
-        if (!matchesComposeRoute(saved, contact, reply)) throw new Error(t('Язык или канал изменился. Проверь сообщение и попробуй ещё раз.'));
-        await api(`/drafts/${saved.id}/send`, { revision:saved.revision, checkRoute:true });
-        if (reviewDemo) reviewSent = true;
-        clearComposition(state);
-      } else if (!direct && text.trim() && usablePreview()) {
+      if (!direct && text.trim() && usablePreview()) {
         const translated = await api(`/drafts/${saved.id}/translate`, { revision:saved.revision,
           provider:provider ? JSON.parse(provider)[0] : '', fingerprint:provider || undefined,
           ...(manualMode ? { manual:true } : { incremental:true }) });

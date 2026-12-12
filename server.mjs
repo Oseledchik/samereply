@@ -16,6 +16,7 @@ import { createClaudeTranslation } from './claude-translation.mjs';
 import { createKeyTranslation } from './key-translation.mjs';
 import { maxBatchBytes, maxBatchFiles, maxFileBytes, previewType } from './attachments.mjs';
 import { createVoiceRecognition } from './voice.mjs';
+import { createSendGate } from './send-delay.mjs';
 import { installLocalVoice } from './voice-install.mjs';
 import { translateWithLinks } from './protected-translation.mjs';
 import { translateDraftParts } from './incremental-translation.mjs';
@@ -44,11 +45,12 @@ function draftAttachments(body) {
   });
 }
 
-export function createApp({ store, translation, direct, antigravity, claude, claudeApi, geminiApi, transport, emailTransport, discoverMail = findMailConfig, recognizeVoice, installVoice, sessionToken, demo, onInterfaceChange }) {
+export function createApp({ store, translation, direct, antigravity, claude, claudeApi, geminiApi, transport, emailTransport, discoverMail = findMailConfig, recognizeVoice, installVoice, sessionToken, demo, onInterfaceChange, storeKit }) {
   const app = express();
   const listeners = new Set();
   const incoming = new Set();
   const sending = new Map();
+  const gate = storeKit && !demo ? createSendGate(store,storeKit) : null;
   let sendsPaused = false;
   const browserSignIns = new Set();
   const change = () => { for (const stream of listeners) stream.write('data: changed\n\n'); };
@@ -189,7 +191,7 @@ export function createApp({ store, translation, direct, antigravity, claude, cla
   });
 
   const version = packageInfo.devBuild ? `${packageInfo.version} · ${packageInfo.devBuild} · ${packageInfo.sourceRevision.slice(0,7)}` : packageInfo.version;
-  app.get('/api/status', (_req, res) => res.json({ version, demo, whatsapp:wa.status(), email:mail?.status() ?? { state:'idle' },
+  app.get('/api/status', (_req, res) => res.json({ version, demo, storeAvailable:!!gate, whatsapp:wa.status(), email:mail?.status() ?? { state:'idle' },
     voiceReady:!!recognizeVoice, voiceInstall:installVoice ? (recognizeVoice ? 'ready' : voiceInstallState) : undefined,
     translationConfigured:translation.configured(), translatorReady:isTranslatorReady(),
     codexLogin:translation.authStatus?.(), openai:direct?.status(),
@@ -339,8 +341,12 @@ export function createApp({ store, translation, direct, antigravity, claude, cla
     if (activeTranslator().fingerprint !== fingerprint) throw changedTranslator();
     return store.saveTranslation(id,row.revision,text,parts,fingerprint);
   });
+  if (gate) {
+    action('/store/cancel', b => gate.cancel(b.ticket));
+    action('/store/:operation', (b,{operation}) => gate.purchase(operation,b.ticket));
+  }
   action('/drafts/:id/send', async (b, { id }) => {
-    if (sendsPaused || sending.has(id)) throw fail(409,'Дождись окончания отправки.');
+    if (sendsPaused || sending.has(id) || (gate && sending.size)) throw fail(409,'Дождись окончания отправки.');
     const row = store.draftAt(id, b.revision);
     const checkRoute = b.checkRoute === true;
     const { address, thread, files } = store.delivery(row, checkRoute);
@@ -352,6 +358,11 @@ export function createApp({ store, translation, direct, antigravity, claude, cla
     sending.set(id,promise);
     let claimed = false;
     try {
+      if (gate) {
+        const delay = await gate.check(row,b.ticket);
+        if (delay) return { delay };
+        if (sendsPaused) throw fail(409,'Отправка отменена. Черновик сохранён.');
+      }
       try {
         await channel.send(address, text, providerId => {
           store.claim(id, row.revision, providerId, checkRoute);
@@ -521,7 +532,7 @@ export function createApp({ store, translation, direct, antigravity, claude, cla
     } };
 }
 
-export async function startDialog({ profile, voiceData, legacyVoiceData, allowVoiceInstall = false, codec, sessionToken, port = 4318, resume = true, prepare, demoLocale, practice, initialLocale, initialPrimaryLanguage, onInterfaceChange }) {
+export async function startDialog({ profile, voiceData, legacyVoiceData, allowVoiceInstall = false, codec, sessionToken, port = 4318, resume = true, prepare, demoLocale, practice, initialLocale, initialPrimaryLanguage, onInterfaceChange, storeKit }) {
   let service;
   const server = createServer((req, res) => service ? service.app(req, res) : res.writeHead(503).end());
   await new Promise((ok,reject) => {
@@ -549,7 +560,7 @@ export async function startDialog({ profile, voiceData, legacyVoiceData, allowVo
       const managedVoice = voiceData && join(voiceData,'managed-v1');
       const recognizeVoice = (managedVoice && createVoiceRecognition(managedVoice)) || createVoiceRecognition(voiceData) ||
         (legacyVoiceData && createVoiceRecognition(legacyVoiceData));
-      service = createApp({ store, direct, antigravity, claude, claudeApi, geminiApi, sessionToken, onInterfaceChange, recognizeVoice,
+      service = createApp({ store, direct, antigravity, claude, claudeApi, geminiApi, sessionToken, onInterfaceChange, recognizeVoice, storeKit,
         installVoice:allowVoiceInstall && managedVoice && sessionToken ? options => installLocalVoice(managedVoice,options) : undefined,
         translation: createCodexTranslation({ cwd: agentWork,
         binary: process.env.DIALOG_CODEX_BIN || undefined,

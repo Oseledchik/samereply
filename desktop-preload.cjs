@@ -9,4 +9,5 @@ contextBridge.exposeInMainWorld('dialogDesktop',{
     ipcRenderer.on('workspace:practice-closed',(_event,mode) => listener(mode));
   },
   reviewShortcut: process.argv.includes('--samereply-review-demo'),
+  onWindowHidden(listener) { ipcRenderer.on('workspace:window-hidden',() => listener()); },
 });

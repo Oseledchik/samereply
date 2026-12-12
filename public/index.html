@@ -220,6 +220,30 @@
     <div class="actions"><button type="button" data-close class="button">Отмена</button><button class="button primary">Сохранить</button></div>
   </form>
 </dialog>
+<dialog id="send-delay" aria-labelledby="delay-title" aria-describedby="delay-detail">
+  <div class="simple-form">
+    <header class="dialog-heading">
+      <h1 id="delay-title">Remove Send Delay</h1>
+      <button type="button" id="delay-close" class="button icon" aria-label="Закрыть">×</button>
+    </header>
+    <p id="delay-detail">Первые 30 сообщений в день отправляются сразу. Затем перед каждой отправкой будет пауза 10 секунд.</p>
+    <div id="delay-offer">
+      <p>Разовая покупка убирает задержку следующих отправок и поддерживает разработку SameReply. Без подписки.</p>
+      <button type="button" class="button primary" id="delay-buy" disabled></button>
+      <div class="setting-actions">
+        <button type="button" class="button" id="delay-redeem">Использовать код</button>
+        <button type="button" class="button" id="delay-restore">Восстановить покупку</button>
+      </div>
+    </div>
+    <p role="status" id="delay-store-status" hidden></p>
+    <footer id="delay-footer">
+      <p id="delay-count" role="timer"></p>
+      <progress id="delay-progress" max="10000" value="10000" aria-hidden="true"></progress>
+      <button type="button" class="button" id="delay-cancel">Отменить отправку</button>
+    </footer>
+    <p id="delay-result" role="status" hidden></p>
+  </div>
+</dialog>
 <dialog id="settings" aria-labelledby="settings-title">
   <div class="simple-form">
     <div class="dialog-heading"><h1 id="settings-title">Настройки</h1><button data-close class="button icon" aria-label="Закрыть настройки" autofocus>×</button></div>
@@ -236,6 +260,10 @@
     <section class="setting" id="guide-settings" hidden>
       <h2>Помощь</h2>
       <button type="button" class="button" id="guide-settings-open">Как пользоваться SameReply</button>
+    </section>
+    <section class="setting" id="store-settings" hidden>
+      <h2>Mac App Store</h2>
+      <button type="button" class="button" id="store-open">Remove Send Delay</button>
     </section>
     <section class="setting"><h2>WhatsApp</h2><p id="wa-status"></p><img id="qr" hidden alt="QR-код для привязки WhatsApp" width="232" height="232">
       <p id="qr-help" hidden>В телефоне: WhatsApp → Связанные устройства → Привязка устройства. Наведи камеру на QR-код.</p>

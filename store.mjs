@@ -278,6 +278,29 @@ export function openStore(file, initialPrimaryLanguage) {
   }
   return {
     close: () => db.close(),
+    trackDailySends(now = () => new Date()) {
+      db.function('send_day', () => {
+        const date = now();
+        return [date.getFullYear(),date.getMonth()+1,date.getDate()].join('-');
+      });
+      // Only the store build installs this connection-local trigger. One logical
+      // message can have several files and multiple (sometimes late) receipts.
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS daily_sends (id TEXT PRIMARY KEY, day TEXT NOT NULL);
+        CREATE TEMP TRIGGER count_send AFTER UPDATE OF state ON messages
+        WHEN NEW.direction='out' AND NEW.external=0 AND NEW.state IN ('sent','delivered','read')
+          AND OLD.state IN ('sending','uncertain')
+        BEGIN
+          DELETE FROM daily_sends WHERE day<>send_day();
+          INSERT OR IGNORE INTO daily_sends VALUES (NEW.id,send_day());
+        END;
+        CREATE TEMP TRIGGER failed_send AFTER UPDATE OF state ON messages
+        WHEN NEW.state='failed' BEGIN
+          DELETE FROM daily_sends WHERE id=NEW.id;
+        END;
+      `);
+      return () => one('SELECT count(*) AS n FROM daily_sends WHERE day=send_day()').n;
+    },
     codexConfigured: () => ['codex','device'].includes(one("SELECT value FROM settings WHERE name='translator'")?.value),
     authSource: () => one("SELECT value FROM settings WHERE name='translator'")?.value === 'device' ? 'device' : 'local',
     setCodexConfigured(enabled, source = 'local') { run("INSERT OR REPLACE INTO settings VALUES ('translator', ?)", enabled ? source === 'device' ? 'device' : 'codex' : 'off'); },

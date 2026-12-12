@@ -106,4 +106,20 @@ data/voice-python/bin/python voice.py --setup
 
 Это локальный кандидат с подписью ad hoc, не пакет для загрузки. Для отгрузки нужна отдельная подпись [по инструкции Electron](https://www.electronjs.org/docs/latest/tutorial/mac-app-store-submission-guide): зарегистрированный App ID `app.samereply.store`, профиль подготовки, Apple Distribution для приложения и Mac Installer Distribution для `.pkg`. `Developer ID Application` для этого не подходит. Для проверки локального сервера в Apple App Sandbox нужны права на входящие и исходящие соединения; также проверяются выбранные пользователем файлы и микрофон. Перед отправкой нужно прогнать демочат и реальные каналы в подписанной тестовой сборке, а не считать локальный кандидат доказательством работы в Sandbox.
 
+### Remove Send Delay
+
+Только в сборке для Mac App Store: первые 30 успешных сообщений за местные календарные сутки отправляются сразу. WhatsApp, группы и почта используют один счётчик. Письмо или сообщение с несколькими файлами считается один раз. Входящие, сообщения с телефона, черновики, перевод, демочат, отмены и ошибки не учитываются. Неопределённая отправка засчитывается только при последующем подтверждении. История счётчика не импортируется из резервной копии.
+
+С 31-го сообщения после подтверждения отправки начинается отсчёт 10 секунд. Отмена или закрытие окна до окончания отсчёта оставляет черновик. Покупка, восстановление и ввод кода приостанавливают отсчёт. После возврата продолжается оставшееся время для уже подтверждённого сообщения; после активации следующие отправки идут сразу. Уведомления о поздних транзакциях принимает StoreKit, собственных ключей или флага покупки в Workspace нет.
+
+Для сборки нужны Xcode с macOS SDK 15.2+ и заголовки Node-API от Node.js. Встроенный модуль StoreKit 2 собирается из `mac-store/` только для `app:mas`. Тестовый файл `mac-store/SameReply.storekit` в приложение не попадает. Установка и dev-сборки вне магазина не загружают этот модуль. Если папка назначения уже занята, для нового локального кандидата задай отдельную переменную `SAMEREPLY_RELEASE_DIR`.
+
+Перед подачей в App Store Connect:
+
+1. У приложения `app.samereply.store` создать **Non-Consumable** с ID `app.samereply.store.removeSendDelay`, названием **Remove Send Delay** и базовой ценой США **USD 4.99**. Цена в программе берётся из StoreKit, а не из локального тестового файла.
+2. Добавить локализации, снимок и пояснение для проверки. Для бесплатной активации создать [Apple Offer Codes](https://developer.apple.com/help/app-store-connect/manage-in-app-purchases/create-offer-codes-for-in-app-purchases/) той же покупки. Проверить именно тестовый код для этого продукта в Sandbox на macOS 15+; обычная покупка не доказывает погашение кода. До одобрения не распространять реальные коды.
+3. Проверить цену, покупку, отмену, код, восстановление после переустановки и отзыв в подписанной тестовой сборке. Тестировать отправку только на тестовых каналах. Первую покупку [подавать с первой версией приложения](https://developer.apple.com/help/app-store-connect/manage-submissions-to-app-review/submit-an-in-app-purchase/) только после разрешения на подачу.
+
 App Review notes: Click **Demo chat** in the top toolbar. Select a sample in English, watch its Spanish preview, and click the green arrow to send to the simulated contact. No accounts or special hardware are needed for these examples. Demo translations are limited to the built-in phrases; no third-party requests are made in demo mode. Outside the demo, WhatsApp account linking uses the unofficial Baileys integration.
+
+In the main window open **Settings → Mac App Store → Remove Send Delay** to purchase, restore or redeem a code without sending messages. This one-time purchase removes the ten-second delay after 30 successful outgoing messages per local day across WhatsApp and email. It does not add features. Demo sends are excluded.

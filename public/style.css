@@ -226,6 +226,18 @@ dialog::backdrop { background:#050a12ba; overflow:hidden; overscroll-behavior:co
 .about-byline { display:grid; gap:3px; border-top:1px solid var(--border); padding-top:14px; }
 .about-actions { flex-wrap:wrap; }
 .about-actions a { text-decoration:none; }
+#send-delay { width:min(416px,calc(100% - 24px)); }
+#delay-title { color:var(--brand-mint); font-size:1.35rem; }
+#delay-detail, #delay-store-status { color:var(--muted); }
+#delay-offer { display:grid; gap:12px; }
+#delay-offer .button { white-space:normal; flex:1 1 auto; }
+#delay-buy { min-height:40px; }
+#delay-footer { display:grid; gap:12px; border-top:1px solid var(--border); padding-top:16px; }
+#delay-count { font-weight:700; font-variant-numeric:tabular-nums; }
+#delay-progress { display:block; width:100%; height:5px; accent-color:var(--brand-aqua); }
+#delay-result { font-size:1.1rem; font-weight:700; }
+#delay-result[data-state="sent"] { color:var(--green); }
+#delay-result[data-state="failed"] { color:var(--red); }
 .simple-form label { display:grid; gap:5px; }
 .simple-form input, .chat input, select, textarea { border:1px solid var(--border); border-radius:6px; padding:7px 9px; background:#0d1928; }
 .actions { display:flex; justify-content:flex-end; gap:7px; }

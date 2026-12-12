@@ -1,5 +1,6 @@
 import { app, BrowserWindow, dialog, ipcMain, Menu, safeStorage, session, shell } from 'electron';
 import { randomBytes } from 'node:crypto';
+import { createRequire } from 'node:module';
 import { realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, sep } from 'node:path';
@@ -40,6 +41,17 @@ const codec = {
 let runtime, window, partition, demoWindow, demoRuntime, busy = false, exiting = false, quit = false;
 const label = key => translate(runtime?.locale() || 'ru',key);
 const appName = packageInfo.productName;
+function applePurchases() {
+  const bridge = createRequire(import.meta.url)('./SameReplyStore.node');
+  const request = operation => new Promise((resolve,reject) => {
+    bridge(operation,json => {
+      try { resolve(JSON.parse(json)); }
+      catch (error) { reject(error); }
+    });
+  });
+  void request('listen').catch(() => {});
+  return { request };
+}
 
 function showWindow() { if (!exiting && window && !window.isDestroyed()) { window.show(); window.focus(); } }
 function installAppMenu() {
@@ -74,6 +86,7 @@ async function start(port = testRoot || appStore ? 0 : 4318) {
     ? systemLanguages.find(isInterfaceLanguage) ?? 'en'
     : undefined;
   return startDialog({ profile, voiceData, legacyVoiceData:legacy, allowVoiceInstall, codec, sessionToken:Buffer.from(secret), port, resume:!testRoot,
+    storeKit:appStore ? applePurchases() : undefined,
     initialLocale, initialPrimaryLanguage:systemLanguages[0], onInterfaceChange:installAppMenu,
     prepare:() => prepareWorkspace(profile,legacy,codec) });
 }
@@ -113,6 +126,7 @@ function installWindow() {
   window.on('close', event => {
     if (quit) return;
     event.preventDefault();
+    if (appStore) window.webContents.send('workspace:window-hidden');
     window.hide();
   });
   window.once('ready-to-show',showWindow);

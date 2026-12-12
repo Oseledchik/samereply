@@ -1,0 +1,27 @@
+{
+  "identifier" : "75A4C67D",
+  "nonRenewingSubscriptions" : [],
+  "products" : [
+    {
+      "displayPrice" : "4.99",
+      "familyShareable" : false,
+      "internalID" : "8122904378",
+      "localizations" : [
+        {
+          "description" : "Remove the wait after 30 messages a day.",
+          "displayName" : "Remove Send Delay",
+          "locale" : "en_US"
+        }
+      ],
+      "productID" : "app.samereply.store.removeSendDelay",
+      "referenceName" : "Remove Send Delay",
+      "type" : "NonConsumable"
+    }
+  ],
+  "settings" : {
+    "_locale" : "en_US",
+    "_storefront" : "USA"
+  },
+  "subscriptionGroups" : [],
+  "version" : { "major" : 4, "minor" : 0 }
+}
