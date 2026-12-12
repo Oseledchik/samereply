@@ -2984,6 +2984,8 @@ test('Chrome: list docks the chat, preserves drafts across rows, and turns stale
   assert.equal(await chat.evaluate(node => node.open && !node.matches(':modal') && node.parentElement.id === 'chat-dock'),true);
   const selectedFill = await fill(row('Ana'));
   assert.equal(selectedFill,'rgb(16, 25, 39)');
+  const sidebar = page.locator('.chat-list-sidebar');
+  assert.equal(await fill(sidebar),'rgb(8, 14, 23)');
   assert.match(await row('Ana').evaluate(el => getComputedStyle(el).boxShadow),/rgb\(133, 194, 175\).*inset/);
   for (const panel of [chat,chat.locator('.chat-head')]) {
     assert.equal(await fill(panel),selectedFill);
@@ -3041,6 +3043,8 @@ test('Chrome: list docks the chat, preserves drafts across rows, and turns stale
   assert.equal(await chat.locator('.chat-head').evaluate(el => el.scrollWidth <= el.clientWidth),true);
   await chat.getByRole('button',{ name:'Закрыть переписку' }).click();
   await list.waitFor();
+  assert.equal(await fill(sidebar),'rgb(8, 14, 23)');
+  assert.equal(await sidebar.evaluate(el => getComputedStyle(el).borderBottomRightRadius),'8px');
   assert.equal(await row('Ana').evaluate(node => node === document.activeElement),true);
   await page.setViewportSize({ width:1080,height:510 });
   await row('Ana').click();
