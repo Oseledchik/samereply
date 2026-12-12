@@ -24,7 +24,7 @@ function button(label,action,className = 'button') {
   return element;
 }
 
-export function createHelpGuide({ save, runAction, hideReminder }) {
+export function createHelpGuide({ save, runAction, hideReminder, hasTourProgress }) {
   const panel = $('help-guide'), search = $('help-search'), list = $('help-lessons');
   let progress = guideProgress(), pendingSave = Promise.resolve();
   let actionRunning = false;
@@ -61,6 +61,7 @@ export function createHelpGuide({ save, runAction, hideReminder }) {
     } finally { actionRunning = control.disabled = false; }
   }
   function render() {
+    $('help-tour').textContent = t(hasTourProgress() ? 'Продолжить показ' : 'Открыть подсказки');
     const visible = matching();
     const current = visible.find(item => item.id === progress.lesson);
     const done = new Set(progress.done);

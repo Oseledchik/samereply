@@ -29,7 +29,6 @@ button:disabled { opacity:.6; cursor:wait; }
 #review-guide h2 { margin:0; font-size:15px; }
 #review-help { margin:4px 0 9px; color:var(--muted); font-size:13px; }
 #review-samples { display:flex; flex-wrap:wrap; gap:6px; }
-#guide-link { align-self:start; margin:0 0 10px; }
 #welcome-guide { inline-size:min(440px, calc(100% - 24px)); }
 #welcome-guide .welcome-actions { flex-wrap:wrap; }
 #welcome-guide #guide-hide { margin-inline-end:auto; }

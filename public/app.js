@@ -35,7 +35,6 @@ const staleAfter = 2 * 24 * 60 * 60 * 1000;
 let previewTimer, composingText = false, composingTranslation = false;
 let lanes = [], active, dragged, boardVersion = 0, chatVersion = 0, searchTimer, laneId, noticeTimer;
 let view = 'pipeline', activeContact, deleteTarget, addressKind, onlyNeedsReply = false;
-let guideState = 'hidden', guideBoardEmpty = false;
 let tourActive = false, tourStep = 'translator', translatorReady = false;
 const layoutKey = 'dialog.pipeline-layout';
 let pipelineLayout = 'list';
@@ -372,7 +371,6 @@ async function refreshBoard() {
     lanes = data.lanes;
     if (view === 'archive') renderArchive(data.contacts);
     else {
-      if (view === 'pipeline') { guideBoardEmpty = !data.contacts.length; updateGuideLink(); }
       const contacts = view === 'pipeline' && onlyNeedsReply ? data.contacts.filter(c => c.direction === 'in') : data.contacts;
       if (usesChatDock()) renderChatList(contacts);
       else renderBoard(contacts);
@@ -384,9 +382,6 @@ $('search').oninput = () => {
   clearTimeout(searchTimer);
   searchTimer = setTimeout(refreshBoard, 130);
 };
-function updateGuideLink() {
-  $('guide-link').hidden = tourActive || tourStep === 'done' || guideState !== 'later' || view !== 'pipeline' || !guideBoardEmpty || !!$('search').value.trim();
-}
 function updateView() {
   const archived = view === 'archive';
   const contacts = view === 'contacts';
@@ -406,7 +401,6 @@ function updateView() {
   $('address-book').hidden = !contacts;
   $('contact-open').hidden = contacts || groups;
   $('group-add').hidden = !groups;
-  updateGuideLink();
   const searchLabel = contacts ? t('Поиск по имени, номеру или почте') : t('Найти контакт или сообщение');
   $('search').placeholder = searchLabel;
   $('search').setAttribute('aria-label',searchLabel);
@@ -620,7 +614,6 @@ function presentTour() {
   const practiceButton = $('tour-demo-open');
   practiceButton.hidden = !tourActive || !translatorReady || !['demo','files'].includes(tourStep);
   practiceButton.textContent = t(tourStep === 'files' ? 'Попробовать вложения' : 'Демочат');
-  updateGuideLink();
   if (!tourActive || !step || aiDialog.open) { coach.hide(); return; }
   const locale = getLanguage();
   const connect = tourStep === 'translator' && !translatorReady;
@@ -658,10 +651,7 @@ async function startTour(restart = false) {
     if (!translatorReady) await openAISettings();
   } else navigateTour(index);
 }
-async function setGuideVisibility(state) {
-  guideState = (await api('/guide',{state})).state;
-  updateGuideLink();
-}
+const setGuideVisibility = state => api('/guide',{state});
 function revealSetting(id) {
   if (!settings.open) $('settings-open').click();
   const target = $(id);
@@ -671,6 +661,7 @@ function revealSetting(id) {
 const helpGuide = createHelpGuide({
   save:progress => api('/guide/progress',progress),
   hideReminder:() => setGuideVisibility('hidden'),
+  hasTourProgress:() => tourStep !== 'translator' && tourStep !== 'done',
   runAction(id) {
     if (id === 'demo') return translatorReady ? desktop.openPractice() : openAISettings();
     if (id === 'translator') return openAISettings();
@@ -713,7 +704,6 @@ if (desktop) {
       helpGuide.open();
     };
   }
-  $('guide-link').onclick = () => void startTour();
   $('help-tour').onclick = () => { $('help-guide').close(); void startTour(); };
   $('help-restart-tour').onclick = () => { $('help-guide').close(); void startTour(true); };
   $('tour-demo-open').onclick = e => void execute(e.currentTarget,() => desktop.openPractice(tourStep === 'files'));
@@ -2634,11 +2624,9 @@ void api('/interface').then(async ({ locale }) => {
   if (!localeVersion) applyInterface(locale);
   if (!desktop) return;
   const guide = await api('/guide');
-  guideState = guide.state;
   tourStep = guide.tour;
   helpGuide.load(guide.progress);
-  updateGuideLink();
-  if (guideState === 'welcome' && !document.querySelector('dialog[open]')) welcomeGuide.showModal();
+  if (guide.state === 'welcome' && !document.querySelector('dialog[open]')) welcomeGuide.showModal();
 }).catch(showError);
 let refreshTimer;
 stream.onmessage = () => {

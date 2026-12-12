@@ -192,7 +192,8 @@ test('Mac tour walks through every step, dismisses unused windows and preserves 
     method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({step:'translator'}),
   })).status),200);
   board = await run.restart();
-  await board.locator('#guide-link').click();
+  await board.locator('#help-open').click();
+  await board.locator('#help-tour').click();
   await board.locator('#coach-count').getByText('Step 5',{exact:true}).waitFor();
   assert.equal(await board.locator('#openai-dialog').isVisible(),false);
   const translationCalls = [];
@@ -402,24 +403,45 @@ for (const locale of Object.keys(interfaceLanguages)) {
   });
 }
 
-test('Mac Not now leaves a quiet link, even after restarting', native, async t => {
+test('Mac resumes the tutorial from Help after restarting, without a banner above the board', native, async t => {
   const run = await nativeGuide(t);
   let board = await run.start();
+  await board.locator('#welcome-language').selectOption('en');
+  await board.locator('#guide-later').getByText('Not now',{exact:true}).waitFor();
   await board.locator('#guide-later').click();
-  await board.locator('#guide-link').waitFor();
+  await board.locator('#welcome-guide').waitFor({state:'hidden'});
   assert.equal(await guideState(board),'later');
+  const noBanner = async id => {
+    assert.equal(await board.locator('#guide-link').count(),0);
+    await board.locator('#'+id).waitFor();
+    assert.ok(await board.evaluate(id => {
+      const toolbar = document.querySelector('.section-bar');
+      const gap = document.getElementById(id).getBoundingClientRect().top - toolbar.getBoundingClientRect().bottom;
+      return Math.abs(gap - parseFloat(getComputedStyle(toolbar).marginBottom)) <= 1;
+    },id));
+  };
+  await noBanner('list-view');
+  await board.locator('#layout-columns').click();
+  await noBanner('board');
   board = await run.restart();
-  await board.locator('#guide-link').waitFor();
+  await noBanner('board');
   assert.equal(await board.locator('#welcome-guide').isVisible(),false);
-  await board.locator('#guide-link').click();
+  await board.locator('#help-open').click();
+  await board.locator('#help-tour').getByText('Open tips',{exact:true}).click();
   await board.locator('#openai-dialog[open]').waitFor();
-  await board.locator('#openai-back').click();
-  await board.locator('#settings-open[data-coach-focus]').waitFor();
-  assert.equal(await board.evaluate(async () => (await (await fetch('/api/guide')).json()).tour),'translator');
+  await board.locator('#openai-tour-skip').click();
+  await board.locator('#coach-count').getByText('Step 5',{exact:true}).waitFor();
+  await board.locator('#coach-next').click();
+  await board.locator('#coach-count').getByText('Step 6',{exact:true}).waitFor();
+  await board.waitForFunction(async () => (await (await fetch('/api/guide')).json()).tour === 'demo');
   await board.locator('#coach-hide').click();
+  await noBanner('board');
   board = await run.restart();
-  await board.locator('#guide-link').click();
-  await board.locator('#openai-dialog[open]').waitFor();
+  await noBanner('board');
+  await board.locator('#help-open').click();
+  await board.locator('#help-tour').getByText('Continue tour',{exact:true}).click();
+  await board.locator('#coach-count').getByText('Step 6',{exact:true}).waitFor();
+  assert.equal(await board.locator('#openai-dialog').isVisible(),false);
 });
 
 test('Mac Do not show again persists but Help still opens the demo', native, async t => {
@@ -430,7 +452,7 @@ test('Mac Do not show again persists but Help still opens the demo', native, asy
   board = await run.restart();
   await board.locator('#settings-open').waitFor();
   assert.equal(await guideState(board),'hidden');
-  assert.equal(await board.locator('#guide-link').isVisible(),false);
+  assert.equal(await board.locator('#guide-link').count(),0);
   await run.help();
   await board.locator('#help-guide').waitFor();
   assert.equal(await board.locator('#welcome-guide').isVisible(),false);
