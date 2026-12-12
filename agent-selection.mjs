@@ -1,12 +1,14 @@
 import { randomUUID } from 'node:crypto';
-import { homedir } from 'node:os';
+import { homedir, userInfo } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { fail } from './store.mjs';
 
 export function localAgentEnvironment() {
   const keys = ['HOME','PATH','TMPDIR','TEMP','TMP','LANG','LC_ALL','USERPROFILE','LOCALAPPDATA','APPDATA','SystemRoot','XDG_RUNTIME_DIR','DBUS_SESSION_BUS_ADDRESS'];
   const env = Object.fromEntries(keys.filter(key => process.env[key] != null).map(key => [key,process.env[key]]));
-  const bin = join(homedir(),'.local','bin');
+  // App Sandbox redirects HOME. Resolve the executables only; leave HOME and login data in the container.
+  const sandboxed = process.platform === 'darwin' && process.env.APP_SANDBOX_CONTAINER_ID;
+  const bin = join(sandboxed ? userInfo().homedir : homedir(),'.local','bin');
   const agyWindows = process.platform === 'win32' && join(env.LOCALAPPDATA || join(homedir(),'AppData','Local'),'agy','bin');
   env.PATH = [bin,agyWindows,env.PATH].filter(Boolean).join(delimiter);
   return env;

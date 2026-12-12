@@ -75,6 +75,10 @@ write('app'+suffix+'.plist',xml({
   'com.apple.security.network.client':true,
   'com.apple.security.network.server':true,
   'com.apple.security.files.user-selected.read-write':true,
+  // Claude Code's launcher is a link to the installed version. No provider account directories.
+  'com.apple.security.temporary-exception.files.home-relative-path.read-only':[
+    '/.local/bin/agy', '/.local/bin/claude', '/.local/share/claude/versions/',
+  ],
 }));
 write('child'+suffix+'.plist',xml({'com.apple.security.app-sandbox':true,'com.apple.security.inherit':true}));
 write('inventory.json',JSON.stringify({bundle:id,version:pkg.version,build:main.CFBundleVersion,

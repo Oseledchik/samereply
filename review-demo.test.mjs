@@ -1,11 +1,49 @@
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { tmpdir, userInfo } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { startDialog } from './server.mjs';
+import { localAgentEnvironment } from './agent-selection.mjs';
 import { openStore } from './store.mjs';
 import { prepareWorkspace, workspaceFile } from './workspace.mjs';
+
+test('Mac sandbox locates the installed agents without redirecting their home to the user profile',
+  {skip:process.platform !== 'darwin'}, () => {
+  const { HOME, APP_SANDBOX_CONTAINER_ID } = process.env;
+  const container = join(tmpdir(),'samereply-container');
+  try {
+    process.env.APP_SANDBOX_CONTAINER_ID = 'app.samereply.store';
+    process.env.HOME = container;
+    const env = localAgentEnvironment();
+    assert.equal(env.PATH.split(':')[0],join(userInfo().homedir,'.local','bin'));
+    assert.equal(env.HOME,container);
+  } finally {
+    for (const [key,value] of Object.entries({HOME,APP_SANDBOX_CONTAINER_ID})) {
+      if (value == null) delete process.env[key];
+      else process.env[key] = value;
+    }
+  }
+});
+
+test('Store startup registers both subscription translators without activating one', async t => {
+  const root = mkdtempSync(join(tmpdir(),'samereply-store-providers-'));
+  const profile = join(root,'Profile');
+  let service;
+  t.after(async () => {
+    await service?.stop();
+    rmSync(root,{recursive:true,force:true});
+  });
+  await prepareWorkspace(profile,null);
+  service = await startDialog({profile,port:0,resume:false,storeKit:{},sessionToken:Buffer.from('store-test')});
+  const response = await fetch(service.origin+'/api/status',{headers:{'X-Dialog-Session':'store-test'}});
+  const status = await response.json();
+  assert.equal(status.storeAvailable,true);
+  assert.equal(status.translatorReady,false);
+  assert.deepEqual(status.claude,{selection:null});
+  assert.deepEqual(status.antigravity,{selection:null});
+  assert.ok(status.openai && status.claudeApi && status.geminiApi);
+});
 
 test('review chat translates, validates edits and simulates delivery without real channels', async t => {
   const token = 'review-test';
@@ -73,12 +111,18 @@ test('packaged SameReply on Mac opens the review chat and uses the production co
     const status = await board.evaluate(async () => (await (await fetch('/api/status')).json()));
     assert.equal(status.storeAvailable,true);
     assert.equal(status.translatorReady,false);
-    assert.equal(status.antigravity,undefined);
-    assert.equal(status.claude,undefined);
+    assert.deepEqual(status.antigravity,{selection:null});
+    assert.deepEqual(status.claude,{selection:null});
     assert.ok(status.openai && status.geminiApi && status.claudeApi);
     await board.locator('#settings-open').click();
     await board.locator('#privacy-open').click();
     await board.locator('#privacy-dialog [data-close]').click();
+    await board.locator('#openai-open').click();
+    const methods = board.locator('#openai-dialog input[name="openai-method"]:visible');
+    await methods.first().waitFor();
+    assert.deepEqual((await methods.evaluateAll(items => items.map(item => item.value))).sort(),
+      ['antigravity','api','chatgpt','claude','claude-api','gemini-api']);
+    await board.locator('#openai-dialog').press('Escape');
     await board.locator('#settings [data-close]').first().click();
     const opened = app.waitForEvent('window',{ timeout:6000 });
     await board.locator('#review-open').click();

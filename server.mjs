@@ -593,11 +593,10 @@ export async function startDialog({ profile, voiceData, legacyVoiceData, allowVo
       if (initialLocale && !store.getSetting('interface_locale')) store.setSetting('interface_locale',initialLocale);
       const secrets = join(profile,'Connections');
       const agentWork = join(profile,'agent-run');
-      // Store builds use in-process providers, never another app's CLI or login files.
       if (!storeKit) mkdirSync(agentWork, { recursive: true, mode: 0o700 });
       const direct = createOpenAITranslation({ file:join(secrets,'openai-translation.json'), codec, getSetting:store.getSetting, setSetting:store.setSetting });
-      const antigravity = storeKit ? undefined : createAntigravityTranslation({ getSetting:store.getSetting, setSetting:store.setSetting });
-      const claude = storeKit ? undefined : createClaudeTranslation({ getSetting:store.getSetting, setSetting:store.setSetting });
+      const antigravity = createAntigravityTranslation({ getSetting:store.getSetting, setSetting:store.setSetting });
+      const claude = createClaudeTranslation({ getSetting:store.getSetting, setSetting:store.setSetting });
       const keyEngine = provider => createKeyTranslation({provider,file:join(secrets,`${provider}.json`),codec,
         getSetting:store.getSetting,setSetting:store.setSetting});
       const claudeApi = keyEngine('claude-api'), geminiApi = keyEngine('gemini-api');

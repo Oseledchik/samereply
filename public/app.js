@@ -999,7 +999,8 @@ function showAIStep(step) {
     $('ai-consent').hidden = $('store-settings').hidden;
     aiShare.checked = false;
     if (!$('ai-consent').hidden) {
-      $('ai-share-text').textContent = t('Разрешаю передавать {0} текст для перевода, включая входящие, сообщения групп, подписи и черновики во время набора.', keyNames[aiMode] || 'OpenAI');
+      const recipient = agentNames[aiMode] || keyNames[aiMode] || 'OpenAI';
+      $('ai-share-text').textContent = t('Разрешаю передавать {0} текст для перевода, включая входящие, сообщения групп, подписи и черновики во время набора.', recipient);
       aiNext.disabled = true;
     }
   }

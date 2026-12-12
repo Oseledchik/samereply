@@ -342,6 +342,53 @@ test('Chrome: Mac App Store asks for opt-in after the sample and before enabling
   assert.equal(model.requests.length,1);
 });
 
+test('Chrome: Store subscription login asks for consent to the selected service before translating',
+  {skip:!process.env.BROWSER_DRIVER}, async t => {
+  const { chromium } = await import(process.env.BROWSER_DRIVER);
+  const browser = await chromium.launch({channel:'chrome',headless:true});
+  t.after(() => browser.close());
+  for (const [provider, agent, name, model] of [
+    ['claude',claudeFixture(),'Claude','sonnet'],
+    ['antigravity',antigravityFixture(),'Antigravity','gemini-choice'],
+  ]) {
+    const f = await fixture(t,{...agent,...openAIFixture(t),storeKit:{}});
+    f.store.setCodexConfigured(false);
+    const page = await browser.newPage();
+    page.setDefaultTimeout(6000);
+    await page.goto(f.url);
+    await page.locator('#settings-open').click();
+    await page.locator('#openai-open').click();
+    await page.locator('#'+provider+'-method input').check();
+    const next = page.locator('#openai-next');
+    await next.click();
+    await next.click();
+    await page.getByRole('combobox',{name:'Модель переводчика'}).selectOption(model);
+    await page.getByLabel('Уровень размышления').selectOption('high');
+    const tested = page.waitForResponse(res => res.url().endsWith('/translation/'+provider+'/test'));
+    await next.click();
+    const {token} = await (await tested).json();
+    await page.locator('#ai-share').waitFor();
+    assert.ok((await page.locator('#ai-share-text').innerText()).includes(name));
+    assert.equal(await next.isDisabled(),true);
+    await f.call('/translation/'+provider+'/finish',{token},403);
+    assert.equal((await f.call('/status')).translatorReady,false);
+    await page.locator('#ai-share').check();
+    await next.click();
+    await page.locator('#openai-dialog').waitFor({state:'hidden'});
+    const status = await f.call('/status');
+    assert.equal(status.manualProvider,provider);
+    assert.equal(status[provider].selection.model,model);
+    assert.equal(status[provider].selection.effort,'high');
+    const contact = await f.call('/contacts',{number:inbound.number});
+    f.hooks.onMessage({...inbound,body:'¿Todo bien?'});
+    await f.waitForIncoming();
+    assert.equal((await f.call('/chats/'+contact.id)).messages[0].left_text,'Всё хорошо?');
+    assert.equal(f.requests.length,0);
+    assert.equal(f.sent.length,0);
+    await page.close();
+  }
+});
+
 test('Chrome: Apple test receipt distinguishes a free code from another unlock, with no receipt detail in production',
   {skip:!process.env.BROWSER_DRIVER}, async t => {
   let receipt;
