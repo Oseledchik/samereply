@@ -81,24 +81,31 @@ const modelOption = options => config(options,'model','model');
 const effortOption = options => config(options,'thought_level','thinking','effort','thinking_level');
 
 export function createAntigravityTranslation({ getSetting,setSetting,binary = 'agy',launch = spawn,readRules = instructions }) {
-  let busy = false;
+  const shutdown = new AbortController();
+  let tail = Promise.resolve();
   async function withAgent(run, { signIn = false,signal } = {}) {
-    if (busy) throw fail(409, 'Antigravity уже работает. Дождись окончания перевода.');
-    busy = true;
+    // A background chat translation and a draft preview can arrive together.
+    const previous = tail;
+    const turn = Promise.withResolvers();
+    tail = turn.promise;
+    signal = signal ? AbortSignal.any([signal,shutdown.signal]) : shutdown.signal;
+    const cancelled = () => signIn ? fail(408,'Вход не завершён. Попробуй ещё раз.') : unavailable();
+    await previous;
     let cwd, child, closed, timer, cancel;
     try {
+      if (signal.aborted) throw cancelled();
       cwd = await mkdtemp(join(tmpdir(),'samereply-translation-'));
       const agents = join(cwd,'.agents','agents');
       await mkdir(agents,{recursive:true});
       await writeFile(join(agents,`${agent}.md`),agentDefinition,{ mode:0o600 });
-      if (signal?.aborted) throw fail(408,'Вход не завершён. Попробуй ещё раз.');
+      if (signal.aborted) throw cancelled();
       child = launch(binary,['acp','--agent',agent,'--add-dir',cwd,'--sandbox','--disable-telemetry'],
         { cwd,env:localAgentEnvironment(),stdio:['pipe','pipe','ignore'],windowsHide:true });
       closed = new Promise(resolve => child.once('close',resolve));
       const bridge = rpc(child);
-      cancel = () => bridge.abort(fail(408,'Вход не завершён. Попробуй ещё раз.'));
-      signal?.addEventListener('abort',cancel,{once:true});
-      timer = setTimeout(() => bridge.abort(signIn ? fail(408,'Вход не завершён. Попробуй ещё раз.') : unavailable()),signIn ? 180_000 : 55_000);
+      cancel = () => bridge.abort(cancelled());
+      signal.addEventListener('abort',cancel,{once:true});
+      timer = setTimeout(cancel,signIn ? 180_000 : 55_000);
       const init = await bridge.call('initialize',{ protocolVersion:1,clientInfo:{name:'SameReply',version:'0.1.0'},clientCapabilities:{} });
       if (init?.protocolVersion !== 1) throw fail(503,'Обнови Antigravity CLI до версии с поддержкой ACP.');
       if (signIn) {
@@ -110,7 +117,7 @@ export function createAntigravityTranslation({ getSetting,setSetting,binary = 'a
       return await run(bridge,session);
     } finally {
       clearTimeout(timer);
-      if (cancel) signal?.removeEventListener('abort',cancel);
+      if (cancel) signal.removeEventListener('abort',cancel);
       try {
         if (child) {
           child.stdin.end();
@@ -120,7 +127,7 @@ export function createAntigravityTranslation({ getSetting,setSetting,binary = 'a
           clearTimeout(kill);
         }
         if (cwd) await rm(cwd,{ recursive:true,force:true });
-      } finally { busy = false; }
+      } finally { turn.resolve(); }
     }
   }
   function setOption(bridge,session,option,value) {
@@ -174,6 +181,7 @@ export function createAntigravityTranslation({ getSetting,setSetting,binary = 'a
   const models = (_,session) => values(modelOption(session.configOptions)).map(({value,name}) => ({ id:value,name }));
   return {
     ...selection,
+    stop() { shutdown.abort(); },
     async signIn(signal) {
       selection.forgetCheck();
       return withAgent(models,{signIn:true,signal});

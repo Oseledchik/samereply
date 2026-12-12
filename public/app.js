@@ -874,7 +874,7 @@ async function refreshStatus() {
     $('openai-remove-claude-api').hidden = !claudeApi?.key;
     $('openai-remove-gemini-api').hidden = !geminiApi?.key;
     $('openai-usage').hidden = !openai?.chatgptLinked;
-    $('translation-status').textContent = usesManualAgent() ? t('{0} · {1} · перевод по нажатию',manualName(),currentModel) :
+    $('translation-status').textContent = usesManualAgent() ? `${manualName()} · ${currentModel}` :
       aiState?.mode === 'chatgpt' ? localizedError(reconnect) || t("Подписка ChatGPT · {0}", currentModel) :
       isKeyMode(aiState?.mode) ? t("Ключ API {0} · {1}",keyNames[aiState.mode],currentModel) : codexIsActive
       ? codexLogin.source === 'device' ? t('Codex подключён через ChatGPT по коду') : t('Codex использует вход на этом компьютере')
@@ -2155,12 +2155,13 @@ function messageRow(row, reply, previous) {
     const detail = ({ recognizing:t('Распознаём речь…'), recognize_error:t('Не удалось распознать речь.'),
       unavailable:t('Не удалось скачать голосовое. Оригинал можно проверить в WhatsApp.') })[row.voice_state];
     if (detail) original.append(el('small', detail));
-    const translationText = translatedText || (translateError ? t(usesManualAgent() ? 'Перевод по нажатию' : 'Не удалось перевести') :
+    const retry = outgoing && usesManualAgent();
+    const translationText = translatedText || (translateError ? t(retry ? 'Перевод по нажатию' : 'Не удалось перевести') :
       row.voice_state === 'translating' ? t('Переводим…') : '');
     const translated = translationText ? bubble(outgoing ? right : left, translationText) : null;
     if ((voiceError || translateError) && !activeContact?.closed && !inactiveGroup(activeContact)) {
       (translateError ? translated : original).append(button(translateError ?
-        (usesManualAgent() ? t('Перевести через {0}',manualName()) : t('Повторить перевод')) : t('Повторить распознавание'),
+        (retry ? t('Перевести через {0}',manualName()) : t('Повторить перевод')) : t('Повторить распознавание'),
         e => void execute(e.currentTarget, () => api(`/messages/${row.id}/retry-voice`, {}))));
     }
     finishOriginal(original);
@@ -2168,8 +2169,8 @@ function messageRow(row, reply, previous) {
   }
   const showLeft = outgoing || row.left_text || ['translating','translate_error'].includes(row.state);
   const a = showLeft ? bubble(left, row.left_text.trim() ? row.left_text : (outgoing && row.files?.length ? t('Файл без подписи') :
-    row.state === 'translating' ? t('Переводим…') : row.state === 'translate_error' ? t(usesManualAgent() ? 'Перевод по нажатию' : 'Не удалось перевести') : '')) : null;
-  if (row.state === 'translate_error' && !activeContact?.closed && !inactiveGroup(activeContact)) a.append(button(usesManualAgent() ? t('Перевести через {0}',manualName()) : t('Повторить перевод'),
+    row.state === 'translating' ? t('Переводим…') : row.state === 'translate_error' ? t('Не удалось перевести') : '')) : null;
+  if (row.state === 'translate_error' && !activeContact?.closed && !inactiveGroup(activeContact)) a.append(button(t('Повторить перевод'),
     e => void execute(e.currentTarget, () => api(`/messages/${row.id}/retry-translation`, {}))));
   function attachments(piece) {
     if (row.files?.length) {

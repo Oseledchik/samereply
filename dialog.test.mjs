@@ -1006,6 +1006,7 @@ function antigravityFixture() {
       assert.equal(method,'session/prompt');
       const inputText = JSON.parse(params.prompt[0].text);
       prompts.push({model,effort,...inputText});
+      if (flags.holdPrompt?.()) return;
       if (flags.tool) update({sessionUpdate:'tool_call'});
       const text = JSON.stringify({translation:inputText.message.replace('Привет','Hola').replace('¿Todo bien?','Всё хорошо?')});
       for (const piece of [text.slice(0,10),text.slice(10)]) update({sessionUpdate:'agent_message_chunk',content:{type:'text',text:piece}});
@@ -1018,8 +1019,9 @@ function antigravityFixture() {
   }) };
 }
 
-test('Antigravity uses ACP without a key, requires a checked selection and has no background or paid fallback', async t => {
-  const agy = antigravityFixture(), f = await fixture(t,agy), path = '/translation/antigravity';
+test('Antigravity translates concurrent incoming texts and voice without a paid fallback or automatic send', async t => {
+  const agy = antigravityFixture(), path = '/translation/antigravity';
+  const f = await fixture(t,{ ...agy,recognizeVoice:async () => ({text:'¿Todo bien?',language:'es'}) });
   agy.flags.signedIn = false;
   assert.match((await f.call(path+'/models',{},403)).error,/личный аккаунт Google/);
   agy.flags.signedIn = true;
@@ -1035,12 +1037,18 @@ test('Antigravity uses ACP without a key, requires a checked selection and has n
   const endpoint = `/drafts/${draft.id}/translate`;
   await f.call(endpoint,{revision:draft.revision,incremental:true},409);
   f.hooks.onMessage({...inbound,body:'¿Todo bien?'});
+  f.hooks.onMessage({...inbound,body:'¿Todo bien? 🙂',providerId:'wa-second'});
+  f.hooks.onMessage({...inbound,body:'',providerId:'wa-voice',voice:true,
+    files:[{name:'voice.ogg',mime:'audio/ogg',content:Buffer.from('OggS')}]});
+  const english = await f.call('/contacts',{number:'+12025550102',right_lang:'en'});
+  await f.call(`/contacts/${english.id}`,{left_lang:'en',right_lang:'en'});
+  f.hooks.onMessage({number:english.number,body:'Good morning!',providerId:'wa-english'});
   await f.waitForIncoming();
-  const incoming = (await f.call(`/chats/${contact.id}`)).messages.find(row => row.direction === 'in');
-  assert.equal(agy.prompts.length,1);
-  await f.call(`/messages/${incoming.id}/retry-translation`,{});
-  await f.waitForIncoming();
-  assert.equal((await f.call(`/chats/${contact.id}`)).messages.find(row => row.id === incoming.id).left_text,'Всё хорошо?');
+  const incoming = (await f.call(`/chats/${contact.id}`)).messages.filter(row => row.direction === 'in');
+  assert.deepEqual(incoming.map(row => row.left_text),['Всё хорошо?','Всё хорошо? 🙂','Всё хорошо?']);
+  assert.equal(incoming[2].voice_state,'ready');
+  assert.equal((await f.call(`/chats/${english.id}`)).messages[0].left_text,'');
+  assert.equal(agy.prompts.length,4);
   agy.flags.tool = true;
   const request = {revision:draft.revision,manual:true,provider:'antigravity'};
   assert.match((await f.call(endpoint,request,502)).error,/запросил инструмент/);
@@ -1053,6 +1061,21 @@ test('Antigravity uses ACP without a key, requires a checked selection and has n
   await f.call(path+'/off',{});
   await f.call(endpoint,request,409);
   assert.equal(f.requests.length,0);
+});
+
+test('Antigravity shutdown cancels an active translation and does not start queued translations', { timeout:4000 }, async () => {
+  const agy = antigravityFixture();
+  const started = Promise.withResolvers();
+  agy.flags.holdPrompt = () => { started.resolve(); return true; };
+  const engine = agy.createAntigravity({
+    getSetting:() => JSON.stringify({model:'gemini-choice',effort:'high'}),
+  });
+  const active = assert.rejects(engine.translate('¿Todo bien?','es','ru'),{status:502});
+  const queued = assert.rejects(engine.translate('Otro mensaje','es','ru'),{status:502});
+  await started.promise;
+  engine.stop();
+  await Promise.all([active,queued]);
+  assert.equal(agy.prompts.length,1);
 });
 
 test('Chrome: start personal Google sign-in, choose thinking, and translate on explicit Enter', { skip:!process.env.BROWSER_DRIVER }, async t => {
@@ -1083,11 +1106,15 @@ test('Chrome: start personal Google sign-in, choose thinking, and translate on e
   await page.reload();
   await page.locator('#translator-indicator').getByText('Antigravity · Gemini Choice · Высокий (High)').waitFor();
   await page.locator('#chat-list').getByRole('button',{name:/Ana/}).click();
+  f.hooks.onMessage({...inbound,body:'¿Todo bien?'});
+  await page.getByLabel('Сообщения').getByText('Всё хорошо?',{exact:true}).waitFor();
+  assert.equal(await page.getByText('Перевод по нажатию',{exact:true}).count(),0);
+  assert.equal(f.sent.length,0);
   await page.locator('#compose-text').fill('Привет');
   await page.clock.install();
   await page.clock.fastForward(5000);
   assert.equal(await page.locator('#compose-preview').isVisible(),false);
-  assert.equal(agy.prompts.length,1);
+  assert.equal(agy.prompts.length,2);
   const arrow = page.locator('#create-draft');
   await page.locator('#compose-text').press('Enter');
   await waitForTranslation(page,'Hola');
@@ -1117,7 +1144,7 @@ test('Chrome: start personal Google sign-in, choose thinking, and translate on e
   await right.press('Enter');
   await page.getByRole('img',{ name:'Отправлено',exact:true }).waitFor();
   assert.deepEqual(f.sent,[{number:inbound.number,body:'Hola, ¿qué tal?\nlol 🙂'}]);
-  assert.equal(agy.prompts.length,2);
+  assert.equal(agy.prompts.length,3);
   assert.equal(f.requests.length,0);
 });
 
@@ -1143,7 +1170,9 @@ function claudeFixture() {
     }
     const task = JSON.parse(input);
     requests.push({ model:args[args.indexOf('--model')+1],effort:args.includes('--effort') ? args[args.indexOf('--effort')+1] : '',task });
-    return JSON.stringify({ subtype:'success',structured_output:{translation:task.message.replace('Привет','Hola')} });
+    return JSON.stringify({ subtype:'success',structured_output:{
+      translation:task.message.replace('Привет','Hola').replace('¿Todo bien?','Всё хорошо?'),
+    } });
   }
   return { flags,requests,createClaude:store => createClaudeTranslation({run,getSetting:store.getSetting,setSetting:store.setSetting}) };
 }
@@ -1179,6 +1208,11 @@ test('provider settings survive restart and switching between ChatGPT, Claude, a
   for (const [key,value] of Object.entries(directTerms)) assert.equal(status.openai[key],value);
   const confirm = await reopened.call(path+'/test',status.claude.selection);
   await reopened.call(path+'/finish',{token:confirm.token});
+  const mailbox = await reopened.call('/contacts',{email:'ana@example.com'});
+  reopened.emailHooks.onMessage({email:mailbox.email,body:'¿Todo bien?',providerId:'mail-first'});
+  await reopened.waitForIncoming();
+  assert.equal((await reopened.call(`/chats/${mailbox.id}`)).messages[0].left_text,'Всё хорошо?');
+  assert.equal(reopened.mailed.length,0);
   const contact = await reopened.call('/contacts',{number:inbound.number});
   const draft = await reopened.call(`/contacts/${contact.id}/draft`,{text:'Привет'});
   const endpoint = `/drafts/${draft.id}/translate`;
@@ -3570,6 +3604,7 @@ test('Chrome: removing a file during its read never saves the discarded version'
 test('Chrome: direct and manual-agent drafts restore without pressing the arrow, including attachment and reply', { skip:!process.env.BROWSER_DRIVER }, async t => {
   const { chromium } = await import(process.env.BROWSER_DRIVER);
   const claude = claudeFixture();
+  claude.flags.signedIn = true;
   const f = await fixture(t,claude);
   f.store.setSetting('claude_selection',JSON.stringify({model:'sonnet',name:'Sonnet',effort:'high'}));
   f.store.setSetting('external_translation','claude');
@@ -3605,7 +3640,9 @@ test('Chrome: direct and manual-agent drafts restore without pressing the arrow,
   assert.equal(await box.inputValue(), 'Отправлю документ завтра.');
   assert.equal(await page.locator('#create-draft').getAttribute('data-ready'), null);
   assert.equal(await page.locator('#compose-preview').isVisible(), false);
-  assert.equal(f.sent.length + f.requests.length + claude.requests.length,0);
+  assert.equal(claude.requests.length,1);
+  assert.equal(claude.requests[0].task.message,'¿Puedes enviar el archivo?');
+  assert.equal(f.sent.length + f.requests.length,0);
   await page.getByRole('button',{ name:'Снять вложение: order.pdf' }).click();
   const discard = page.waitForResponse(response => response.url().endsWith('/delete') && response.ok());
   await box.fill('');

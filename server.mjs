@@ -59,7 +59,6 @@ export function createApp({ store, translation, direct, antigravity, claude, cla
     (antigravity?.status() ? 'antigravity' : '');
   const selectProvider = provider => store.setSetting('external_translation',provider);
   const manualProvider = () => agents.has(externalProvider()) ? externalProvider() : '';
-  const manualTranslator = () => agents.get(manualProvider());
   const changedTranslator = () => fail(409,'Переводчик изменился. Нажми стрелку ещё раз.');
   function activeTranslator() {
     const external = externalProvider();
@@ -104,13 +103,12 @@ export function createApp({ store, translation, direct, antigravity, claude, cla
       console.error('Could not save incoming message processing.');
     });
   }
-  function translateIncoming(row, manual = false) {
-    const engine = manualTranslator();
+  function translateIncoming(row) {
     trackIncoming((async () => {
       let text = '';
       try {
-        if ((!isGroupJid(row.address) || store.groupEnabled(row.address)) && (!manualProvider() || manual)) {
-          text = await (engine ? useTranslator(engine) : translate)(row.right_text,row.right_lang,row.left_lang);
+        if (!isGroupJid(row.address) || store.groupEnabled(row.address)) {
+          text = await translate(row.right_text,row.right_lang,row.left_lang);
         }
       }
       catch { /* Keep the original and let the operator retry. */ }
@@ -131,9 +129,8 @@ export function createApp({ store, translation, direct, antigravity, claude, cla
       let text = '';
       try {
         const args = inbound ? [row.right_text,row.right_lang,row.left_lang] : [row.left_text,row.left_lang,row.right_lang];
-        const engine = manualTranslator();
-        if ((!isGroupJid(row.address) || store.groupEnabled(row.address)) && (!manualProvider() || manual)) {
-          text = await (engine ? useTranslator(engine) : translate)(...args);
+        if ((!isGroupJid(row.address) || store.groupEnabled(row.address)) && (inbound || !manualProvider() || manual)) {
+          text = await translate(...args);
         }
       }
       catch { /* A retry can reuse the saved transcript. */ }
@@ -377,7 +374,7 @@ export function createApp({ store, translation, direct, antigravity, claude, cla
       resolve();
     }
   });
-  action('/messages/:id/retry-translation', (_b, { id }) => { void translateIncoming(store.startIncomingTranslation(id),true); });
+  action('/messages/:id/retry-translation', (_b, { id }) => { void translateIncoming(store.startIncomingTranslation(id)); });
   action('/messages/:id/retry-voice', (_b, { id }) => {
     if (!recognizeVoice) throw fail(503, 'Локальное распознавание не установлено.');
     trackIncoming(processVoice(store.retryVoice(id),true));
@@ -516,6 +513,7 @@ export function createApp({ store, translation, direct, antigravity, claude, cla
       for (const controller of browserSignIns) controller.abort();
       translation.cancelDevice?.();
     },
+    stopSubscriptionTranslation() { antigravity?.stop(); },
     stopVoiceInstall() { voiceInstallController?.abort(); return voiceInstallJob; },
     closeStreams: () => {
       for (const res of listeners) res.end();
@@ -575,6 +573,7 @@ export async function startDialog({ profile, voiceData, legacyVoiceData, allowVo
       return stopping ??= (async () => {
         service.closeStreams();
         service.stopDeviceLogin();
+        service.stopSubscriptionTranslation();
         await Promise.all([service.wa.stop(),service.mail?.stop(),service.stopVoiceInstall(),new Promise(done => server.close(done))]);
         await service.waitForIncoming();
         store.close();
