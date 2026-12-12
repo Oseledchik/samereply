@@ -107,7 +107,7 @@ test('packaged SameReply on Mac opens the review chat and uses the production co
     const board = await app.firstWindow();
     board.setDefaultTimeout(6000);
     await board.locator('#store-settings:not([hidden])').waitFor({state:'attached'});
-    assert.equal(await board.locator('.about-actions a').getAttribute('hidden'),'');
+    assert.equal(await board.locator('#about-license').getAttribute('hidden'),'');
     const status = await board.evaluate(async () => (await (await fetch('/api/status')).json()));
     assert.equal(status.storeAvailable,true);
     assert.equal(status.translatorReady,false);

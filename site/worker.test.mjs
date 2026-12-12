@@ -52,7 +52,7 @@ test('Privacy pages include the lock states, data disclosures and local support 
     const html = await response.text();
     const main = html.split('<main>')[1].split('</main>')[0];
     for (const phrase of ['2026', '<h1>'+title+'</h1>', open, closed, disable, 'WhatsApp',
-      'OpenAI', 'Anthropic', 'Google', 'Gemini', 'Cloudflare', 'Remove Send Delay', 'Sergei Oseledchik']) {
+      'OpenAI', 'Anthropic', 'Google', 'Gemini', 'Cloudflare', 'Remove Send Delay', 'Sergei Oseledchik', 'Tribute', 'Telegram']) {
       assert.ok(main.includes(phrase), prefix + ': ' + phrase);
     }
     assert.doesNotMatch(main, /undefined|\{support\}|<script|<form/);

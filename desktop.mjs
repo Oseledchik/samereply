@@ -7,6 +7,7 @@ import { dirname, join, sep } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { startDialog } from './server.mjs';
+import { createWebsiteLicense } from './website-license.mjs';
 import { exportWorkspace, prepareWorkspace, restoreWorkspace, workspaceFile } from './workspace.mjs';
 import { isInterfaceLanguage, translate } from './public/i18n.js';
 import packageInfo from './package.json' with { type:'json' };
@@ -38,7 +39,7 @@ const codec = {
   seal(value) { verifyStorage(); return safeStorage.encryptString(value); },
   open(value) { verifyStorage(); return safeStorage.decryptString(value); },
 };
-let runtime, window, partition, demoWindow, demoRuntime, busy = false, exiting = false, quit = false;
+let runtime, window, partition, demoWindow, demoRuntime, websiteLicense, busy = false, exiting = false, quit = false;
 const label = key => translate(runtime?.locale() || 'ru',key);
 const appName = packageInfo.productName;
 function applePurchases() {
@@ -81,12 +82,17 @@ function installAppMenu() {
   ]));
 }
 async function start(port = testRoot || appStore ? 0 : 4318) {
+  if (!appStore) websiteLicense ??= createWebsiteLicense({
+    directory:join(app.getPath('userData'),'Licenses'), codec,
+    ...(testRoot && {http:async () => new Response(null,{status:404})}),
+    openCheckout:url => shell.openExternal(url),
+  });
   const systemLanguages = process.platform === 'darwin' ? app.getPreferredSystemLanguages().map(tag => tag.split('-')[0].toLowerCase()) : [];
   const initialLocale = process.platform === 'darwin'
     ? systemLanguages.find(isInterfaceLanguage) ?? 'en'
     : undefined;
   return startDialog({ profile, voiceData, legacyVoiceData:legacy, allowVoiceInstall, codec, sessionToken:Buffer.from(secret), port, resume:!testRoot,
-    storeKit:appStore ? applePurchases() : undefined,
+    storeKit:appStore ? applePurchases() : undefined, websiteLicense,
     initialLocale, initialPrimaryLanguage:systemLanguages[0], onInterfaceChange:installAppMenu,
     prepare:() => prepareWorkspace(profile,legacy,codec) });
 }
@@ -126,7 +132,7 @@ function installWindow() {
   window.on('close', event => {
     if (quit) return;
     event.preventDefault();
-    if (appStore) window.webContents.send('workspace:window-hidden');
+    window.webContents.send('workspace:window-hidden');
     window.hide();
   });
   window.once('ready-to-show',showWindow);

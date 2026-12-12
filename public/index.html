@@ -151,7 +151,7 @@
       <strong>Сергей Оселедчик</strong>
     </div>
     <form method="dialog" class="actions about-actions">
-      <a class="button primary" href="https://web.tribute.tg/d/T7b" target="_blank" rel="noopener noreferrer">Поддержать разработчика</a>
+      <button type="button" class="button primary" id="about-license" hidden>Поддержать разработчика</button>
       <button class="button" autofocus>Закрыть</button>
     </form>
   </section>
@@ -229,13 +229,33 @@
     <div id="delay-offer">
       <p id="delay-detail">SameReply создан инди-разработчиком, чтобы люди могли свободно общаться на разных языках.</p>
       <p id="delay-terms">Первые 30 сообщений в день отправляются сразу. Затем перед каждой отправкой будет пауза 10 секунд.</p>
-      <p>Если приложение вам полезно, поддержите его развитие. Один платёж навсегда уберёт задержку при отправке сообщений.</p>
+      <p id="delay-apple-copy">Если приложение вам полезно, поддержите его развитие. Один платёж навсегда уберёт задержку при отправке сообщений.</p>
       <button type="button" class="button primary" id="delay-buy" disabled></button>
-      <div class="setting-actions">
+      <div class="setting-actions" id="delay-apple-actions">
         <button type="button" class="button" id="delay-redeem">Использовать код</button>
         <button type="button" class="button" id="delay-restore">Восстановить покупку</button>
       </div>
+      <section id="license-options" hidden>
+        <p>Вы поддерживаете Сергея Оселедчика, разработчика SameReply. Любая сумма убирает задержку для одной установки.</p>
+        <p class="license-note">Без переноса и восстановления после удаления данных. Обновления сохраняют активацию.</p>
+        <p class="license-note">Войдите в Tribute через Telegram, не через почту. Итог с учётом сбора покажет Tribute.</p>
+        <div id="license-prices">
+          <button type="button" class="button primary" data-usd="5">$5</button>
+          <button type="button" class="button primary" data-usd="10">$10</button>
+          <button type="button" class="button primary" data-usd="20">$20</button>
+        </div>
+      </section>
+      <button type="button" class="button" id="license-store" hidden>Версия в Mac App Store</button>
+      <button type="button" class="button" id="license-enter" hidden>У меня есть ключ</button>
+      <button type="button" class="button" id="license-delivery" hidden>Получить ключ в Telegram</button>
+      <form id="license-form" hidden autocomplete="off">
+        <label>Ключ лицензии SameReply
+          <input id="license-key" type="password" autocomplete="off" spellcheck="false" required maxlength="512">
+        </label>
+        <button type="submit" class="button primary">Активировать</button>
+      </form>
     </div>
+    <p id="license-draft" hidden>Отправка отменена. Черновик сохранён.</p>
     <p role="status" id="delay-store-status" hidden></p>
     <footer id="delay-footer">
       <p id="delay-count" role="timer"></p>
@@ -310,6 +330,10 @@
         <button id="workspace-restore" type="button" class="button">Восстановить из копии</button>
       </div>
       <p id="workspace-result" role="status"></p>
+    </section>
+    <section class="setting" id="license-settings" hidden>
+      <h2>Лицензия SameReply</h2>
+      <button type="button" class="button" id="license-open">Remove Send Delay</button>
     </section>
     <section class="setting"><h2>Агент-переводчик</h2><p id="translation-status" role="status"></p>
       <p id="translation-help">Переводчику передаётся текст сообщения. Отправляешь его только ты.</p>

@@ -547,13 +547,16 @@ test('Electron opens the protected board and restores an older Workspace backup 
   });
   const boardURL = page.url();
   if (reviewBundle) {
-    assert.equal(await about.locator('.about-actions a').isVisible(),false);
+    assert.equal(await about.locator('#about-license').isVisible(),false);
     assert.equal(await page.locator('#store-settings').getAttribute('hidden'),null);
   } else {
-    const supportLink = about.getByRole('link',{ name:'Поддержать разработчика' });
+    const supportLink = about.getByRole('button',{ name:'Поддержать разработчика' });
     await supportLink.focus();
     await page.keyboard.press('Enter');
-    assert.equal(await app.evaluate(({ app }) => app.supportLinkForTest),'https://web.tribute.tg/d/T7b');
+    await page.locator('#license-enter').waitFor();
+    assert.equal(await page.locator('#license-prices').isVisible(),false);
+    assert.equal(await app.evaluate(({ app }) => app.supportLinkForTest),undefined);
+    await page.locator('#delay-close').click();
   }
   assert.equal(page.url(),boardURL);
   await page.keyboard.press('Escape');

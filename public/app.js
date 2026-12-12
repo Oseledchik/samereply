@@ -824,7 +824,7 @@ function showVoiceInstall(state) {
 async function refreshStatus() {
   const version = ++statusVersion;
   try {
-    const { version:appVersion, storeAvailable, whatsapp: wa, email, translationConfigured, codexLogin = {}, openai, antigravity, claude,
+    const { version:appVersion, storeAvailable, websiteLicense, whatsapp: wa, email, translationConfigured, codexLogin = {}, openai, antigravity, claude,
       claudeApi, geminiApi, externalProvider, manualProvider, translatorReady: readyForPractice, voiceReady: readyForVoice, voiceInstall, demo } = await api('/status');
     const external = {antigravity,claude,'claude-api':claudeApi,'gemini-api':geminiApi};
     const mode = externalProvider ?? manualProvider;
@@ -832,8 +832,10 @@ async function refreshStatus() {
       ...(mode && { ...external[mode]?.selection,mode }) } : undefined;
     if (version !== statusVersion) return nextState;
     $('store-settings').hidden = !storeAvailable;
+    $('license-settings').hidden = !websiteLicense;
+    sendDialog.setWebsite(websiteLicense);
     $('codex-method').hidden = !!storeAvailable;
-    document.querySelector('.about-actions a').hidden = !!storeAvailable || !!demo;
+    $('about-license').hidden = !websiteLicense;
     if (demo && !reviewDemo) showReviewDemo(demo);
     const practiceChanged = translatorReady !== readyForPractice;
     translatorReady = readyForPractice;

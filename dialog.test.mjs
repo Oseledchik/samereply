@@ -28,7 +28,7 @@ const waitForTranslation = (page,text) =>
   page.waitForFunction(expected => document.getElementById('compose-translation').value === expected,text);
 
 async function fixture(t, { timeout = false, translateRequest, login = 'Logged in using ChatGPT', liveCodex = false, createDirect, createAntigravity, createClaude, createKeys,
-  discoverMail = async () => null, recognizeVoice, installVoice, sessionToken, waContacts = [], waGroups = [], waStatus = { state:'idle' }, database = ':memory:', createMail, storeKit } = {}) {
+  discoverMail = async () => null, recognizeVoice, installVoice, sessionToken, waContacts = [], waGroups = [], waStatus = { state:'idle' }, database = ':memory:', createMail, storeKit, websiteLicense } = {}) {
   const store = openStore(database);
   if (!store.getSetting('language_preferences')) store.setLanguagePreferences({ primary:'ru',fluent:['en'] });
   const sent = [], requests = [], mailed = [];
@@ -49,7 +49,7 @@ async function fixture(t, { timeout = false, translateRequest, login = 'Logged i
       return JSON.stringify({ translation: answer ?? 'OK' });
     } });
   const service = createApp({ store, translation, direct:createDirect?.(store), antigravity:createAntigravity?.(store), claude:createClaude?.(store),
-    ...createKeys?.(store), discoverMail, recognizeVoice, installVoice, sessionToken, storeKit, transport: handlers => {
+    ...createKeys?.(store), discoverMail, recognizeVoice, installVoice, sessionToken, storeKit, websiteLicense, transport: handlers => {
     hooks = handlers;
     return {
       status: () => status,
@@ -126,7 +126,7 @@ async function fixture(t, { timeout = false, translateRequest, login = 'Logged i
 }
 const inbound = { number:'+12025550101', name:'Client', body:'Todo bien!', providerId:'incoming-1', timestamp:Date.now() + 2000 };
 
-async function storeFixture(t,options = {}) {
+async function storeFixture(t,options = {},websiteLicense) {
   const sim = { owned:false, elapsed:0, date:new Date(2026,11,11,23,59), mode:'ok', mail:0 };
   const storeKit = {
     today:() => sim.date,
@@ -138,7 +138,7 @@ async function storeFixture(t,options = {}) {
     },
     ...options,
   };
-  const f = await fixture(t,{storeKit,createMail:() => ({
+  const f = await fixture(t,{storeKit:websiteLicense ? undefined : storeKit,websiteLicense,createMail:() => ({
     status:() => ({state:'connected'}),
     async send(address,text,claim) {
       claim('mail-'+ ++sim.mail);
@@ -277,7 +277,7 @@ test('Mac App Store: the real ten-second countdown sends the edited translation 
   assert.equal(f.sent.at(-1).body,'Hola, Ana');
 });
 
-test('non-store builds never gate sends and never expose purchase operations', async t => {
+test('a service without a billing adapter never gates sends or exposes purchase operations', async t => {
   const f = await fixture(t);
   assert.equal((await f.call('/status')).storeAvailable,false);
   assert.equal((await fetch(f.url+'/api/store/buy',{method:'POST',headers:{
@@ -289,6 +289,65 @@ test('non-store builds never gate sends and never expose purchase operations', a
     assert.equal((await f.call('/drafts/'+draft.id+'/send',{revision:draft.revision})).state,'sent');
   }
   assert.equal(f.sent.length,32);
+});
+
+test('Chrome: website sends the 31st after ten seconds, cancels the 32nd for Tribute and keeps the draft',
+  {skip:!process.env.BROWSER_DRIVER,timeout:30000}, async t => {
+  let owned = false, visits = 0;
+  const f = await storeFixture(t,{},{
+    async request(action,key) {
+      if (action === 'buy') { assert.equal(key,10); visits++; }
+      if (action === 'activate') owned = key === 'test-activation';
+      return {owned,enabled:true,delivery:true,status:action === 'buy' ? 'checkout' : 'product'};
+    },
+  });
+  await f.first30();
+  assert.equal((await f.call('/status')).storeAvailable,false);
+  assert.equal((await fetch(f.url+'/api/store/buy',{method:'POST',headers:{
+    'Content-Type':'application/json',origin:f.url},body:'{}'})).status,404);
+  const { chromium } = await import(process.env.BROWSER_DRIVER);
+  const browser = await chromium.launch({channel:'chrome',headless:true});
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  page.setDefaultTimeout(5000);
+  await page.goto(f.url);
+  await page.locator('#settings-open').click();
+  assert.equal(await page.locator('#store-settings').isVisible(),false);
+  await page.locator('#license-open').waitFor();
+  assert.equal(await page.locator('#codex-method').isVisible(),true);
+  await page.locator('#settings [data-close]').first().click();
+  await page.locator('#chat-list').getByRole('button',{name:/Ana/}).click();
+  const input = page.locator('#compose-text');
+  const arrow = page.locator('#create-draft[data-ready]');
+  await input.fill('31');
+  await arrow.click();
+  await page.locator('#delay-count').waitFor();
+  await page.locator('#license-prices').waitFor();
+  assert.deepEqual(await page.locator('#license-prices button').allTextContents(),['$5','$10','$20']);
+  assert.equal(await page.locator('#license-store').isVisible(),false);
+  assert.equal(await page.locator('#license-options').getByText(/Без переноса/).isVisible(),true);
+  assert.equal(await page.locator('#delay-restore').isVisible(),false);
+  await page.locator('#delay-result').getByText('Отправлено',{exact:true}).waitFor({timeout:14000});
+  assert.equal(f.sent.length,16);
+  await page.locator('#delay-close').click();
+  await input.fill('32');
+  await arrow.click();
+  await page.locator('#license-prices [data-usd="10"]').click();
+  await page.locator('#license-key:enabled').waitFor();
+  assert.equal(visits,1);
+  assert.equal(await page.locator('#delay-footer').isVisible(),false);
+  await page.clock.install();
+  await page.clock.fastForward(12000);
+  assert.equal(f.sent.length,16);
+  await page.locator('#license-key').fill('test-activation');
+  await page.locator('#license-form button').click();
+  await page.locator('#delay-store-status').getByText('Задержка отключена.',{exact:true}).waitFor();
+  await page.locator('#delay-close').click();
+  assert.equal(await input.inputValue(),'32');
+  await arrow.click();
+  await page.waitForFunction(() => document.getElementById('compose-text').value === '');
+  assert.equal(f.sent.length,17);
+  assert.equal(f.sent.at(-1).body,'32');
 });
 
 test('Mac App Store: reject activation without consent, including a direct finish request', async t => {

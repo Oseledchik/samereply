@@ -45,12 +45,14 @@ function draftAttachments(body) {
   });
 }
 
-export function createApp({ store, translation, direct, antigravity, claude, claudeApi, geminiApi, transport, emailTransport, discoverMail = findMailConfig, recognizeVoice, installVoice, sessionToken, demo, onInterfaceChange, storeKit }) {
+export function createApp({ store, translation, direct, antigravity, claude, claudeApi, geminiApi, transport, emailTransport, discoverMail = findMailConfig, recognizeVoice, installVoice, sessionToken, demo, onInterfaceChange, storeKit, websiteLicense }) {
   const app = express();
   const listeners = new Set();
   const incoming = new Set();
   const sending = new Map();
-  const gate = storeKit && !demo ? createSendGate(store,storeKit) : null;
+  const apple = !!storeKit && !demo;
+  const website = !storeKit && !demo && websiteLicense;
+  const gate = apple || website ? createSendGate(store,storeKit || website) : null;
   let sendsPaused = false;
   const browserSignIns = new Set();
   const change = () => { for (const stream of listeners) stream.write('data: changed\n\n'); };
@@ -61,7 +63,7 @@ export function createApp({ store, translation, direct, antigravity, claude, cla
     (antigravity?.status() ? 'antigravity' : '');
   const selectProvider = provider => store.setSetting('external_translation',provider);
   function activate(engine, provider, body) {
-    if (gate && body.allowTextSharing !== true) throw fail(403,'Подтверди передачу текста переводчику.');
+    if (apple && body.allowTextSharing !== true) throw fail(403,'Подтверди передачу текста переводчику.');
     engine.finish(body.token);
     selectProvider(provider);
   }
@@ -214,7 +216,7 @@ export function createApp({ store, translation, direct, antigravity, claude, cla
   });
 
   const version = packageInfo.devBuild ? `${packageInfo.version} · ${packageInfo.devBuild} · ${packageInfo.sourceRevision.slice(0,7)}` : packageInfo.version;
-  app.get('/api/status', (_req, res) => res.json({ version, demo, storeAvailable:!!gate, whatsapp:wa.status(), email:mail?.status() ?? { state:'idle' },
+  app.get('/api/status', (_req, res) => res.json({ version, demo, storeAvailable:apple, websiteLicense:!!website, whatsapp:wa.status(), email:mail?.status() ?? { state:'idle' },
     voiceReady:!!recognizeVoice, voiceInstall:installVoice ? (recognizeVoice ? 'ready' : voiceInstallState) : undefined,
     translationConfigured:!!translation?.configured(), translatorReady:isTranslatorReady(),
     codexLogin:translation?.authStatus?.(), openai:direct?.status(),
@@ -384,7 +386,14 @@ export function createApp({ store, translation, direct, antigravity, claude, cla
   });
   if (gate) {
     action('/store/cancel', b => gate.cancel(b.ticket));
-    action('/store/:operation', (b,{operation}) => gate.purchase(operation,b.ticket));
+    if (apple) action('/store/:operation', (b,{operation}) => gate.purchase(operation,b.ticket));
+    if (website) {
+      action('/license/status', () => website.request('product'));
+      action('/license/buy', b => website.request('buy',b.dollars));
+      action('/license/delivery', () => website.request('delivery'));
+      action('/license/store', () => website.request('store'));
+      action('/license/activate', b => website.request('activate',b.key));
+    }
   }
   action('/drafts/:id/send', async (b, { id }) => {
     if (sendsPaused || sending.has(id) || (gate && sending.size)) throw fail(409,'Дождись окончания отправки.');
@@ -489,7 +498,7 @@ export function createApp({ store, translation, direct, antigravity, claude, cla
     if (!mail?.recover) throw fail(503, 'Настройка почты недоступна.');
     return mail.recover(b);
   });
-  if (translation && !gate) {
+  if (translation && !apple) {
     action('/translation/connect', async () => { await translation.connect(); direct?.deactivate(); selectProvider(''); });
     action('/translation/disconnect', () => translation.disconnect());
     action('/translation/device/start', () => translation.startDevice());
@@ -575,7 +584,7 @@ export function createApp({ store, translation, direct, antigravity, claude, cla
     } };
 }
 
-export async function startDialog({ profile, voiceData, legacyVoiceData, allowVoiceInstall = false, codec, sessionToken, port = 4318, resume = true, prepare, demoLocale, practice, initialLocale, initialPrimaryLanguage, onInterfaceChange, storeKit }) {
+export async function startDialog({ profile, voiceData, legacyVoiceData, allowVoiceInstall = false, codec, sessionToken, port = 4318, resume = true, prepare, demoLocale, practice, initialLocale, initialPrimaryLanguage, onInterfaceChange, storeKit, websiteLicense }) {
   let service;
   const server = createServer((req, res) => service ? service.app(req, res) : res.writeHead(503).end());
   await new Promise((ok,reject) => {
@@ -603,7 +612,7 @@ export async function startDialog({ profile, voiceData, legacyVoiceData, allowVo
       const managedVoice = voiceData && join(voiceData,'managed-v1');
       const recognizeVoice = (managedVoice && createVoiceRecognition(managedVoice)) || createVoiceRecognition(voiceData) ||
         (legacyVoiceData && createVoiceRecognition(legacyVoiceData));
-      service = createApp({ store, direct, antigravity, claude, claudeApi, geminiApi, sessionToken, onInterfaceChange, recognizeVoice, storeKit,
+      service = createApp({ store, direct, antigravity, claude, claudeApi, geminiApi, sessionToken, onInterfaceChange, recognizeVoice, storeKit, websiteLicense,
         installVoice:allowVoiceInstall && managedVoice && sessionToken ? options => installLocalVoice(managedVoice,options) : undefined,
         translation: storeKit ? undefined : createCodexTranslation({ cwd: agentWork,
         binary: process.env.DIALOG_CODEX_BIN || undefined,
