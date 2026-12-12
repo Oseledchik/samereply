@@ -16,6 +16,8 @@ export const uiMessages = [
   ["Покупка ожидает подтверждения Apple.","Waiting for Apple to confirm your purchase.","Falta que Apple confirme la compra.","Aguardando confirmação da compra pela Apple.","En attente de confirmation de l’achat par Apple."],
   ["Покупка не найдена.","No purchase found.","No se encontró la compra.","Compra não encontrada.","Aucun achat trouvé."],
   ["Задержка отключена.","Send delay removed.","Se eliminó la espera.","Espera removida.","Délai d’envoi supprimé."],
+  ["Задержка отключена. Тест Apple: бесплатный код подтверждён.","Send delay removed. Apple test: free code confirmed.","Se eliminó la espera. Prueba de Apple: código gratuito confirmado.","Espera removida. Teste da Apple: código gratuito confirmado.","Délai supprimé. Test Apple : code gratuit confirmé."],
+  ["Задержка отключена. Тест Apple: бесплатный код не подтверждён.","Send delay removed. Apple test: free code not confirmed.","Se eliminó la espera. Prueba de Apple: código gratuito sin confirmar.","Espera removida. Teste da Apple: código gratuito não confirmado.","Délai supprimé. Test Apple : code gratuit non confirmé."],
   ["Покупка отменена.","Purchase cancelled.","Compra cancelada.","Compra cancelada.","Achat annulé."],
   ["Активация пока не подтверждена. Попробуйте восстановить покупку.","Activation not confirmed yet. Try restoring your purchase.","La activación aún no se confirmó. Probá restaurar la compra.","Ativação ainda não confirmada. Tente restaurar a compra.","Activation non confirmée. Essayez de restaurer l’achat."],
   ["Apple не подтвердила покупку.","Apple did not verify the purchase.","Apple no verificó la compra.","A Apple não confirmou a compra.","Apple n’a pas confirmé l’achat."],

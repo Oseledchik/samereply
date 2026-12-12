@@ -291,6 +291,30 @@ test('non-store builds never gate sends and never expose purchase operations', a
   assert.equal(f.sent.length,32);
 });
 
+test('Chrome: Apple test receipt distinguishes a free code from another unlock, with no receipt detail in production',
+  {skip:!process.env.BROWSER_DRIVER}, async t => {
+  let receipt;
+  const f = await storeFixture(t,{request:async () => receipt});
+  const { chromium } = await import(process.env.BROWSER_DRIVER);
+  const browser = await chromium.launch({channel:'chrome',headless:true});
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  page.setDefaultTimeout(5000);
+  await page.goto(f.url);
+  await page.locator('#settings-open').click();
+  for (const [result,expected] of [
+    [{owned:true,testFreeCode:false},'Задержка отключена. Тест Apple: бесплатный код не подтверждён.'],
+    [{owned:true,testFreeCode:true},'Задержка отключена. Тест Apple: бесплатный код подтверждён.'],
+    [{owned:true},'Задержка отключена.'],
+    [{owned:false,status:'unverified',testFreeCode:true},'Apple не подтвердила покупку.'],
+  ]) {
+    receipt = result;
+    await page.locator('#store-open').click();
+    await page.locator('#send-delay').getByText(expected,{exact:true}).waitFor();
+    await page.locator('#delay-close').click();
+  }
+});
+
 test('Chrome: Mac App Store countdown cancels safely, pauses for code entry and sends once without a second click',
   {skip:!process.env.BROWSER_DRIVER,timeout:30000}, async t => {
   const f = await storeFixture(t);

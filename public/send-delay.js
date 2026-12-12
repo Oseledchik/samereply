@@ -1,7 +1,12 @@
 import { t } from './i18n.js';
 
 const $ = id => document.getElementById(id);
-const storeMessage = result => result.owned ? t('Задержка отключена.') : t(({
+const accessMessage = result => {
+  if (result.testFreeCode === true) return t('Задержка отключена. Тест Apple: бесплатный код подтверждён.');
+  if (result.testFreeCode === false) return t('Задержка отключена. Тест Apple: бесплатный код не подтверждён.');
+  return t('Задержка отключена.');
+};
+const storeMessage = result => result.owned ? accessMessage(result) : t(({
   pending:'Покупка ожидает подтверждения Apple.',
   restored:'Покупка не найдена.',
   redeemed:'Активация пока не подтверждена. Попробуйте восстановить покупку.',

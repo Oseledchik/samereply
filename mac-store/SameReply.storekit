@@ -13,6 +13,13 @@
           "locale" : "en_US"
         }
       ],
+      "offerCodes" : [
+        {
+          "internalID" : "7FA4179A",
+          "paymentMode" : "free",
+          "referenceName" : "LocalFree"
+        }
+      ],
       "productID" : "app.samereply.store.removeSendDelay",
       "referenceName" : "Remove Send Delay",
       "type" : "NonConsumable"
@@ -23,5 +30,5 @@
     "_storefront" : "USA"
   },
   "subscriptionGroups" : [],
-  "version" : { "major" : 4, "minor" : 0 }
+  "version" : { "major" : 6, "minor" : 3 }
 }
