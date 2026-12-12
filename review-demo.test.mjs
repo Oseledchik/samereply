@@ -70,7 +70,16 @@ test('packaged SameReply on Mac opens the review chat and uses the production co
     board.setDefaultTimeout(6000);
     await board.locator('#store-settings:not([hidden])').waitFor({state:'attached'});
     assert.equal(await board.locator('.about-actions a').getAttribute('hidden'),'');
-    assert.equal(await board.evaluate(async () => (await (await fetch('/api/status')).json()).storeAvailable),true);
+    const status = await board.evaluate(async () => (await (await fetch('/api/status')).json()));
+    assert.equal(status.storeAvailable,true);
+    assert.equal(status.translatorReady,false);
+    assert.equal(status.antigravity,undefined);
+    assert.equal(status.claude,undefined);
+    assert.ok(status.openai && status.geminiApi && status.claudeApi);
+    await board.locator('#settings-open').click();
+    await board.locator('#privacy-open').click();
+    await board.locator('#privacy-dialog [data-close]').click();
+    await board.locator('#settings [data-close]').first().click();
     const opened = app.waitForEvent('window',{ timeout:6000 });
     await board.locator('#review-open').click();
     const demo = await opened;

@@ -60,6 +60,11 @@ export function createApp({ store, translation, direct, antigravity, claude, cla
   const externalProvider = () => store.getSetting('external_translation') ?? store.getSetting('manual_translation') ??
     (antigravity?.status() ? 'antigravity' : '');
   const selectProvider = provider => store.setSetting('external_translation',provider);
+  function activate(engine, provider, body) {
+    if (gate && body.allowTextSharing !== true) throw fail(403,'Подтверди передачу текста переводчику.');
+    engine.finish(body.token);
+    selectProvider(provider);
+  }
   const manualProvider = () => agents.has(externalProvider()) ? externalProvider() : '';
   const changedTranslator = () => fail(409,'Переводчик изменился. Нажми стрелку ещё раз.');
   function activeTranslator() {
@@ -80,7 +85,7 @@ export function createApp({ store, translation, direct, antigravity, claude, cla
       const state = direct.status();
       return !!state.model && !(state.mode === 'chatgpt' && state.chatgptReconnect);
     }
-    return translation.configured();
+    return !!translation?.configured();
   }
   function practiceTranslator() {
     const error = () => fail(409,'Сначала подключи переводчик для демочата.');
@@ -96,7 +101,7 @@ export function createApp({ store, translation, direct, antigravity, claude, cla
     if (externalProvider() !== provider) return;
     selectProvider('');
     direct?.pause();
-    if (!direct && translation.configured()) translation.disconnect();
+    if (!direct && translation?.configured()) translation.disconnect();
   };
   function trackIncoming(job) {
     incoming.add(job);
@@ -147,7 +152,7 @@ export function createApp({ store, translation, direct, antigravity, claude, cla
     else if (row.state === 'translating') translateIncoming(row);
   }
   const onMessage = input => received(store.inbound(input));
-  translation.onChange?.(change);
+  translation?.onChange?.(change);
   direct?.onChange?.(change);
   const wa = transport({
     bind: number => store.bind(number), change, onMessage, groupEnabled:store.groupEnabled,
@@ -193,8 +198,8 @@ export function createApp({ store, translation, direct, antigravity, claude, cla
   const version = packageInfo.devBuild ? `${packageInfo.version} · ${packageInfo.devBuild} · ${packageInfo.sourceRevision.slice(0,7)}` : packageInfo.version;
   app.get('/api/status', (_req, res) => res.json({ version, demo, storeAvailable:!!gate, whatsapp:wa.status(), email:mail?.status() ?? { state:'idle' },
     voiceReady:!!recognizeVoice, voiceInstall:installVoice ? (recognizeVoice ? 'ready' : voiceInstallState) : undefined,
-    translationConfigured:translation.configured(), translatorReady:isTranslatorReady(),
-    codexLogin:translation.authStatus?.(), openai:direct?.status(),
+    translationConfigured:!!translation?.configured(), translatorReady:isTranslatorReady(),
+    codexLogin:translation?.authStatus?.(), openai:direct?.status(),
     manualProvider:manualProvider(), externalProvider:externalProvider(),
     antigravity:antigravity ? { selection:antigravity.status() } : undefined,
     claude:claude ? { selection:claude.status() } : undefined,
@@ -448,10 +453,12 @@ export function createApp({ store, translation, direct, antigravity, claude, cla
     if (!mail?.recover) throw fail(503, 'Настройка почты недоступна.');
     return mail.recover(b);
   });
-  action('/translation/connect', async () => { await translation.connect(); direct?.deactivate(); selectProvider(''); });
-  action('/translation/disconnect', () => translation.disconnect());
-  action('/translation/device/start', () => translation.startDevice());
-  action('/translation/device/cancel', () => translation.cancelDevice());
+  if (translation && !gate) {
+    action('/translation/connect', async () => { await translation.connect(); direct?.deactivate(); selectProvider(''); });
+    action('/translation/disconnect', () => translation.disconnect());
+    action('/translation/device/start', () => translation.startDevice());
+    action('/translation/device/cancel', () => translation.cancelDevice());
+  }
   if (direct) {
     app.get('/auth/callback', async (req, res, next) => {
       try {
@@ -470,7 +477,7 @@ export function createApp({ store, translation, direct, antigravity, claude, cla
     });
     action('/translation/openai/key', b => direct.connectKey(b.key));
     action('/translation/openai/test', b => direct.check(b.mode,b.model,b.effort));
-    action('/translation/openai/finish', b => { direct.finish(b.token); selectProvider(''); });
+    action('/translation/openai/finish', b => activate(direct,'',b));
     action('/translation/openai/disconnect', b => direct.disconnect(b.mode));
     action('/translation/openai/off', () => direct.pause());
   }
@@ -488,7 +495,7 @@ export function createApp({ store, translation, direct, antigravity, claude, cla
     action(path+'/models', async () => ({ models:await agent.models() }));
     action(path+'/efforts', async b => ({ efforts:await agent.efforts(b.model) }));
     action(path+'/test', b => agent.check(b.model,b.effort));
-    action(path+'/finish', b => { agent.finish(b.token); selectProvider(provider); });
+    action(path+'/finish', b => activate(agent,provider,b));
     action(path+'/off', () => stopProvider(provider));
   }
   for (const [provider,engine] of keyProviders) {
@@ -497,7 +504,7 @@ export function createApp({ store, translation, direct, antigravity, claude, cla
     action(path+'/key', b => engine.connectKey(b.key));
     action(path+'/models', async () => ({ models:await engine.models() }));
     action(path+'/test', b => engine.check(b.model,b.effort));
-    action(path+'/finish', b => { engine.finish(b.token); selectProvider(provider); });
+    action(path+'/finish', b => activate(engine,provider,b));
     action(path+'/off', () => stopProvider(provider));
     action(path+'/disconnect', () => { engine.disconnect(); stopProvider(provider); });
   }
@@ -522,7 +529,7 @@ export function createApp({ store, translation, direct, antigravity, claude, cla
     },
     stopDeviceLogin() {
       for (const controller of browserSignIns) controller.abort();
-      translation.cancelDevice?.();
+      translation?.cancelDevice?.();
     },
     stopSubscriptionTranslation() { antigravity?.stop(); },
     stopVoiceInstall() { voiceInstallController?.abort(); return voiceInstallJob; },
@@ -550,10 +557,11 @@ export async function startDialog({ profile, voiceData, legacyVoiceData, allowVo
       if (initialLocale && !store.getSetting('interface_locale')) store.setSetting('interface_locale',initialLocale);
       const secrets = join(profile,'Connections');
       const agentWork = join(profile,'agent-run');
-      mkdirSync(agentWork, { recursive: true, mode: 0o700 });
+      // Store builds use in-process providers, never another app's CLI or login files.
+      if (!storeKit) mkdirSync(agentWork, { recursive: true, mode: 0o700 });
       const direct = createOpenAITranslation({ file:join(secrets,'openai-translation.json'), codec, getSetting:store.getSetting, setSetting:store.setSetting });
-      const antigravity = createAntigravityTranslation({ getSetting:store.getSetting, setSetting:store.setSetting });
-      const claude = createClaudeTranslation({ getSetting:store.getSetting, setSetting:store.setSetting });
+      const antigravity = storeKit ? undefined : createAntigravityTranslation({ getSetting:store.getSetting, setSetting:store.setSetting });
+      const claude = storeKit ? undefined : createClaudeTranslation({ getSetting:store.getSetting, setSetting:store.setSetting });
       const keyEngine = provider => createKeyTranslation({provider,file:join(secrets,`${provider}.json`),codec,
         getSetting:store.getSetting,setSetting:store.setSetting});
       const claudeApi = keyEngine('claude-api'), geminiApi = keyEngine('gemini-api');
@@ -562,7 +570,7 @@ export async function startDialog({ profile, voiceData, legacyVoiceData, allowVo
         (legacyVoiceData && createVoiceRecognition(legacyVoiceData));
       service = createApp({ store, direct, antigravity, claude, claudeApi, geminiApi, sessionToken, onInterfaceChange, recognizeVoice, storeKit,
         installVoice:allowVoiceInstall && managedVoice && sessionToken ? options => installLocalVoice(managedVoice,options) : undefined,
-        translation: createCodexTranslation({ cwd: agentWork,
+        translation: storeKit ? undefined : createCodexTranslation({ cwd: agentWork,
         binary: process.env.DIALOG_CODEX_BIN || undefined,
         configured:store.codexConfigured, authSource:store.authSource,
         setConfigured(enabled, source) { store.setCodexConfigured(enabled, source); if (enabled) { direct.deactivate(); store.setSetting('external_translation',''); } },

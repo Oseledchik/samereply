@@ -138,6 +138,7 @@ function dialogButton(id, dialog, prepare = () => {}) {
 }
 for (const node of document.querySelectorAll('[data-close]')) node.onclick = () => node.closest('dialog').close();
 dialogButton('about-open','about-dialog');
+dialogButton('privacy-open','privacy-dialog');
 
 const exits = $('exits');
 function endDrag() {
@@ -831,7 +832,8 @@ async function refreshStatus() {
       ...(mode && { ...external[mode]?.selection,mode }) } : undefined;
     if (version !== statusVersion) return nextState;
     $('store-settings').hidden = !storeAvailable;
-    document.querySelector('.about-actions a').hidden = !!storeAvailable;
+    $('codex-method').hidden = !!storeAvailable;
+    document.querySelector('.about-actions a').hidden = !!storeAvailable || !!demo;
     if (demo && !reviewDemo) showReviewDemo(demo);
     const practiceChanged = translatorReady !== readyForPractice;
     translatorReady = readyForPractice;
@@ -910,6 +912,8 @@ const directPath = '/translation/openai';
 const antigravityPath = '/translation/antigravity';
 const translatorPath = mode => isExternalMode(mode) ? `/translation/${mode}` : directPath;
 const aiNext = $('openai-next'), aiBack = $('openai-back'), aiSkip = $('openai-tour-skip');
+const aiShare = $('ai-share');
+aiShare.onchange = () => { aiNext.disabled = !aiShare.checked; };
 const agentExistingLogin = $('agent-use-login'), agentLoginProgress = $('agent-login-progress');
 function hasConnection() {
   return aiMode === 'chatgpt' ? aiState?.chatgpt : aiMode === 'api' ? aiState?.api : aiState?.external?.[aiMode]?.key;
@@ -990,7 +994,15 @@ function showAIStep(step) {
       aiNext.textContent = t('Загрузить модели');
     }
   }
-  if (step === 3) aiNext.textContent = t('Готово');
+  if (step === 3) {
+    aiNext.textContent = t('Готово');
+    $('ai-consent').hidden = $('store-settings').hidden;
+    aiShare.checked = false;
+    if (!$('ai-consent').hidden) {
+      $('ai-share-text').textContent = t('Разрешаю передавать {0} текст для перевода, включая входящие, сообщения групп, подписи и черновики во время набора.', keyNames[aiMode] || 'OpenAI');
+      aiNext.disabled = true;
+    }
+  }
   title.focus();
 }
 function renderEfforts(preferred) {
@@ -1161,7 +1173,7 @@ aiNext.onclick = () => {
     void execute(aiNext, async () => {
       aiBack.disabled = true;
       try {
-        await api(translatorPath(aiMode) + '/finish', { token:aiCheck.token });
+        await api(translatorPath(aiMode) + '/finish', { token:aiCheck.token, allowTextSharing:aiShare.checked });
         await refreshStatus();
         aiDialog.close();
         if (settings.open) settings.close();
@@ -1184,11 +1196,11 @@ keyForm.onsubmit = e => {
     } catch (error) { if (modelVersion === version && aiDialog.open) setupError(error); }
   }, formError(aiDialog));
 };
-modelForm.onsubmit = e => {
+modelForm.onsubmit = async e => {
   e.preventDefault();
   if (aiNext.disabled) return;
   const mode = aiMode, model = modelSelect.value, effort = effortSelect.value, version = modelVersion;
-  void execute(e.submitter, async () => {
+  const checked = await execute(e.submitter || aiNext, async () => {
     $('openai-checking').hidden = false;
     try {
       const data = await api(translatorPath(mode) + '/test', { mode, model, effort });
@@ -1197,13 +1209,14 @@ modelForm.onsubmit = e => {
       const name = isKeyMode(mode) ? `${keyNames[mode]} API` : agentNames[mode];
       $('openai-summary').textContent = `${name ? name + ' · ' : ''}${modelSelect.selectedOptions[0].textContent} · ${effortLabel(effort)}`;
       $('openai-report').textContent = t("«Привет, как дела?» → {0}", data.text);
-      showAIStep(3);
+      return true;
     } catch (error) {
       if (modelVersion === version && aiDialog.open) setupError(error);
     } finally {
       if (modelVersion === version) $('openai-checking').hidden = true;
     }
   }, formError(aiDialog));
+  if (checked && modelVersion === version && aiDialog.open) showAIStep(3);
 };
 for (const mode of ['chatgpt',...Object.keys(keyNames)]) {
   $('openai-remove-' + mode).onclick = e => void execute(e.currentTarget, async () => {

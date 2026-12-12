@@ -291,6 +291,57 @@ test('non-store builds never gate sends and never expose purchase operations', a
   assert.equal(f.sent.length,32);
 });
 
+test('Mac App Store: reject activation without consent, including a direct finish request', async t => {
+  const model = openAIFixture(t);
+  const f = await fixture(t,{ ...model,storeKit:{} });
+  f.store.setCodexConfigured(false);
+  await f.call(directPath+'/key',{key:apiKey});
+  const {token} = await f.call(directPath+'/test',{mode:'api',model:'gpt-api'});
+  for (const allowTextSharing of [undefined,false,'true']) {
+    await f.call(directPath+'/finish',{token,allowTextSharing},403);
+  }
+  assert.equal((await f.call('/status')).translatorReady,false);
+  assert.equal(model.requests.length,1);
+  await f.call(directPath+'/finish',{token,allowTextSharing:true});
+  assert.equal((await f.call('/status')).translatorReady,true);
+  await f.call(directPath+'/off',{});
+  assert.equal((await f.call('/status')).translatorReady,false);
+});
+
+test('Chrome: Mac App Store asks for opt-in after the sample and before enabling automatic translation',
+  {skip:!process.env.BROWSER_DRIVER}, async t => {
+  const model = openAIFixture(t);
+  const f = await fixture(t,{...model,storeKit:{}});
+  f.store.setCodexConfigured(false);
+  const { chromium } = await import(process.env.BROWSER_DRIVER);
+  const browser = await chromium.launch({channel:'chrome',headless:true});
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  page.setDefaultTimeout(6000);
+  await page.goto(f.url);
+  await page.locator('#settings-open').click();
+  await page.locator('#privacy-open').click();
+  await page.locator('#privacy-dialog [data-close]').click();
+  assert.equal(await page.locator('#codex-method').isVisible(),false);
+  await page.locator('#openai-open').click();
+  const next = page.locator('#openai-next');
+  await page.getByRole('radio',{name:'Свой ключ API OpenAI'}).check();
+  await next.click();
+  await page.locator('#openai-key').fill(apiKey);
+  await next.click();
+  await page.getByRole('combobox',{name:'Модель переводчика'}).selectOption('gpt-api');
+  await next.click();
+  await page.locator('#ai-share').waitFor();
+  assert.equal(await next.isDisabled(),true);
+  assert.match(await page.locator('#ai-share-text').innerText(),/OpenAI/);
+  assert.equal((await f.call('/status')).translatorReady,false);
+  await page.locator('#ai-share').check();
+  await next.click();
+  await page.locator('#openai-dialog').waitFor({state:'hidden'});
+  assert.equal((await f.call('/status')).translatorReady,true);
+  assert.equal(model.requests.length,1);
+});
+
 test('Chrome: Apple test receipt distinguishes a free code from another unlock, with no receipt detail in production',
   {skip:!process.env.BROWSER_DRIVER}, async t => {
   let receipt;

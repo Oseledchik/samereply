@@ -244,6 +244,16 @@
     <p id="delay-result" role="status" hidden></p>
   </div>
 </dialog>
+<dialog id="privacy-dialog" aria-labelledby="privacy-title">
+  <div class="simple-form">
+    <div class="dialog-heading"><h1 id="privacy-title">Конфиденциальность</h1><button data-close class="button icon" autofocus aria-label="Закрыть">×</button></div>
+    <p>Переписки, контакты и файлы хранятся на этом Mac. Полный доступ к ним даёт и резервная копия. Ключи и пароли в неё не входят.</p>
+    <p>Сообщения и вложения проходят через подключённые WhatsApp или почту. Для поиска настроек почты используется домен адреса.</p>
+    <p>С твоего разрешения ИИ получает текст, в том числе черновики во время набора, фрагменты контекста, подписи и сообщения подключённых групп. Сами файлы переводчику не передаются.</p>
+    <p>Чтобы остановить передачу текста, выбери «Управление подключениями» → «Выключить перевод». Удали ненужные переписки и резервные копии отдельно. У каждого сервиса свои сроки хранения данных.</p>
+    <p>Покупку и коды обрабатывает Apple. SameReply проверяет право на покупку и не получает данные банковской карты.</p>
+  </div>
+</dialog>
 <dialog id="settings" aria-labelledby="settings-title">
   <div class="simple-form">
     <div class="dialog-heading"><h1 id="settings-title">Настройки</h1><button data-close class="button icon" aria-label="Закрыть настройки" autofocus>×</button></div>
@@ -264,6 +274,7 @@
     <section class="setting" id="store-settings" hidden>
       <h2>Mac App Store</h2>
       <button type="button" class="button" id="store-open">Remove Send Delay</button>
+      <button type="button" class="button" id="privacy-open">Конфиденциальность</button>
     </section>
     <section class="setting"><h2>WhatsApp</h2><p id="wa-status"></p><img id="qr" hidden alt="QR-код для привязки WhatsApp" width="232" height="232">
       <p id="qr-help" hidden>В телефоне: WhatsApp → Связанные устройства → Привязка устройства. Наведи камеру на QR-код.</p>
@@ -312,7 +323,7 @@
           <a id="openai-usage" class="button" href="https://chatgpt.com/settings/usage" target="_blank" rel="noopener noreferrer" hidden>Лимиты ChatGPT</a>
         </div>
       </details>
-      <details>
+      <details id="codex-method">
       <summary>Через установленный Codex</summary>
       <div class="setting-actions"><button id="translation-device" class="button primary" type="button">Войти в ChatGPT по коду</button>
       <button id="translation-connect" class="button" type="button" aria-describedby="translation-help">Использовать вход Codex на компьютере</button>
@@ -430,6 +441,7 @@
       <p><strong>✓ Проверка прошла</strong></p>
       <p id="openai-summary"></p>
       <p id="openai-report" role="status"></p>
+      <label id="ai-consent" hidden><input type="checkbox" id="ai-share"> <span id="ai-share-text"></span></label>
       <p id="openai-result-hint">Нажми «Готово», чтобы использовать эти настройки.</p>
     </section>
     <section class="ai-result" id="openai-tour-review" hidden>
