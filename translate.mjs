@@ -22,9 +22,9 @@ export function deviceCode(output) {
   return clean.match(/https:\/\/auth\.openai\.com\/codex\/device\s+[\s\S]*?\n[ \t]*([A-Z0-9]{4,6}-[A-Z0-9]{4,6})[ \t]*\r?\n/)?.[1];
 }
 
-async function runCodex({ binary, args, cwd, timeout, input, home }) {
+async function runCodex({ binary, args, cwd, timeout, input, home, signal }) {
   const env = codexEnv(home);
-  const task = runFile(binary, home ? [...separateAuth, ...args] : args, { cwd, env, timeout, maxBuffer: 512 * 1024, windowsHide: true });
+  const task = runFile(binary, home ? [...separateAuth, ...args] : args, { cwd, env, timeout, signal, maxBuffer: 512 * 1024, windowsHide: true });
   task.child.stdin.on('error', () => {});
   task.child.stdin.end(input);
   const { stdout, stderr } = await task;
@@ -48,7 +48,7 @@ export function createCodexTranslation({ cwd, binary = 'codex', directory = agen
   authSource = () => 'local', deviceHome, run = runCodex, launch = spawn }) {
   let notify = () => {}, attempt, snapshot = { state:'idle' };
   const publish = (state, detail = {}) => { snapshot = { state, ...detail }; notify(); };
-  const call = (args, timeout, input, source) => run({ binary, args, cwd, timeout, input, home: source === 'device' ? deviceHome : undefined });
+  const call = (args, timeout, input, source, signal) => run({ binary, args, cwd, timeout, input, signal, home: source === 'device' ? deviceHome : undefined });
   async function checkLogin(source) {
     let status;
     try { status = await call(['login', 'status'], 5000, undefined, source); }
@@ -60,7 +60,7 @@ export function createCodexTranslation({ cwd, binary = 'codex', directory = agen
       throw fail(503, 'Codex ещё не вошёл через ChatGPT. Попробуй войти по коду.');
     }
   }
-  async function translate(text, from, to, context) {
+  async function translate(text, from, to, context, signal) {
     if (!configured()) throw fail(503, 'Подключи свой Codex в настройках SameReply.');
     const source = authSource();
     await checkLogin(source);
@@ -69,6 +69,7 @@ export function createCodexTranslation({ cwd, binary = 'codex', directory = agen
       ...(await instructions(directory)), from: languages[from], to: languages[to], message: text,
       ...(context ? { context } : {}),
     });
+    signal?.throwIfAborted();
     try {
       const output = await call(['exec', '--ignore-user-config', '--ephemeral', '--skip-git-repo-check',
         '--sandbox', 'read-only', '--disable', 'apps', '--disable', 'plugins', '--disable', 'hooks',
@@ -76,7 +77,7 @@ export function createCodexTranslation({ cwd, binary = 'codex', directory = agen
         '--disable', 'browser_use', '--disable', 'browser_use_external', '--disable', 'image_generation', '--disable', 'view_image',
         '--disable', 'skill_search', '--disable', 'skill_mcp_dependency_install',
         '-c', 'mcp_servers={}', '-c', 'web_search="disabled"', '-c', 'project_doc_max_bytes=0',
-        '-c', 'approval_policy="never"', '--color', 'never', '--output-schema', join(directory, 'translation.schema.json'), '-'], 45000, input, source);
+        '-c', 'approval_policy="never"', '--color', 'never', '--output-schema', join(directory, 'translation.schema.json'), '-'], 45000, input, source, signal);
       const result = JSON.parse(output);
       const translation = result.translation?.trim();
       if (!translation || translation.length > 16000) throw new Error('invalid_translation');

@@ -75,9 +75,22 @@ export function createApp({ store, translation, direct, antigravity, claude, cla
     const provider = external || (engine === direct ? selection?.mode : '') || '';
     return {engine,provider,fingerprint:JSON.stringify([provider,selection?.model || '',selection?.effort || ''])};
   }
-  const useTranslator = engine => (text,from,to,context) =>
-    translateWithLinks((...args) => engine.translate(...args),text,from,to,context);
-  const translate = (...args) => useTranslator(activeTranslator().engine)(...args);
+  // A provider may wait in a queue or refresh its credentials before sending text.
+  const chatJobs = new Set();
+  async function chatJob(contact, run) {
+    const job = { contact, controller:new AbortController() };
+    chatJobs.add(job);
+    try { return await run(job.controller.signal); }
+    finally { chatJobs.delete(job); }
+  }
+  function stopChatAI(id) {
+    for (const job of chatJobs) if (job.contact === id) job.controller.abort();
+  }
+  const useTranslator = (engine,row,signal) => (text,from,to,context) => {
+    store.requireAI(row);
+    signal.throwIfAborted();
+    return translateWithLinks((...args) => engine.translate(...args,signal),text,from,to,context);
+  };
   function isTranslatorReady() {
     const mode = externalProvider();
     if (mode) return !!(agents.get(mode) ?? keyProviders.get(mode))?.status();
@@ -111,24 +124,29 @@ export function createApp({ store, translation, direct, antigravity, claude, cla
     });
   }
   function translateIncoming(row) {
-    trackIncoming((async () => {
+    trackIncoming(chatJob(row.contact,async signal => {
       let text = '';
       try {
         if (!isGroupJid(row.address) || store.groupEnabled(row.address)) {
+          const translate = useTranslator(activeTranslator().engine,row,signal);
           text = await translate(row.right_text,row.right_lang,row.left_lang);
         }
       }
       catch { /* Keep the original and let the operator retry. */ }
       store.finishIncomingTranslation(row.id, text);
       change();
-    })());
+    }));
   }
-  async function processVoice(row, manual = false) {
+  function processVoice(row, manual = false) {
+    return chatJob(row.contact,signal => processVoiceJob(row,manual,signal));
+  }
+  async function processVoiceJob(row, manual, signal) {
     if (row.voice_state === 'recognizing') {
+      const allowTranslation = !store.aiLocked(row.contact);
       let result;
       try { result = await recognizeVoice?.(store.voiceAudio(row), row.direction === 'in' ? row.right_lang : ''); }
       catch { /* The original audio remains available. */ }
-      row = store.finishVoiceRecognition(row.id, result);
+      row = store.finishVoiceRecognition(row.id, result, allowTranslation && !signal.aborted);
       change();
     }
     if (row?.voice_state === 'translating') {
@@ -137,7 +155,7 @@ export function createApp({ store, translation, direct, antigravity, claude, cla
       try {
         const args = inbound ? [row.right_text,row.right_lang,row.left_lang] : [row.left_text,row.left_lang,row.right_lang];
         if ((!isGroupJid(row.address) || store.groupEnabled(row.address)) && (inbound || !manualProvider() || manual)) {
-          text = await translate(...args);
+          text = await useTranslator(activeTranslator().engine,row,signal)(...args);
         }
       }
       catch { /* A retry can reuse the saved transcript. */ }
@@ -304,14 +322,24 @@ export function createApp({ store, translation, direct, antigravity, claude, cla
   });
   action('/contacts', b => store.createContact(b.number, b.name, b.email, b.right_lang));
   action('/contacts/:id', (b, { id }) => store.updateContact(id,demo?.practice ? { left_lang:b.left_lang,right_lang:b.right_lang } : b));
+  action('/contacts/:id/ai-lock', ({ locked }, { id }) => {
+    store.setAILocked(id,locked);
+    if (locked) stopChatAI(id);
+  });
   app.get('/api/contacts/:id/merge-candidates', (req, res) => res.json(store.mergeCandidates(req.params.id)));
   action('/contacts/:id/merge', (b, { id }) => {
     if (b.confirmed !== true) throw fail(400, 'Подтверди объединение карточек.');
-    return store.mergeContacts(id, b.other, b.nameFrom);
+    const merged = store.mergeContacts(id, b.other, b.nameFrom);
+    if (store.aiLocked(merged.id)) {
+      stopChatAI(merged.id);
+      stopChatAI(merged.removed);
+    }
+    return merged;
   });
   action('/contacts/:id/exit', (b, { id }) => {
     if (b.outcome === 'delete' && b.confirmed !== true) throw fail(400, 'Подтверди удаление переписки.');
     store.exit(id, b.outcome);
+    if (b.outcome === 'delete') stopChatAI(id);
   });
   action('/chats/:id/files/:file/remove', (_b, { id, file }) => store.removeFile(id, file));
   action('/chats/:id/read', (b, { id }) => store.markRead(id, b.message));
@@ -331,6 +359,7 @@ export function createApp({ store, translation, direct, antigravity, claude, cla
   action('/drafts/:id/delete', (b, { id }) => store.deleteDraft(id, b.revision));
   action('/drafts/:id/translate', async (b, { id }) => {
     const row = store.draftAt(id, b.revision);
+    store.requireAI(row);
     if (isGroupJid(row.address) && !store.groupEnabled(row.address)) throw fail(409,'Группа отключена в SameReply.');
     if (!row.left_text.trim()) throw fail(400, 'У файла нет подписи для перевода.');
     if (!row.right_lang) throw fail(400, 'Сначала выбери язык собеседника.');
@@ -339,12 +368,19 @@ export function createApp({ store, translation, direct, antigravity, claude, cla
     if (b.provider !== undefined && b.provider !== provider) throw changedTranslator();
     if (b.fingerprint !== undefined && b.fingerprint !== fingerprint) throw changedTranslator();
     if ((manualProvider() || demo?.manual) && (b.manual !== true || b.incremental === true)) throw fail(409,'Запусти перевод синей стрелкой.');
-    const run = useTranslator(engine);
-    const {text,parts} = b.incremental === true
-      ? await translateDraftParts(run, row.left_text, row.left_lang, row.right_lang, store.translationParts(row,fingerprint))
-      : {text:await run(row.left_text,row.left_lang,row.right_lang)};
-    if (activeTranslator().fingerprint !== fingerprint) throw changedTranslator();
-    return store.saveTranslation(id,row.revision,text,parts,fingerprint);
+    return chatJob(row.contact,async signal => {
+      const run = useTranslator(engine,row,signal);
+      try {
+        const {text,parts} = b.incremental === true
+          ? await translateDraftParts(run, row.left_text, row.left_lang, row.right_lang, store.translationParts(row,fingerprint))
+          : {text:await run(row.left_text,row.left_lang,row.right_lang)};
+        if (signal.aborted || activeTranslator().fingerprint !== fingerprint) throw changedTranslator();
+        return store.saveTranslation(id,row.revision,text,parts,fingerprint);
+      } catch (error) {
+        if (signal.aborted) throw fail(409,'В этой переписке ИИ выключен.');
+        throw error;
+      }
+    });
   });
   if (gate) {
     action('/store/cancel', b => gate.cancel(b.ticket));

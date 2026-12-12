@@ -2655,6 +2655,146 @@ test('unread counts incoming WhatsApp and mail once, and only clears through the
   assert.equal(await count(c.id), 1);
 });
 
+test('chat AI lock: blocks private messages, captions, retries and drafts on both channels, not other chats', async t => {
+  const f = await fixture(t);
+  await f.call('/whatsapp/connect',{});
+  await f.call('/email/connect',{ address:'me@example.com' });
+  const c = await f.call('/contacts',{ number:inbound.number,email:'ana@example.com' });
+  const base = '/contacts/'+c.id;
+  const lock = locked => f.call(base+'/ai-lock',{locked});
+  const old = await f.call(base+'/draft',{text:'Привет'});
+  const translated = await f.call('/drafts/'+old.id+'/translate',{revision:old.revision});
+  const error = f.store.inbound({...inbound,providerId:'retry'});
+  f.store.finishIncomingTranslation(error.id,'');
+  await lock(true);
+  await f.call('/messages/'+error.id+'/retry-translation',{},409);
+  await f.call('/drafts/'+old.id+'/send',{revision:translated.revision},409);
+  await f.call('/drafts/'+old.id+'/translate',{revision:translated.revision,manual:true},409);
+  const edited = await f.call('/drafts/'+old.id+'/edit-translation',{revision:translated.revision,text:'Hola Ana'});
+  await f.call('/drafts/'+old.id+'/send',{revision:edited.revision},409);
+  f.hooks.onMessage({...inbound,body:'Private caption',files:[{name:'a.pdf',content:Buffer.from('a')}]});
+  f.emailHooks.onMessage({email:c.email,body:'Private mail',providerId:'mail'});
+  await f.waitForIncoming();
+  const rows = f.store.chat(c.id).messages;
+  assert.equal(rows[0].right_text,'Hola Ana');
+  assert.deepEqual(rows.slice(-2).map(r=>[r.right_text,r.left_text,r.state]),[
+    ['Private caption','','received'],['Private mail','','received']]);
+  assert.equal(rows.at(-2).files[0].name,'a.pdf');
+  const reply = await f.call(base+'/draft',{text:'Sin traducir',previous:{id:old.id,revision:edited.revision}});
+  assert.equal(reply.right_lang,'es');
+  assert.equal(reply.ai_locked,1);
+  await f.call('/drafts/'+reply.id+'/translate',{revision:reply.revision,incremental:true},409);
+  await f.call('/drafts/'+reply.id+'/send',{revision:reply.revision,checkRoute:true});
+  assert.equal(f.mailed[0].body,'Sin traducir');
+  assert.equal(f.sent.length,0);
+  const other = await f.call('/contacts',{number:'+12025550102'});
+  f.hooks.onMessage({...inbound,number:other.number,providerId:'public'});
+  await f.waitForIncoming();
+  assert.deepEqual(f.requests.map(r=>r.message),['Привет','Todo bien!']);
+  await lock(false);
+  f.hooks.onMessage({...inbound,providerId:'unlocked'});
+  await f.waitForIncoming();
+  assert.equal(f.store.chat(c.id).messages.at(-1).left_text,'Всё хорошо!');
+  assert.equal(f.requests.length,3);
+});
+
+test('chat AI lock: WhatsApp group keeps local speech and originals, including a recognition already underway', async t => {
+  const recognition = Promise.withResolvers();
+  const f = await fixture(t,{recognizeVoice:() => recognition.promise});
+  const jid = '123456789@g.us';
+  const c = f.store.enableGroup({jid,name:'School'},'es');
+  const voice = {group:jid,timestamp:Date.now()+5000,voice:true,body:'',providerId:'voice',
+    files:[{name:'voice.ogg',content:Buffer.from('OggS')}]};
+  f.hooks.onMessage(voice);
+  await f.call('/contacts/'+c.id+'/ai-lock',{locked:true});
+  recognition.resolve({text:'Hola, ¿cómo estás?',language:'es'});
+  f.hooks.onExternalMessage({...voice,providerId:'phone'});
+  f.hooks.onMessage({...inbound,group:jid,timestamp:voice.timestamp});
+  await f.waitForIncoming();
+  const rows = f.store.chat(c.id).messages;
+  assert.equal(rows.length,3);
+  assert.equal(rows[0].right_text,'Hola, ¿cómo estás?');
+  assert.equal(rows[1].left_text,'Hola, ¿cómo estás?');
+  assert.equal(rows[2].left_text,'');
+  assert.equal(f.requests.length,0);
+  f.store.disableGroup(c.id);
+  assert.equal(f.store.enableGroup({jid,name:'School'},'es').ai_locked,1);
+});
+
+test('chat AI lock: stops Antigravity work already queued without sending the next prompt', {timeout:5000}, async t => {
+  const agy = antigravityFixture(), started = Promise.withResolvers();
+  const f = await fixture(t,agy);
+  const base = '/translation/antigravity';
+  const {token} = await f.call(base+'/test',{model:'gemini-choice',effort:'high'});
+  await f.call(base+'/finish',{token});
+  const c = await f.call('/contacts',{number:inbound.number});
+  agy.flags.holdPrompt = () => { started.resolve(); return true; };
+  f.hooks.onMessage(inbound);
+  await started.promise;
+  f.hooks.onMessage({...inbound,body:'Private queued text',providerId:'queued'});
+  await f.call('/contacts/'+c.id+'/ai-lock',{locked:true});
+  await f.waitForIncoming();
+  assert.deepEqual(agy.prompts.map(item=>item.message),['Привет, как дела?',inbound.body]);
+  assert.deepEqual(f.store.chat(c.id).messages.map(row=>row.state),['received','received']);
+});
+
+test('Chrome: chat AI lock stays on after reload, sends the original with Enter, and restores translation', {skip:!process.env.BROWSER_DRIVER}, async t => {
+  const {chromium} = await import(process.env.BROWSER_DRIVER);
+  const f = await fixture(t);
+  await f.call('/whatsapp/connect',{});
+  const c = await f.call('/contacts',{number:inbound.number,name:'Ana'});
+  const browser = await chromium.launch({channel:'chrome',headless:true});
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  page.setDefaultTimeout(7500);
+  await page.goto(f.url);
+  const open = () => page.locator('#chat-list').getByText('Ana',{exact:true}).click();
+  const lock = page.locator('#chat-ai-lock');
+  const locked = page.locator('#chat-ai-lock[aria-pressed="true"]');
+  const text = page.locator('#compose-text');
+  await open();
+  await text.fill('Привет');
+  await text.press('Enter');
+  await waitForTranslation(page,'Hola');
+  await lock.click();
+  await locked.waitFor();
+  assert.equal(await page.locator('#compose-preview').isHidden(),true);
+  assert.equal(await text.inputValue(),'Привет');
+  await text.fill('Solo para ti');
+  await page.waitForFunction(() => document.querySelector('#compose-save-status').textContent === 'Черновик сохранён');
+  await page.reload();
+  await open();
+  await locked.waitFor();
+  assert.equal(await text.inputValue(),'Solo para ti');
+  await text.press('Enter');
+  await page.waitForFunction(() => !document.querySelector('#compose-text').value);
+  assert.deepEqual(f.sent,[{number:c.number,body:'Solo para ti'}]);
+  await text.fill('Не переводить');
+  await lock.click();
+  await page.locator('#chat-ai-lock[aria-pressed="false"]').waitFor();
+  assert.equal(await page.locator('#right-lang').inputValue(),'es');
+  const privateDraft = f.store.chat(c.id).messages.find(row=>row.state==='draft');
+  assert.equal(privateDraft.left_text,'Не переводить');
+  assert.equal(privateDraft.ai_locked,1);
+  await page.reload();
+  await open();
+  await page.locator('#compose-text:enabled').waitFor();
+  assert.equal(await text.inputValue(),'Не переводить');
+  await delay(3000);
+  assert.equal(f.requests.length,1);
+  await text.fill('Привет');
+  await waitForTranslation(page,'Hola');
+  assert.equal(f.sent.length,1);
+  await page.locator('#compose-translation').fill('Hola Ana');
+  await lock.click();
+  await locked.waitFor();
+  await lock.click();
+  await page.locator('#chat-ai-lock[aria-pressed="false"]:enabled').waitFor();
+  await waitForTranslation(page,'Hola Ana');
+  assert.equal(f.store.chat(c.id).messages.at(-1).right_text,'Hola Ana');
+  assert.equal(f.requests.length,2);
+});
+
 test('mail and WhatsApp share language preferences; changing channels never retargets a draft', async t => {
   const { call, emailHooks, hooks, sent, mailed, waitForIncoming } = await fixture(t);
   const c = await call('/contacts', { number:inbound.number, name:'Ana' });
@@ -4192,13 +4332,17 @@ test('Chrome: add WhatsApp to an email card and switch the outgoing channel', { 
   assert.deepEqual(await row.locator('.contact-endpoint').allTextContents(),[inbound.number,c.email]);
   await row.click();
   const controls = page.locator('.channel-bar > :visible');
-  for (const width of [1280,900,390]) {
-    await page.setViewportSize({ width,height:740 });
-    const [history,first,last] = await Promise.all([
-      page.locator('.chat-history').boundingBox(),controls.first().boundingBox(),controls.last().boundingBox(),
-    ]);
-    const center = (first.x + last.x + last.width) / 2;
-    assert.ok(Math.abs(center - (history.x + history.width / 2)) <= 1, `Header controls are off-center at ${width}px`);
+  for (const locked of [false,true]) {
+    if (locked) await page.locator('#chat-ai-lock').click();
+    await page.locator(`#chat-ai-lock[aria-pressed="${locked}"]:enabled`).waitFor();
+    for (const width of [1280,900,390]) {
+      await page.setViewportSize({ width,height:740 });
+      const [history,first,last] = await Promise.all([
+        page.locator('.chat-history').boundingBox(),controls.first().boundingBox(),controls.last().boundingBox(),
+      ]);
+      const center = (first.x + last.x + last.width) / 2;
+      assert.ok(Math.abs(center - (history.x + history.width / 2)) <= 1, `Header controls are off-center at ${width}px`);
+    }
   }
 });
 

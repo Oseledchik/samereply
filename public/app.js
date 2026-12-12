@@ -1569,6 +1569,29 @@ for (const [id, prop] of [['chat-name','name'], ['move','lane'], ['left-lang','l
   };
 }
 $('chat-delete').onclick = () => { if (activeContact) openDelete(activeContact); };
+const chatLock = $('chat-ai-lock');
+chatLock.onclick = async () => {
+  const state = composition(), opened = active;
+  if (!activeContact || activeContact.closed || reviewDemo || state.switchingAI || state.pending === 'send') return;
+  const locked = !activeContact.ai_locked;
+  clearTimeout(previewTimer);
+  state.switchingAI = true;
+  showComposePreview();
+  try {
+    if (!locked) {
+      await autosaveDraft(state,opened);
+      if (state.saveFailed) throw new Error(t('Черновик не сохранён. Попробуй ещё раз.'));
+    }
+    await api(`/contacts/${opened}/ai-lock`,{locked});
+    // Unlocking is not a request to translate a private draft already in the editor.
+    state.previewDue = null;
+    state.attemptedVersion = undefined;
+  } catch (error) { if (active === opened) showError(error); }
+  finally {
+    state.switchingAI = false;
+    if (active === opened) await refreshChat();
+  }
+};
 const mergeDialog = $('merge-dialog'), mergeForm = $('merge-form'), mergeOther = $('merge-other');
 let mergeSource, mergeCandidates = [], mergeBusy = false;
 const contactLabel = c => [c.name, c.number, c.email].filter(Boolean).join(' · ');
@@ -1700,7 +1723,7 @@ function messageText(text) {
 const fileUrl = (id, file) => `/api/chats/${id}/files/${file.id}`;
 const matchesComposeRoute = (draft, contact, reply) => draft && contact &&
   draft.channel === (reply?.channel || contact.channel) && (draft.reply_to ?? null) === (reply?.id ?? null) &&
-  draft.left_lang === contact.left_lang && draft.right_lang === contact.right_lang &&
+  draft.left_lang === contact.left_lang && draft.right_lang === contact.right_lang && !!draft.ai_locked === !!contact.ai_locked &&
   draft.address === (draft.channel === 'email' ? contact.email : contact.group_jid || contact.number);
 const confirmedPreview = (state, contact = activeContact) => state?.readyAt === state?.version &&
   matchesComposeRoute(state?.draft, contact, state?.reply);
@@ -1731,8 +1754,8 @@ function selectReply(row) {
 }
 $('clear-reply').onclick = () => selectReply(null);
 const hasComposeContent = state => !!(state?.text.trim() || state?.files.length);
-const directCompose = contact => !!contact?.right_lang && contact.left_lang === contact.right_lang;
-const needsReplyLanguage = (state, contact) => !contact?.right_lang && !!state?.text.trim();
+const directCompose = contact => !!contact?.ai_locked || !!contact?.right_lang && contact.left_lang === contact.right_lang;
+const needsReplyLanguage = (state, contact) => !contact?.ai_locked && !contact?.right_lang && !!state?.text.trim();
 const readyToSend = state => !composingText && !dictation && !state?.pending &&
   hasComposeContent(state) && (directCompose(activeContact) ||
     !!confirmedPreview(state) && (state.previewProvider === undefined || state.previewProvider === previewProvider()));
@@ -1741,7 +1764,7 @@ function schedulePreview() {
   const state = composition();
   if (usesManualAgent() || !chat.open || !activeContact || activeContact.closed || inactiveGroup(activeContact) || document.hidden || composingText || dictation ||
       !hasComposeContent(state) || directCompose(activeContact) || needsReplyLanguage(state, activeContact) ||
-      state.pending || state.attemptedVersion === state.version || !state.previewDue) return;
+      state.pending || state.switchingAI || state.attemptedVersion === state.version || !state.previewDue) return;
   previewTimer = setTimeout(() => {
     if (Date.now() < state.previewDue) schedulePreview();
     else void runComposition(false);
@@ -1776,12 +1799,21 @@ function showComposePreview() {
   draftStatus.hidden = !saveStatus;
   updateReplyPanel(state);
   const direct = directCompose(activeContact);
+  const locked = !!activeContact?.ai_locked;
+  chatLock.hidden = !!reviewDemo || !!activeContact?.closed;
+  chatLock.disabled = !activeContact || !!state?.switchingAI || state?.pending === 'send';
+  chatLock.style.visibility = activeContact ? '' : 'hidden';
+  chatLock.setAttribute('aria-pressed',String(locked));
+  chatLock.title = locked ? t('Без ИИ. Нажми, чтобы снова разрешить перевод в этой переписке.') :
+    t('Не передавать эту переписку ИИ');
+  textBox.placeholder = locked ? t('Сообщение без перевода…') :
+    state?.files.length ? t('Добавить подпись…') : t('Написать на своём языке…');
   const needsLanguage = needsReplyLanguage(state, activeContact);
   const ready = readyToSend(state);
   const blankEdit = ready && !direct && state.previewEdit !== undefined && !state.previewEdit.trim();
   updateReviewTip(ready);
   const arrow = $('create-draft');
-  arrow.disabled = !activeContact || !!activeContact.closed || !!state?.pending || !!dictation ||
+  arrow.disabled = !activeContact || !!activeContact.closed || !!state?.pending || !!state?.switchingAI || !!dictation ||
     composingText || composingTranslation || blankEdit;
   arrow.toggleAttribute('data-ready', ready);
   const title = state?.pending === 'send' ? t('Отправляем…') :
@@ -1796,8 +1828,8 @@ function showComposePreview() {
   if (emojiToggle.disabled) emojiPicker.hidePopover?.();
   showDictation();
   textBox.disabled = !activeContact;
-  textBox.readOnly = state?.pending === 'send';
-  const preview = matchesComposeRoute(state?.preview, activeContact, state?.reply) ? state.preview : null;
+  textBox.readOnly = state?.pending === 'send' || !!state?.switchingAI;
+  const preview = !direct && matchesComposeRoute(state?.preview, activeContact, state?.reply) ? state.preview : null;
   const panel = $('compose-preview');
   panel.hidden = direct || needsLanguage || !hasComposeContent(state) || !preview;
   panel.toggleAttribute('data-ready', ready);
@@ -1849,7 +1881,6 @@ function showComposeFiles() {
     item.append(name, remove);
     return item;
   }));
-  textBox.placeholder = files.length ? t('Добавить подпись…') : t('Написать на своём языке…');
 }
 const canAttach = () => (!reviewDemo || reviewDemo.files) && chat.open && !$('compose-attach').disabled;
 function stagePickedFile(files) {
@@ -2169,7 +2200,7 @@ function messageRow(row, reply, previous) {
       original.prepend(voicePlayer(url, previous));
       original.append(newTabLink(t('Открыть аудио'), url, 'attachment-link voice-open'));
     }
-    const voiceError = row.voice_state === 'recognize_error', translateError = row.voice_state === 'translate_error';
+    const voiceError = row.voice_state === 'recognize_error', translateError = !activeContact.ai_locked && row.voice_state === 'translate_error';
     const detail = ({ recognizing:t('Распознаём речь…'), recognize_error:t('Не удалось распознать речь.'),
       unavailable:t('Не удалось скачать голосовое. Оригинал можно проверить в WhatsApp.') })[row.voice_state];
     if (detail) original.append(el('small', detail));
@@ -2185,10 +2216,10 @@ function messageRow(row, reply, previous) {
     finishOriginal(original);
     return node;
   }
-  const showLeft = outgoing || row.left_text || ['translating','translate_error'].includes(row.state);
+  const showLeft = outgoing || row.left_text || !activeContact.ai_locked && ['translating','translate_error'].includes(row.state);
   const a = showLeft ? bubble(left, row.left_text.trim() ? row.left_text : (outgoing && row.files?.length ? t('Файл без подписи') :
     row.state === 'translating' ? t('Переводим…') : row.state === 'translate_error' ? t('Не удалось перевести') : '')) : null;
-  if (row.state === 'translate_error' && !activeContact?.closed && !inactiveGroup(activeContact)) a.append(button(t('Повторить перевод'),
+  if (row.state === 'translate_error' && !activeContact.ai_locked && !activeContact.closed && !inactiveGroup(activeContact)) a.append(button(t('Повторить перевод'),
     e => void execute(e.currentTarget, () => api(`/messages/${row.id}/retry-translation`, {}))));
   function attachments(piece) {
     if (row.files?.length) {
@@ -2213,7 +2244,7 @@ function messageRow(row, reply, previous) {
     if (row.subject) b.insertBefore(el('small', row.subject, 'mail-subject'), b.querySelector('p'));
     if (row.mail_notice === 'oversized') b.append(el('small', t('Письмо слишком большое. Открой оригинал в почте.')));
     if (row.mail_notice === 'unreadable') b.append(el('small', t('Не удалось прочитать письмо. Открой оригинал в почте.')));
-    if (!outgoing && row.right_lang && row.right_lang !== row.left_lang && row.right_text.length > maxIncomingTranslationChars) {
+    if (!outgoing && !activeContact.ai_locked && row.right_lang && row.right_lang !== row.left_lang && row.right_text.length > maxIncomingTranslationChars) {
       b.append(el('small', t('Оригинал сохранён целиком. Сообщение слишком длинное для перевода в SameReply.')));
     }
     attachments(b);
@@ -2370,7 +2401,7 @@ function restoreComposition(rows, listedFiles) {
         if (draft.right_text || !draft.left_text.trim()) {
           state.preview = draft;
           state.readyAt = state.version;
-        } else state.previewDue = Date.now() + previewIntervalMs;
+        } else if (!activeContact.ai_locked && !draft.ai_locked) state.previewDue = Date.now() + previewIntervalMs;
         showComposeFiles();
       }
     }
@@ -2471,7 +2502,7 @@ async function refreshChat(forceScroll = false) {
       }
       if (row.id === current.firstUnread) place('unread', unreadDivider,getLanguage());
       const reply = originals.get(row.reply_to);
-      place(row.id, previous => messageRow(row, reply, previous), JSON.stringify([row,c.closed,c.group_since,getLanguage(),manualName()]));
+      place(row.id, previous => messageRow(row, reply, previous), JSON.stringify([row,c.closed,c.group_since,c.ai_locked,getLanguage(),manualName()]));
     }
     const currentPair = languagePair(c);
     if (hasExchange && currentPair && currentPair !== lastPair) {
@@ -2506,7 +2537,7 @@ async function runComposition(manual) {
   const canPreview = () => !composingText && (manual || (!document.hidden && state?.previewDue &&
     state.previewDue <= Date.now() &&
     state.attemptedVersion !== state.version));
-  if (!chat.open || !activeContact || activeContact.closed || inactiveGroup(activeContact) || state?.pending || dictation || !hasComposeContent(state) || !canPreview()) return;
+  if (!chat.open || !activeContact || activeContact.closed || inactiveGroup(activeContact) || state?.pending || state?.switchingAI || dictation || !hasComposeContent(state) || !canPreview()) return;
   const contact = activeContact;
   const direct = directCompose(contact);
   if (needsReplyLanguage(state, activeContact)) {
@@ -2519,7 +2550,7 @@ async function runComposition(manual) {
   const sending = manual && readyToSend(state);
   if (sending && (composingTranslation || !direct && state.previewEdit !== undefined && !state.previewEdit.trim())) return;
   if (!manual && readyToSend(state)) return;
-  const usablePreview = () => hasComposeContent(state) && provider === previewProvider() &&
+  const usablePreview = () => !state.switchingAI && hasComposeContent(state) && provider === previewProvider() &&
     (state.version === version || (text.trim() && state.text.startsWith(text)));
   state.attemptedVersion = version;
   state.previewDue = null;
@@ -2555,7 +2586,7 @@ async function runComposition(manual) {
       }
     }
   } catch (error) {
-    if (active === opened && state.version === version) showError(error);
+    if (active === opened && state.version === version && !state.switchingAI && !(activeContact?.ai_locked && !sending)) showError(error);
   } finally {
     state.pending = null;
     if (active === opened) { showComposePreview(); await refreshChat(sending); schedulePreview(); }

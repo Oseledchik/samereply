@@ -26,7 +26,9 @@ function simulateOlderBackup(path) {
   try {
     archive.exec(`
       ALTER TABLE messages DROP COLUMN mail_notice;
+      ALTER TABLE messages DROP COLUMN ai_locked;
       ALTER TABLE contacts DROP COLUMN left_lang_manual;
+      ALTER TABLE contacts DROP COLUMN ai_locked;
       DROP TABLE address_book;
     `);
   } finally { archive.close(); }
@@ -43,6 +45,31 @@ const codec = {
     return Buffer.concat([cipher.update(bytes.subarray(16)),cipher.final()]).toString();
   },
 };
+
+test('chat AI lock: merge, archive, restart and restore of a pre-lock backup keep the stricter setting', async t => {
+  const root = temp(t), profile = join(root,'profile'), archive = join(root,'old.dialog-backup');
+  await prepareWorkspace(profile,null,codec);
+  let store = openStore(workspaceFile(profile));
+  const a = store.createContact('+12025550101','Ana',null,'es');
+  const b = store.createContact(null,'Ana','ana@example.com','es');
+  store.close();
+  await exportWorkspace(profile,archive);
+  simulateOlderBackup(archive);
+  store = openStore(workspaceFile(profile));
+  store.setAILocked(b.id,true);
+  const merged = store.mergeContacts(a.id,b.id);
+  assert.equal(store.aiLocked(merged.id),true);
+  store.exit(merged.id,'completed');
+  const next = store.createContact(a.number,'Ana');
+  assert.equal(next.ai_locked,1);
+  store.close();
+  await restoreWorkspace(profile,archive);
+  store = openStore(workspaceFile(profile));
+  try {
+    assert.equal(store.aiLocked(a.id),true);
+    assert.equal(store.aiLocked(b.id),true);
+  } finally { store.close(); }
+});
 
 test('Workspace imports an active WAL snapshot once and a portable backup restores without credentials', async t => {
   const root = temp(t), legacy = join(root,'legacy'), profile = join(root,'profile'), clean = join(root,'clean');

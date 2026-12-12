@@ -7,7 +7,7 @@ import { detectLanguage } from './detect-language.mjs';
 
 export { languages };
 const validLanguage = value => typeof value === 'string' && Object.hasOwn(languages, value);
-export const outgoingText = row => row.left_lang === row.right_lang ? row.left_text : row.right_text;
+export const outgoingText = row => row.ai_locked || row.left_lang === row.right_lang ? row.left_text : row.right_text;
 export const fail = (status, message) => Object.assign(new Error(message), { status });
 export const isGroupJid = value => typeof value === 'string' && /^\d+(?:-\d+)?@g\.us$/.test(value);
 export function required(value, limit, label) {
@@ -36,7 +36,7 @@ const contactSchema = `(
   closed TEXT CHECK(closed IN ('completed','cancelled')), closed_at INTEGER,
   channel_pin TEXT CHECK(channel_pin IN ('whatsapp','email')),
   read_through INTEGER NOT NULL DEFAULT 0, left_lang_manual INTEGER NOT NULL DEFAULT 0,
-  group_jid TEXT UNIQUE, group_since INTEGER,
+  group_jid TEXT UNIQUE, group_since INTEGER, ai_locked INTEGER NOT NULL DEFAULT 0,
   CHECK((group_jid IS NULL AND (number IS NOT NULL OR email IS NOT NULL)) OR
         (group_jid IS NOT NULL AND number IS NULL AND email IS NULL AND closed IS NULL))
 )`;
@@ -113,12 +113,15 @@ export function openStore(file, initialPrimaryLanguage) {
     } catch (error) { db.exec('ROLLBACK'); throw error; }
     finally { db.exec('PRAGMA foreign_keys = ON'); }
   }
+  if (!all('PRAGMA table_info(contacts)').some(column => column.name === 'ai_locked')) {
+    db.exec('ALTER TABLE contacts ADD COLUMN ai_locked INTEGER NOT NULL DEFAULT 0');
+  }
   db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS active_phone ON contacts(number) WHERE closed IS NULL;
     CREATE UNIQUE INDEX IF NOT EXISTS active_email ON contacts(email) WHERE closed IS NULL;`);
   const messageColumns = new Set(all('PRAGMA table_info(messages)').map(column => column.name));
   for (const [column, type] of Object.entries({ channel:"TEXT NOT NULL DEFAULT 'whatsapp'", address:'TEXT', subject:'TEXT', mail_id:'TEXT',
     mail_refs:'TEXT', missing_files:'INTEGER NOT NULL DEFAULT 0', external:'INTEGER NOT NULL DEFAULT 0', reply_to:'TEXT',
-    voice_state:'TEXT', mail_notice:'TEXT', group_sender:'TEXT', group_participant:'TEXT' })) {
+    voice_state:'TEXT', mail_notice:'TEXT', group_sender:'TEXT', group_participant:'TEXT', ai_locked:'INTEGER NOT NULL DEFAULT 0' })) {
     if (!messageColumns.has(column)) db.exec(`ALTER TABLE messages ADD COLUMN ${column} ${type}`);
   }
   if (!messageColumns.has('seen')) {
@@ -161,6 +164,17 @@ export function openStore(file, initialPrimaryLanguage) {
   const routeFor = c => c.group_jid ? 'whatsapp' : c.channel_pin || one("SELECT channel FROM messages WHERE contact=? AND direction='in' ORDER BY created DESC LIMIT 1", c.id)?.channel || (c.number ? 'whatsapp' : 'email');
   const addressFor = (c, channel) => channel === 'email' ? c.email : c.group_jid || c.number;
   const assertOpen = c => { if (c.closed) throw fail(409, 'Переписка закрыта и доступна только в архиве.'); };
+  const aiLocked = id => !!contact(id).ai_locked;
+  function requireAI(row) {
+    if (row.ai_locked || aiLocked(row.contact)) throw fail(409,'В этой переписке ИИ выключен.');
+  }
+  function setAILocked(id, locked) {
+    run('UPDATE contacts SET ai_locked=? WHERE id=?', Number(locked), id);
+    if (!locked) return;
+    // Keep originals, but ignore replies from translation requests already in flight.
+    run("UPDATE messages SET state='received' WHERE contact=? AND state='translating'",id);
+    run("UPDATE messages SET voice_state='ready' WHERE contact=? AND voice_state='translating'",id);
+  }
   const groupContact = (jid, timestamp = Number.MAX_SAFE_INTEGER) => one('SELECT * FROM contacts WHERE group_jid=? AND group_since<=?',jid,timestamp);
   const languageDefaults = validLanguage(initialPrimaryLanguage) ? { ...defaultLanguagePreferences,primary:initialPrimaryLanguage } : defaultLanguagePreferences;
   const languagePreferences = () => JSON.parse(one("SELECT value FROM settings WHERE name='language_preferences'")?.value ?? 'null') ||
@@ -203,10 +217,10 @@ export function openStore(file, initialPrimaryLanguage) {
       if (!number && previous.number && !one('SELECT id FROM contacts WHERE closed IS NULL AND number=?', previous.number)) number = previous.number;
     }
     const { primary, fluent } = languagePreferences();
-    run('INSERT INTO contacts(id,number,email,name,lane,created,left_lang,right_lang,left_lang_manual) VALUES (?,?,?,?,?,?,?,?,?)', id,
+    run('INSERT INTO contacts(id,number,email,name,lane,created,left_lang,right_lang,left_lang_manual,ai_locked) VALUES (?,?,?,?,?,?,?,?,?,?)', id,
       number, email, (preferName && name) || previous?.name || name, one('SELECT id FROM lanes ORDER BY pos LIMIT 1').id, Date.now(),
       previous?.right_lang || previous?.left_lang_manual ? previous.left_lang : fluent.includes(otherLanguage) ? otherLanguage : primary,
-      previous?.right_lang || otherLanguage, previous?.left_lang_manual || 0);
+      previous?.right_lang || otherLanguage, previous?.left_lang_manual || 0, previous?.ai_locked || 0);
     return contact(id);
   }
   function draftAt(id, revision) {
@@ -241,7 +255,9 @@ export function openStore(file, initialPrimaryLanguage) {
     if (row.channel === 'whatsapp' && !row.provider_id) throw fail(409, 'Не найден оригинал сообщения в WhatsApp.');
     return row;
   }
-  function assertDraftRoute(row, current) {
+  function assertDraftRoute(row, current, localEdit = false) {
+    // A local edit can finish saving after a lock change; never send across that change.
+    if (!localEdit && row.ai_locked !== current.ai_locked) throw fail(409,'Черновик уже изменился или отправлен.');
     const channel = replyTarget(current, row.reply_to)?.channel ?? routeFor(current);
     if (row.channel !== channel || row.left_lang !== current.left_lang || row.right_lang !== current.right_lang ||
         row.address !== addressFor(current, row.channel)) throw fail(409, 'Канал или язык изменился. Сначала обнови предпросмотр.');
@@ -278,6 +294,12 @@ export function openStore(file, initialPrimaryLanguage) {
   }
   return {
     close: () => db.close(),
+    aiLocked, requireAI,
+    setAILocked(id, locked) {
+      assertOpen(contact(id));
+      if (typeof locked !== 'boolean') throw fail(400,'Запрос не распознан.');
+      transaction(() => setAILocked(id,locked));
+    },
     trackDailySends(now = () => new Date()) {
       db.function('send_day', () => {
         const date = now();
@@ -463,6 +485,7 @@ export function openStore(file, initialPrimaryLanguage) {
         run('DELETE FROM contacts WHERE id=?', otherCard.id);
         run('UPDATE contacts SET name=?, number=?, email=? WHERE id=?',
           name, winner.number || otherCard.number, winner.email || otherCard.email, winner.id);
+        if (winner.ai_locked || otherCard.ai_locked) setAILocked(winner.id,true);
         return { id:winner.id, removed:otherCard.id };
       });
     },
@@ -537,13 +560,13 @@ export function openStore(file, initialPrimaryLanguage) {
       const text = draftText(body, !!attachments.length);
       transaction(() => {
         if (existing) {
-          run(`UPDATE messages SET left_text=?,right_text='',left_lang=?,right_lang=?,channel=?,address=?,reply_to=?,revision=revision+1 WHERE id=?`,
-            text, c.left_lang, c.right_lang, channel, addressFor(c, channel), replyTo, id);
+          run(`UPDATE messages SET left_text=?,right_text='',left_lang=?,right_lang=?,ai_locked=?,channel=?,address=?,reply_to=?,revision=revision+1 WHERE id=?`,
+            text, c.left_lang, c.right_lang, c.ai_locked, channel, addressFor(c, channel), replyTo, id);
           run('DELETE FROM message_files WHERE message=?', id);
         } else {
-          run(`INSERT INTO messages(id,contact,direction,left_text,right_text,left_lang,right_lang,state,created,channel,address,reply_to)
-            VALUES (?,?,'out',?,'',?,?,'draft',?,?,?,?)`, id, c.id, text,
-            c.left_lang, c.right_lang, recordTime(c.id), channel, addressFor(c, channel), replyTo);
+          run(`INSERT INTO messages(id,contact,direction,left_text,right_text,left_lang,right_lang,ai_locked,state,created,channel,address,reply_to)
+            VALUES (?,?,'out',?,'',?,?,?,'draft',?,?,?,?)`, id, c.id, text,
+            c.left_lang, c.right_lang, c.ai_locked, recordTime(c.id), channel, addressFor(c, channel), replyTo);
         }
         for (const file of attachments) {
           run('INSERT INTO message_files(message,file) VALUES (?,?)', id, file.id || saveFile(c.id, file, 0).id);
@@ -569,7 +592,7 @@ export function openStore(file, initialPrimaryLanguage) {
     delivery(row, checkRoute = false) {
       const c = contact(row.contact);
       if (c.group_jid && !c.group_since) throw fail(409,'Группа отключена в SameReply.');
-      if (checkRoute || row.reply_to) assertDraftRoute(row, c);
+      if (checkRoute || row.reply_to || row.ai_locked !== c.ai_locked) assertDraftRoute(row, c);
       const target = replyTarget(c, row.reply_to);
       const address = row.address || addressFor(c, row.channel);
       if (!address || address !== addressFor(c, row.channel)) throw fail(409, 'Адрес изменился. Создай новый черновик.');
@@ -589,6 +612,7 @@ export function openStore(file, initialPrimaryLanguage) {
     },
     saveTranslation(id, revision, translation, parts, fingerprint) {
       const row = draftAt(id, revision);
+      requireAI(row);
       transaction(() => {
         run('UPDATE messages SET right_text=?, revision=revision+1 WHERE id=?', required(translation, 16000, 'Перевод'), id);
         if (parts) run('INSERT OR REPLACE INTO draft_translations VALUES (?, ?, ?, ?)', id, row.left_lang, row.right_lang, JSON.stringify({fingerprint,parts}));
@@ -598,7 +622,7 @@ export function openStore(file, initialPrimaryLanguage) {
     },
     editTranslation(id, revision, text) {
       const row = draftAt(id, revision);
-      assertDraftRoute(row, contact(row.contact));
+      assertDraftRoute(row, contact(row.contact), true);
       if (!row.right_text || row.left_lang === row.right_lang) throw fail(409, 'Сначала подготовь сообщение на языке собеседника.');
       if (typeof text !== 'string' || !text.trim() || text.length > 16000) throw fail(400, 'Перевод: от 1 до 16000 символов.');
       run('UPDATE messages SET right_text=?, revision=revision+1 WHERE id=?', text, id);
@@ -606,7 +630,8 @@ export function openStore(file, initialPrimaryLanguage) {
     },
     claim(id, revision, providerId, checkRoute = false) {
       const row = draftAt(id, revision);
-      if (checkRoute || row.reply_to) assertDraftRoute(row, contact(row.contact));
+      const c = contact(row.contact);
+      if (checkRoute || row.reply_to || row.ai_locked !== c.ai_locked) assertDraftRoute(row, c);
       const files = draftFiles(id);
       if (!outgoingText(row) && (row.left_text.trim() || !files.length)) throw fail(409, 'Сначала подготовь сообщение на языке собеседника.');
       transaction(() => {
@@ -681,13 +706,13 @@ export function openStore(file, initialPrimaryLanguage) {
         if (!c.right_lang && text) setDetectedLanguage(c, detectLanguage(text.slice(0,4000)));
         const right = selectedGroup && text ? detectLanguage(text.slice(0,4000)) || c.right_lang : c.right_lang;
         const left = selectedGroup && languagePreferences().fluent.includes(right) ? right : c.left_lang;
-        const translate = !voice && text && text.length <= maxIncomingTranslationChars && right && right !== left;
+        const translate = !c.ai_locked && !voice && text && text.length <= maxIncomingTranslationChars && right && right !== left;
         const changed = run(`INSERT INTO messages(id,contact,direction,left_text,right_text,left_lang,right_lang,state,provider_id,created,
-          channel,address,subject,mail_id,mail_refs,missing_files,voice_state,mail_notice,group_sender,group_participant)
-          VALUES (?,?,'in','',?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(contact,provider_id) DO NOTHING`,
+          channel,address,subject,mail_id,mail_refs,missing_files,voice_state,mail_notice,group_sender,group_participant,ai_locked)
+          VALUES (?,?,'in','',?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(contact,provider_id) DO NOTHING`,
         id, c.id, text, left, right, translate ? 'translating' : 'received', providerId, recordTime(c.id),
           channel, address, subject, mailId, references, missing, voice ? accepted.length ? 'recognizing' : 'unavailable' : null,
-        mailNotice || null, selectedGroup ? sender : null, selectedGroup ? participant || null : null).changes;
+        mailNotice || null, selectedGroup ? sender : null, selectedGroup ? participant || null : null,c.ai_locked).changes;
         if (!changed) return null;
         for (const file of accepted) run('INSERT INTO message_files(message,file) VALUES (?,?)', id, saveFile(c.id, file).id);
         return message(id);
@@ -704,16 +729,17 @@ export function openStore(file, initialPrimaryLanguage) {
       const text = receivedText(body, accepted.length > 0 || missing > 0);
       return transaction(() => {
         const id = randomUUID();
-        run(`INSERT INTO messages(id,contact,direction,left_text,right_text,left_lang,right_lang,state,provider_id,created,channel,address,external,missing_files,voice_state)
-          VALUES (?,?,'out',?,'',?,?,'sent',?,?,'whatsapp',?,1,?,?)`,
+        run(`INSERT INTO messages(id,contact,direction,left_text,right_text,left_lang,right_lang,state,provider_id,created,channel,address,external,missing_files,voice_state,ai_locked)
+          VALUES (?,?,'out',?,'',?,?,'sent',?,?,'whatsapp',?,1,?,?,?)`,
         id, c.id, text, voice ? c.left_lang : detectLanguage(text.slice(0,4000)), voice ? c.right_lang : '',
-        providerId, recordTime(c.id), addressFor(c,'whatsapp'), missing, voice ? accepted.length ? 'recognizing' : 'unavailable' : null);
+        providerId, recordTime(c.id), addressFor(c,'whatsapp'), missing, voice ? accepted.length ? 'recognizing' : 'unavailable' : null,c.ai_locked);
         for (const file of accepted) run('INSERT INTO message_files(message,file) VALUES (?,?)', id, saveFile(c.id, file).id);
         return message(id);
       });
     },
     startIncomingTranslation(id) {
       const row = message(id);
+      requireAI(row);
       if (row.direction !== 'in' || row.state !== 'translate_error') throw fail(409, 'Повторный перевод сейчас недоступен.');
       run("UPDATE messages SET state='translating' WHERE id=?", id);
       return row;
@@ -731,7 +757,7 @@ export function openStore(file, initialPrimaryLanguage) {
       if (!file) throw fail(404, 'Аудиозапись не найдена.');
       return Buffer.from(file.content);
     },
-    finishVoiceRecognition(id, result) {
+    finishVoiceRecognition(id, result, allowTranslation = true) {
       return transaction(() => {
         const row = one("SELECT * FROM messages WHERE id=? AND voice_state='recognizing'", id);
         if (!row) return;
@@ -746,7 +772,7 @@ export function openStore(file, initialPrimaryLanguage) {
         if (inbound && !row.right_lang) setDetectedLanguage(c, source);
         const target = inbound ? (!row.right_lang ? c.left_lang : row.left_lang) :
           source === row.left_lang ? row.right_lang : row.left_lang;
-        const translate = !!(source && target && source !== target);
+        const translate = allowTranslation && !row.ai_locked && !c.ai_locked && !!(source && target && source !== target);
         run('UPDATE messages SET left_text=?, right_text=?, left_lang=?, right_lang=?, voice_state=? WHERE id=?',
           inbound ? '' : text, inbound ? text : '', inbound ? target : source, inbound ? source : target,
           translate ? 'translating' : 'ready', id);
@@ -761,6 +787,7 @@ export function openStore(file, initialPrimaryLanguage) {
     retryVoice(id) {
       const row = message(id);
       assertOpen(contact(row.contact));
+      if (row.voice_state === 'translate_error') requireAI(row);
       const next = { recognize_error:'recognizing', translate_error:'translating' }[row.voice_state];
       if (!next) throw fail(409, 'Повторная обработка голосового сейчас недоступна.');
       run('UPDATE messages SET voice_state=? WHERE id=?', next, id);

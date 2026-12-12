@@ -34,10 +34,10 @@ export function agentSelection({ preference,getSetting,setSetting,translateDraft
       setSetting(preference,JSON.stringify(checked.selection));
       forgetCheck();
     },
-    async translate(text,from,to,context) {
+    async translate(text,from,to,context,signal) {
       const selection = status();
       if (!selection) throw fail(503,'Сначала выбери модель переводчика.');
-      return (await translateDraft(selection,text,from,to,context)).text;
+      return (await translateDraft(selection,text,from,to,context,signal)).text;
     },
   };
 }

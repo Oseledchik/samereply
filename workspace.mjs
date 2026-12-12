@@ -36,6 +36,9 @@ function copyBusiness(source, target, mode) {
     const copied = importedTables.has('address_book') ? [...tables,'address_book'] : tables;
     db.exec('BEGIN IMMEDIATE');
     try {
+      // Restoring older history must not opt a protected conversation back into AI.
+      if (mode === 'restore') db.exec(`CREATE TEMP TABLE locked_chats AS
+        SELECT id,number,email,group_jid FROM main.contacts WHERE ai_locked=1`);
       db.exec('DELETE FROM main.address_book');
       for (const table of [...tables].reverse()) db.exec(`DELETE FROM main.${table}`);
       for (const table of copied) {
@@ -50,7 +53,11 @@ function copyBusiness(source, target, mode) {
         db.exec(`INSERT INTO main.${table} (${fields}) SELECT ${fields} FROM imported.${table}`);
       }
       // A backup can restore conversation history, but must not opt a device into translating groups.
-      if (mode === 'restore') db.exec('UPDATE main.contacts SET group_since=NULL WHERE group_jid IS NOT NULL');
+      if (mode === 'restore') db.exec(`
+        UPDATE main.contacts SET group_since=NULL WHERE group_jid IS NOT NULL;
+        UPDATE main.contacts SET ai_locked=1 WHERE id IN (SELECT id FROM locked_chats)
+          OR number IN (SELECT number FROM locked_chats) OR email IN (SELECT email FROM locked_chats)
+          OR group_jid IN (SELECT group_jid FROM locked_chats);`);
       db.exec(`DELETE FROM main.settings WHERE name IN (${preferenceNames});
         INSERT INTO main.settings (name,value) SELECT name,value FROM imported.settings WHERE name IN (${preferenceNames});`);
       const setting = (schema,name) => db.prepare(`SELECT value FROM ${schema}.settings WHERE name=?`).get(name)?.value;

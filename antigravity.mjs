@@ -145,7 +145,7 @@ export function createAntigravityTranslation({ getSetting,setSetting,binary = 'a
     if (modelOption(options)?.currentValue !== model) throw unavailable();
     return { choice,options };
   }
-  async function translateDraft({ model,effort }, text,from,to) {
+  async function translateDraft({ model,effort }, text,from,to,_context,signal) {
     const { policy,skills } = await readRules();
     return withAgent(async (bridge,session) => {
       const { choice,options } = await selectModel(bridge,session,model);
@@ -165,6 +165,7 @@ export function createAntigravityTranslation({ getSetting,setSetting,binary = 'a
           if (response.length > 100_000) bridge.abort(unavailable());
         }
       });
+      signal?.throwIfAborted();
       const result = await bridge.call('session/prompt',{ sessionId:session.sessionId,prompt:[{ type:'text',text:JSON.stringify({
         task:'Translate only the draft. Keep URLs and placeholders unchanged. Return only JSON with the string field translation.',
         policy,skills,from:languages[from],to:languages[to],message:text,
@@ -175,7 +176,7 @@ export function createAntigravityTranslation({ getSetting,setSetting,binary = 'a
       catch { throw unavailable(); }
       if (typeof translation !== 'string' || !translation.trim() || translation.length > 16000) throw unavailable();
       return { text:translation.trim(),name:choice.name };
-    });
+    },{signal});
   }
   const selection = agentSelection({preference,getSetting,setSetting,translateDraft});
   const models = (_,session) => values(modelOption(session.configOptions)).map(({value,name}) => ({ id:value,name }));

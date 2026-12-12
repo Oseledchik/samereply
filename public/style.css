@@ -330,6 +330,9 @@ dialog::backdrop { background:#050a12ba; overflow:hidden; overscroll-behavior:co
 .channel-bar .button { white-space:normal; line-height:1.2; }
 .channel-bar .channel-action { gap:3px; min-inline-size:29px; font-size:14px; line-height:1; }
 .channel-action .channel-icon { inline-size:14px; block-size:14px; }
+#chat-ai-lock[aria-pressed="true"] { color:var(--brand-mint); background:#18312e; border-color:#47796f; }
+#chat-ai-lock[aria-pressed="false"] .locked,#chat-ai-lock[aria-pressed="true"] .unlocked { display:none; }
+#chat-ai-lock span { font-size:12px; white-space:nowrap; }
 .channel-switch { position:relative; display:grid; place-items:center; color:var(--muted); }
 .channel-switch > [aria-hidden] { position:absolute; pointer-events:none; }
 .channel-switch #chat-channel { appearance:none; inline-size:29px; color:transparent; cursor:pointer; }
