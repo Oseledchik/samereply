@@ -4179,7 +4179,7 @@ test('Chrome: add WhatsApp to an email card and switch the outgoing channel', { 
   assert.equal(await addresses.getAttribute('data-route'),'whatsapp');
   await page.locator('#compose-text').fill('This goes to WhatsApp.');
   await page.getByRole('button', { name:'Отправить', exact:true }).click();
-  await page.getByText('This goes to WhatsApp.', { exact:true }).waitFor();
+  await page.locator('#messages').getByText('This goes to WhatsApp.', { exact:true }).waitFor();
   assert.deepEqual(f.sent,[{ number:inbound.number, body:'This goes to WhatsApp.' }]);
   assert.equal(f.mailed.length,0);
   await page.getByRole('button',{ name:'Закрыть переписку' }).click();
