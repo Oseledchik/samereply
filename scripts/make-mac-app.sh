@@ -37,6 +37,8 @@ if [[ "$target" == --dev ]]; then
 fi
 dist="$project/node_modules/electron/dist"
 if [[ "$target" == --app-store ]]; then
+  build_number="${SAMEREPLY_MAS_BUILD:-1}"
+  [[ "$build_number" =~ ^[1-9][0-9]{0,3}$ ]] || { echo "Expected a positive Mac App Store build number (1-9999)." >&2; exit 1; }
   archive="$(node -e 'const { downloadArtifact } = require("@electron/get");
     downloadArtifact({ version:require("electron/package.json").version, artifactName:"electron",
       platform:"mas", arch:"arm64", checksums:require("./node_modules/electron/checksums.json") })
@@ -93,6 +95,18 @@ mv "$app/Contents/MacOS/Electron" "$app/Contents/MacOS/SameReply"
   -c "Set :CFBundleVersion $version" -c "Set :CFBundleShortVersionString $version" \
   -c 'Set :CFBundleIconFile SameReply.icns' \
   -c 'Set :NSMicrophoneUsageDescription SameReply uses the microphone only for dictation.' "$plist"
+if [[ "$target" == --app-store ]]; then
+  # Only modify our disposable copy, not the Electron cache or the desktop app.
+  rm -rf -- "$app/Contents/Library/LoginItems/Electron Login Helper.app"
+  rm -f -- "$resources/default_app.asar" "$resources/electron.icns"
+  for key in NSCameraUsageDescription NSAudioCaptureUsageDescription NSBluetoothAlwaysUsageDescription NSBluetoothPeripheralUsageDescription ElectronAsarIntegrity NSAppTransportSecurity; do
+    if "$buddy" -c "Print :$key" "$plist" >/dev/null 2>&1; then "$buddy" -c "Delete :$key" "$plist"; fi
+  done
+  "$buddy" -c "Set :CFBundleVersion $build_number" \
+    -c 'Set :LSApplicationCategoryType public.app-category.social-networking' \
+    -c 'Add :NSAppTransportSecurity dict' \
+    -c 'Add :NSAppTransportSecurity:NSAllowsLocalNetworking bool true' "$plist"
+fi
 for framework in "$app/Contents/Frameworks"/*.framework; do
   codesign --force --sign - "$framework"
 done
@@ -111,6 +125,10 @@ for helper in "$app/Contents/Frameworks"/Electron\ Helper*.app; do
   mv "$helper/Contents/MacOS/$executable" "$helper/Contents/MacOS/$name"
   "$buddy" -c "Set :CFBundleName $name" -c "Add :CFBundleDisplayName string $name" \
     -c "Add :CFBundleExecutable string $name" -c "Set :CFBundleIdentifier $identifier" "$info"
+  if [[ "$target" == --app-store ]]; then
+    plutil -replace CFBundleVersion -string "$build_number" "$info"
+    plutil -replace CFBundleShortVersionString -string "$version" "$info"
+  fi
   mv "$helper" "$helper_target"
   codesign --force --sign - "$helper_target"
 done
