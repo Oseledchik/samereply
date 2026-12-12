@@ -381,7 +381,9 @@ test('Chrome: Mac App Store countdown cancels safely, pauses for code entry and 
   const box = page.locator('#compose-text'), arrow = page.locator('#create-draft');
   await box.fill('Мой ответ');
   await arrow.click();
-  await page.getByText('Купить за 4,99 €').waitFor();
+  await page.getByRole('dialog',{name:'Нравится SameReply?'}).waitFor();
+  await page.getByRole('button',{name:'Поддержать разработчика за 4,99 €'}).waitFor();
+  assert.equal(await page.locator('#delay-terms').isVisible(),false);
   await page.getByText('Отменить отправку').click();
   assert.equal(await box.inputValue(),'Мой ответ');
   await arrow.click();

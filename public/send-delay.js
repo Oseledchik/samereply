@@ -21,6 +21,7 @@ export function createSendDialog(api) {
   const buy = $('delay-buy'), redeem = $('delay-redeem'), restore = $('delay-restore');
   const close = $('delay-close'), cancelButton = $('delay-cancel');
   const progress = $('delay-progress'), count = $('delay-count');
+  const title = $('delay-title'), productName = title.textContent;
   let current;
 
   function cancel() {
@@ -42,8 +43,9 @@ export function createSendDialog(api) {
 
   function renderStore(state,message) {
     if (current !== state || state.dispatching) return;
+    title.textContent = state.owned ? productName : t('Нравится SameReply?');
     $('delay-offer').hidden = !!state.owned;
-    buy.textContent = state.price ? t('Купить за {0}',state.price) : t('Разовая покупка');
+    buy.textContent = state.price ? t('Поддержать разработчика за {0}',state.price) : t('Поддержать разработчика');
     buy.disabled = state.busy || !state.price;
     redeem.disabled = restore.disabled = state.busy;
     status.textContent = message;
@@ -80,7 +82,7 @@ export function createSendDialog(api) {
   function show(state) {
     current = state;
     $('delay-footer').hidden = !state.ticket;
-    $('delay-detail').hidden = false;
+    $('delay-terms').hidden = !!state.ticket;
     result.hidden = true;
     close.disabled = false;
     renderStore(state,'');
@@ -98,14 +100,18 @@ export function createSendDialog(api) {
       if (document.hidden || !dialog.open || !state.valid()) return cancel();
       const left = Math.ceil(end-performance.now());
       if (left <= 0) { void dispatch(state); return; }
-      count.textContent = t('Ваше сообщение отправится через {0} с.',Math.ceil(left/1000));
+      const seconds = Math.ceil(left/1000);
+      count.textContent = seconds === 1 ? t('Ваше сообщение отправится через 1 секунду')
+        : seconds <= 4 ? t('Ваше сообщение отправится через {0} секунды',seconds)
+        : t('Ваше сообщение отправится через {0} секунд',seconds);
       progress.value = left;
       state.timer = setTimeout(tick,Math.min(100,left));
     }
     tick();
   }
   function displayResult(label,kind) {
-    $('delay-footer').hidden = $('delay-offer').hidden = $('delay-detail').hidden = status.hidden = true;
+    title.textContent = productName;
+    $('delay-footer').hidden = $('delay-offer').hidden = status.hidden = true;
     result.hidden = false;
     result.dataset.state = kind;
     result.textContent = t(label);
@@ -118,7 +124,7 @@ export function createSendDialog(api) {
       if (row.delay) {
         // The server clock is authoritative even if the renderer woke early.
         state.dispatching = close.disabled = false;
-        $('delay-footer').hidden = $('delay-detail').hidden = false;
+        $('delay-footer').hidden = false;
         result.hidden = true;
         renderStore(state,'');
         return countdown(state,row.delay.remaining);
