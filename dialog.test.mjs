@@ -2288,6 +2288,148 @@ test('replacing a preview keeps the same draft and only the current files and ro
   assert.deepEqual(f.mailed[0].files.map(file => file.name), ['keep.pdf','new.pdf']);
 });
 
+test('chat history: every provider receives three visible turns and the older reply target in both directions', async t => {
+  for (const provider of ['codex','chatgpt','api','claude','antigravity','claude-api','gemini-api']) {
+    await t.test(provider,async t => {
+      const direct = openAIFixture(t), keys = keyApiFixture(t), claude = claudeFixture(), agy = antigravityFixture();
+      claude.flags.signedIn = true;
+      const f = await fixture(t,{ ...direct,...keys,...claude,...agy });
+      const last = () => {
+        if (provider === 'codex') return f.requests.at(-1);
+        if (provider === 'claude') return claude.requests.at(-1).task;
+        if (provider === 'antigravity') return agy.prompts.at(-1);
+        if (provider.endsWith('-api')) return keys.calls.at(-1).input;
+        return JSON.parse(direct.requests.at(-1).body.input[0].content);
+      };
+      const models = { chatgpt:'gpt-first',api:'gpt-api',claude:'sonnet',antigravity:'gemini-choice',
+        'claude-api':'claude-sonnet','gemini-api':'gemini-4-neon' };
+      if (provider !== 'codex') {
+        const path = ['api','chatgpt'].includes(provider) ? directPath : '/translation/'+provider;
+        if (provider === 'chatgpt') await connectPlan(f);
+        if (provider === 'api' || provider.endsWith('-api')) await f.call(path+'/key',{key:provider === 'api' ? apiKey : keys.key});
+        const check = await f.call(path+'/test',{mode:provider,model:models[provider]});
+        await f.call(path+'/finish',{token:check.token});
+        assert.equal(last().context,undefined);
+      }
+      const c = await f.call('/contacts',{number:inbound.number,email:'ana@example.com'});
+      const add = (providerId,body) => f.store.inbound({...inbound,providerId,body});
+      const target = add('parent','La factura https://example.com/private');
+      add('too-old','Not recent');
+      add('question','¿Ya está?');
+      f.hooks.onExternalMessage({...inbound,providerId:'phone',body:'En camino'});
+      f.store.setAILocked(c.id,true);
+      const hidden = add('secret','PRIVATE third party text');
+      f.hooks.onExternalMessage({...inbound,providerId:'locked-phone',body:'PRIVATE phone text'});
+      f.store.setAILocked(c.id,false);
+      f.store.inbound({email:c.email,providerId:'mail',body:'PRIVATE other channel'});
+      f.store.inbound({...inbound,number:'+12025550105',body:'PRIVATE other contact'});
+      add('recent','Hoy');
+      const draftPath = '/contacts/'+c.id+'/draft';
+      const draft = await f.call(draftPath,{text:'Привет',replyTo:target.id});
+      await f.call('/drafts/'+draft.id+'/translate',{revision:draft.revision,manual:true});
+      const history = [{speaker:'contact',text:'La factura [link]',replyTo:true},
+        {speaker:'contact',text:'¿Ya está?'},{speaker:'me',text:'En camino'},{speaker:'contact',text:'Hoy'}];
+      assert.deepEqual(last().context,{speaker:'me',history});
+      assert.equal(last().message,'Привет');
+      f.hooks.onMessage({...inbound,replyProviderId:'parent',body:'¿Todo bien?'});
+      await f.waitForIncoming();
+      assert.deepEqual(last().context,{speaker:'contact',history});
+      assert.equal(last().message,'¿Todo bien?');
+      const reply = await f.call(draftPath,{text:'Привет',replyTo:hidden.id});
+      await f.call('/drafts/'+reply.id+'/translate',{revision:reply.revision,manual:true});
+      assert.deepEqual(last().context.history,[...history.slice(-2),{speaker:'contact',text:'¿Todo bien?'}]);
+      assert.doesNotMatch(JSON.stringify([f.requests,direct.requests,claude.requests,agy.prompts,keys.calls]),/PRIVATE|example\.com\/private/);
+      assert.equal(f.sent.length,0);
+    });
+  }
+});
+
+test('chat history: incremental reuse respects the reply target, new arrivals and the actual sent edit', async t => {
+  const f = await fixture(t);
+  await f.call('/whatsapp/connect',{});
+  const c = await f.call('/contacts',{number:inbound.number});
+  const first = f.store.inbound({...inbound,body:'La factura'});
+  const second = f.store.inbound({...inbound,providerId:'two',body:'El contrato'});
+  const preview = async (replyTo,previous) => {
+    const d = await f.call('/contacts/'+c.id+'/draft',{text:'Да',replyTo,previous});
+    return f.call('/drafts/'+d.id+'/translate',{revision:d.revision,incremental:true});
+  };
+  const a = await preview(first.id);
+  assert.equal(f.requests[0].context.history.length,2);
+  assert.equal(f.requests[0].context.history[0].replyTo,true);
+  const b = await preview(second.id,a);
+  assert.equal(f.requests[1].context.history[1].replyTo,true);
+  const same = await preview(second.id,b);
+  assert.equal(f.requests.length,2);
+  f.store.inbound({...inbound,providerId:'three',body:'Hoy'});
+  const fresh = await preview(second.id,same);
+  assert.equal(f.requests[2].context.history.at(-1).text,'Hoy');
+  const edit = await f.call('/drafts/'+fresh.id+'/edit-translation',{revision:fresh.revision,text:'Sí, ya lo mandé.'});
+  await f.call('/drafts/'+edit.id+'/send',{revision:edit.revision});
+  const wire = await incomingMessage({key:{id:'four',remoteJid:inbound.number.slice(1)+'@s.whatsapp.net'},
+    messageTimestamp:Math.floor(Date.now()/1000),message:{extendedTextMessage:{text:'Gracias',
+      contextInfo:{stanzaId:first.provider_id,quotedMessage:{conversation:'UNTRUSTED'}}}}});
+  f.hooks.onMessage(wire);
+  await f.waitForIncoming();
+  const history = f.requests.at(-1).context.history;
+  assert.deepEqual(history.map(r=>r.text),['La factura','El contrato','Hoy','Sí, ya lo mandé.']);
+  assert.equal(history[0].replyTo,true);
+  assert.doesNotMatch(JSON.stringify(f.requests),/UNTRUSTED/);
+});
+
+test('chat history: mail replies, private sent mail, long messages and retries use only safe earlier text', async t => {
+  const f = await fixture(t);
+  const c = await f.call('/contacts',{email:'ana@example.com'});
+  await f.call('/email/connect',{address:'me@example.com'});
+  const mail = (id,body,reply) => parseIncomingEmail(Buffer.from([
+    'From: Ana <ana@example.com>', 'Message-ID: <'+id+'@example.com>',
+    ...(reply ? ['In-Reply-To: <'+reply+'@example.com>'] : []),'',body,
+  ].join('\r\n')),'me@example.com',id);
+  f.store.inbound(await mail('parent','Pedido'));
+  for (let i=0;i<3;i++) f.store.inbound(await mail(i,'A'.repeat(3000)));
+  f.store.setAILocked(c.id,true);
+  const d = f.store.draft(c.id,'PRIVATE sent mail');
+  await f.call('/drafts/'+d.id+'/send',{revision:d.revision});
+  f.store.setAILocked(c.id,false);
+  const failed = f.store.inbound(await mail('later','Hoy','parent'));
+  f.store.finishIncomingTranslation(failed.id,'');
+  f.store.inbound(await mail('future','FUTURE'));
+  await f.call('/messages/'+failed.id+'/retry-translation',{});
+  await f.waitForIncoming();
+  const history = f.requests.at(-1).context.history;
+  assert.equal(history.length,4);
+  assert.deepEqual(history[0],{speaker:'contact',text:'Pedido',replyTo:true});
+  assert.equal(history.map(r=>r.text).join('').length,1500);
+  assert.doesNotMatch(JSON.stringify(history),/PRIVATE|FUTURE/);
+  const quoted = await mail('quoted','Gracias\r\nOn Dec 12, Luis wrote:\r\n> PRIVATE sent mail');
+  f.emailHooks.onMessage(quoted);
+  await f.waitForIncoming();
+  assert.equal(f.requests.at(-1).message,'Gracias');
+  assert.match(f.store.chat(c.id).messages.at(-1).right_text,/PRIVATE sent mail/);
+  f.emailHooks.onMessage(await mail('next','Otro','quoted'));
+  await f.waitForIncoming();
+  assert.equal(f.requests.at(-1).context.history.at(-1).text,'Gracias');
+  assert.doesNotMatch(JSON.stringify(f.requests),/PRIVATE/);
+});
+
+test('chat history: group voice keeps speakers anonymous and excludes locked transcripts and their quotes', async t => {
+  const f = await fixture(t,{recognizeVoice:async()=>({text:'PRIVATE transcript',language:'es'})});
+  const group = '123456789@g.us';
+  const c = f.store.enableGroup({jid:group,name:'School'},'es');
+  const msg = {group,timestamp:Date.now()+5000,name:'RealName',participant:'123456@s.whatsapp.net'};
+  f.store.inbound({...msg,body:'Buenos días',providerId:'hello'});
+  f.store.setAILocked(c.id,true);
+  f.hooks.onMessage({...msg,body:'',providerId:'locked',voice:true,files:[{name:'memo.ogg',content:Buffer.from('OggS')}]});
+  await f.waitForIncoming();
+  f.store.setAILocked(c.id,false);
+  f.store.inbound({...msg,participant:'98765@lid',body:'Hola',providerId:'second'});
+  f.hooks.onMessage({...msg,body:'¿Cómo estás?',providerId:'third',replyProviderId:'locked'});
+  await f.waitForIncoming();
+  assert.deepEqual(f.requests.at(-1).context,{speaker:'participant 1',history:[
+    {speaker:'participant 1',text:'Buenos días'},{speaker:'participant 2',text:'Hola'}]});
+  assert.doesNotMatch(JSON.stringify(f.requests),/PRIVATE|RealName|123456@|98765@|memo\.ogg/);
+});
+
 test('incremental translation revisits only nearby edits and protects links in both directions of context', async t => {
   const link = 'https://example.com/work?key=abc';
   const answers = { 'Ноль.':'Cero.', 'Первое.':'Primero.', 'Второе.':'Segundo.', 'Новое второе.':'Otro segundo.',

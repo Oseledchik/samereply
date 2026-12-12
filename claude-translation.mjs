@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { fail,languages } from './store.mjs';
-import { instructions } from './translate.mjs';
+import { instructions, partInstructions } from './translate.mjs';
 import { agentSelection,localAgentEnvironment } from './agent-selection.mjs';
 
 const execute = promisify(execFile);
@@ -57,12 +57,14 @@ export function createClaudeTranslation({ getSetting,setSetting,binary = 'claude
     return info.models.filter(model => typeof model.value === 'string' && typeof model.displayName === 'string')
       .map(model => ({ id:model.value,name:model.displayName,efforts:(model.supportedEffortLevels ?? []).filter(level => allowedEffort.has(level)) }));
   }
-  async function translateDraft({model,effort},text,from,to,_context,signal) {
+  async function translateDraft({model,effort},text,from,to,context,signal) {
     const choice = (await catalog(signal)).find(option => option.id === model);
     if (!choice || (effort && !choice.efforts.includes(effort))) throw fail(409,'Эта модель или уровень размышления больше недоступны.');
     const { policy,skills } = await readRules();
     const output = await call([...sessionArgs,'--output-format','json','--json-schema',schema,'--model',model,
-      ...(effort ? ['--effort',effort] : [])],{ signal,timeout:55_000,input:JSON.stringify({policy,skills,from:languages[from],to:languages[to],message:text}) });
+      ...(effort ? ['--effort',effort] : [])],{ signal,timeout:55_000,input:JSON.stringify({
+        policy,skills,from:languages[from],to:languages[to],message:text,...(context && {task:partInstructions,context}),
+      }) });
     let result;
     try { result = JSON.parse(output); } catch { throw unavailable(); }
     const translated = result.structured_output?.translation;

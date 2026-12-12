@@ -54,6 +54,7 @@ const copy = {
     incoming: "incoming messages, including those from WhatsApp groups you connect;",
     email: "the body of an email, including signatures and any earlier emails quoted in it;",
     draft: "your draft reply, the selected languages, nearby sentences and their translations for context;",
+    history: "up to three recent messages and the message being replied to, from the same chat and channel (up to 1,500 characters in total). Messages exchanged while the lock was closed are excluded from this context;",
     captions: "attachment captions and text transcribed from speech, if speech recognition is available.",
     send: "<b>The green arrow confirms sending to the recipient, not sharing text with AI.</b> With automatic translation, the service may receive your draft even if you later delete it or cancel sending. SameReply does not send files or audio recordings to the AI translator. Local speech recognition runs on your Mac if installed.",
     disable: "To stop translation in all chats, go to <b>Settings → Manage connections → Turn off translation</b>. You can keep WhatsApp and email connected. Under Manage connections, you can also disconnect your translation account or delete your saved API key.",
@@ -97,6 +98,7 @@ const copy = {
     incoming: "текст входящих сообщений, в том числе из подключённых групп WhatsApp;",
     email: "текст письма вместе с подписью и предыдущими письмами, если они процитированы в нём;",
     draft: "черновик ответа, выбранные языки, соседние фразы и их перевод для понимания контекста;",
+    history: "до трёх последних сообщений и сообщение, на которое отвечают, из того же чата и канала (всего до 1500 символов). Сообщения, отправленные или полученные при закрытом замке, в этот контекст не входят;",
     captions: "подписи к вложениям и текст, полученный при распознавании речи, если эта функция доступна.",
     send: "<b>Зелёная стрелка подтверждает отправку собеседнику, а не передачу текста ИИ.</b> При автоматическом переводе сервис может получить черновик, даже если вы затем сотрёте его или отмените отправку. Сами файлы и аудиозаписи SameReply не отправляет ИИ-переводчику. Если установлено локальное распознавание речи, оно работает на Mac.",
     disable: "Для отключения перевода во всех чатах откройте <b>«Настройки» → «Управление подключениями» → «Выключить перевод»</b>. Отключать WhatsApp или почту не нужно. В управлении подключениями также можно отключить учётную запись переводчика или удалить сохранённый ключ API.",
@@ -140,6 +142,7 @@ const copy = {
     incoming: "el texto de los mensajes entrantes, incluidos los de los grupos de WhatsApp que conectes;",
     email: "el cuerpo del correo, incluida la firma y los mensajes anteriores que se citen en él;",
     draft: "el borrador de tu respuesta, los idiomas seleccionados, las frases cercanas y sus traducciones para entender el contexto;",
+    history: "hasta tres mensajes recientes y el mensaje al que se responde, del mismo chat y canal (hasta 1500 caracteres en total). Los mensajes enviados o recibidos con el candado cerrado se excluyen de este contexto;",
     captions: "los textos que acompañan a los archivos adjuntos y las transcripciones de voz, si esta función está disponible.",
     send: "<b>La flecha verde confirma el envío al destinatario, no el envío del texto a la IA.</b> Con la traducción automática, el servicio puede recibir el borrador aunque luego lo borres o canceles el envío. SameReply no envía los archivos ni las grabaciones de audio al traductor de IA. Si instalas el reconocimiento de voz local, se ejecuta en tu Mac.",
     disable: "Para desactivar la traducción en todos los chats, ve a <b>Ajustes → Gestionar conexiones → Desactivar traducción</b>. No hace falta desconectar WhatsApp ni el correo. En «Gestionar conexiones» también puedes desconectar tu cuenta del servicio de traducción o eliminar la clave de API guardada.",
@@ -183,6 +186,7 @@ const copy = {
     incoming: "o texto das mensagens recebidas, inclusive de grupos do WhatsApp que você conectar;",
     email: "o corpo do e-mail, incluindo a assinatura e as mensagens anteriores citadas nele;",
     draft: "o rascunho da resposta, os idiomas selecionados, as frases próximas e suas traduções para entender o contexto;",
+    history: "até três mensagens recentes e a mensagem à qual se responde, da mesma conversa e do mesmo canal (até 1.500 caracteres no total). Mensagens enviadas ou recebidas com o cadeado fechado não entram nesse contexto;",
     captions: "as legendas dos anexos e o texto obtido com o reconhecimento de fala, se o recurso estiver disponível.",
     send: "<b>A seta verde confirma o envio ao destinatário, não o envio do texto à IA.</b> Com a tradução automática, o serviço pode receber seu rascunho mesmo que você o apague depois ou cancele o envio. O SameReply não envia os arquivos nem as gravações de áudio ao tradutor de IA. Se instalado, o reconhecimento de fala local funciona no seu Mac.",
     disable: "Para desativar a tradução em todas as conversas, acesse <b>Configurações → Gerenciar conexões → Desativar tradução</b>. Não é preciso desconectar o WhatsApp nem o e-mail. Em “Gerenciar conexões”, você também pode desconectar sua conta do serviço de tradução ou excluir a chave de API salva.",
@@ -226,6 +230,7 @@ const copy = {
     incoming: "le texte des messages reçus, y compris ceux des groupes WhatsApp que vous connectez ;",
     email: "le corps d’un e-mail, y compris la signature et les messages précédents cités dans cet e-mail ;",
     draft: "votre brouillon de réponse, les langues choisies, les phrases voisines et leur traduction pour comprendre le contexte ;",
+    history: "jusqu’à trois messages récents et le message auquel on répond, dans la même conversation et sur le même canal (1 500 caractères au total maximum). Les messages envoyés ou reçus lorsque le cadenas était fermé sont exclus de ce contexte ;",
     captions: "les légendes des pièces jointes et le texte obtenu par reconnaissance vocale, si cette fonction est disponible.",
     send: "<b>La flèche verte confirme l’envoi au destinataire, pas la transmission du texte à l’IA.</b> Avec la traduction automatique, le service peut recevoir votre brouillon même si vous l’effacez ensuite ou annulez l’envoi. SameReply ne transmet ni les fichiers ni les enregistrements audio au traducteur IA. Si vous installez la reconnaissance vocale locale, elle fonctionne sur votre Mac.",
     disable: "Pour désactiver la traduction dans toutes les conversations, ouvrez <b>Paramètres → Gérer les connexions → Désactiver la traduction</b>. Vous pouvez laisser WhatsApp et votre messagerie connectés. Dans « Gérer les connexions », vous pouvez aussi déconnecter votre compte de traduction ou supprimer la clé API enregistrée.",
@@ -281,6 +286,7 @@ export function privacyPage(lang, support) {
       <li>${t.incoming}</li>
       <li>${t.email}</li>
       <li>${t.draft}</li>
+      <li>${t.history}</li>
       <li>${t.captions}</li>
     </ul>
     <p>${t.send}</p>

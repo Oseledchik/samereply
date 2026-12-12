@@ -1,3 +1,12 @@
+export function withoutLinks(text, replacement) {
+  let result = '', start = 0;
+  for (const { value, index } of messageLinks(text)) {
+    result += text.slice(start, index) + replacement(value);
+    start = index + value.length;
+  }
+  return result + text.slice(start);
+}
+
 export function* messageLinks(text) {
   for (const match of text.matchAll(/(?<![\p{L}\p{N}_@])(?:https?:\/\/|www\.)[^\s<>"`«»“”]+/giu)) {
     let value = match[0];

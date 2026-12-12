@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fail, languages } from './store.mjs';
-import { instructions } from './translate.mjs';
+import { instructions, partInstructions } from './translate.mjs';
 import { agentSelection,localAgentEnvironment } from './agent-selection.mjs';
 
 const preference = 'antigravity_selection';
@@ -145,7 +145,7 @@ export function createAntigravityTranslation({ getSetting,setSetting,binary = 'a
     if (modelOption(options)?.currentValue !== model) throw unavailable();
     return { choice,options };
   }
-  async function translateDraft({ model,effort }, text,from,to,_context,signal) {
+  async function translateDraft({ model,effort }, text,from,to,context,signal) {
     const { policy,skills } = await readRules();
     return withAgent(async (bridge,session) => {
       const { choice,options } = await selectModel(bridge,session,model);
@@ -167,8 +167,9 @@ export function createAntigravityTranslation({ getSetting,setSetting,binary = 'a
       });
       signal?.throwIfAborted();
       const result = await bridge.call('session/prompt',{ sessionId:session.sessionId,prompt:[{ type:'text',text:JSON.stringify({
-        task:'Translate only the draft. Keep URLs and placeholders unchanged. Return only JSON with the string field translation.',
-        policy,skills,from:languages[from],to:languages[to],message:text,
+        task:'Translate only the draft. Keep URLs and placeholders unchanged. Return only JSON with the string field translation.' +
+          (context ? ' ' + partInstructions : ''),
+        policy,skills,from:languages[from],to:languages[to],message:text,...(context && {context}),
       }) }] });
       if (result?.stopReason !== 'end_turn') throw unavailable();
       let translation;

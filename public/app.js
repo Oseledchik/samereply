@@ -1732,7 +1732,8 @@ const confirmedPreview = (state, contact = activeContact) => state?.readyAt === 
   matchesComposeRoute(state?.draft, contact, state?.reply);
 const needsTranslationSave = state => !!state?.previewEdit?.trim() &&
   state.readyAt === state.version && state.previewEdit !== state.draft?.right_text;
-const replyText = row => (row.subject || row.right_text || (row.voice_state ? t('Голосовое сообщение') : row.files?.[0]?.name || t('Вложение'))).slice(0,180);
+const replyText = row => (row.subject || (row.direction === 'out' && row.external ? row.left_text : row.right_text) ||
+  row.left_text || (row.voice_state ? t('Голосовое сообщение') : row.files?.[0]?.name || t('Вложение'))).slice(0,180);
 function updateReplyPanel(state) {
   const reply = state?.reply;
   $('compose-reply').hidden = !reply;

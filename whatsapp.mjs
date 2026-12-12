@@ -75,6 +75,8 @@ export async function incomingMessage({ key, message, messageTimestamp, pushName
   const participant = /^[\d:]+@(?:s\.whatsapp\.net|lid)$/.test(key.participant || '') ? key.participant : undefined;
   const result = { ...(group ? { group,participant } : { number }), name:group ? pushName || senderNumber || undefined : pushName,
     body, providerId:key.id, timestamp };
+  const reply = (media || content?.extendedTextMessage)?.contextInfo?.stanzaId;
+  if (typeof reply === 'string' && reply) result.replyProviderId = reply;
   if (attachment) {
     if (kind === 'audio' && media.ptt) result.voice = true;
     try {

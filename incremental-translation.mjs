@@ -1,15 +1,6 @@
 import { randomBytes } from 'node:crypto';
-import { messageLinks } from './public/links.js';
+import { messageLinks, withoutLinks } from './public/links.js';
 import { fail } from './store.mjs';
-
-function withoutLinks(text, replacement) {
-  let result = '', start = 0;
-  for (const { value, index } of messageLinks(text)) {
-    result += text.slice(start, index) + replacement(value);
-    start = index + value.length;
-  }
-  return result + text.slice(start);
-}
 
 function splitSentences(text, language) {
   // Keep the source offsets, without splitting at punctuation inside a link.

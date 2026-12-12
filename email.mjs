@@ -50,7 +50,9 @@ export async function parseIncomingEmail(source, address, providerId, headersOnl
     .map(file => ({ name:file.filename, mime:file.contentType, content:file.content }));
   if (!body && !files.length && !headersOnly) return null;
   const mailId = letterId(mail.messageId);
+  const parent = letterId(mail.inReplyTo) || [mail.references].flat().filter(letterId).at(-1);
   return { email, name:from[0].name, body, providerId:`email:${mailId || providerId}`,
+    ...(parent ? { replyProviderId:'email:'+parent } : {}),
     subject:subjectLine(mail.subject), mailId, references:[mail.references].flat().filter(letterId).slice(-10).join(' '),
     ...(headersOnly ? { mailNotice:'oversized' } : {}), ...(files.length ? { files } : {}) };
 }

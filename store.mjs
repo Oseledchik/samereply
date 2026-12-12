@@ -255,6 +255,31 @@ export function openStore(file, initialPrimaryLanguage) {
     if (row.channel === 'whatsapp' && !row.provider_id) throw fail(409, 'Не найден оригинал сообщения в WhatsApp.');
     return row;
   }
+  // Match a remote reply only to a local message. Never trust a quoted body from the wire.
+  function localReplyId(c, channel, address, providerId) {
+    if (typeof providerId !== 'string' || !providerId) return null;
+    return one('SELECT id FROM messages WHERE contact=? AND channel=? AND address=? AND provider_id=?',
+      c.id,channel,address,providerId)?.id ?? null;
+  }
+  function translationHistory(row) {
+    requireAI(row);
+    // A draft can predate the latest incoming message. A retry of a received message
+    // must not look ahead to messages that came after it.
+    const before = row.state === 'draft' ? Number.MAX_SAFE_INTEGER : row.created;
+    const scope = [row.contact,row.channel,row.address,before];
+    const eligible = `SELECT id,direction,group_participant,group_sender,
+      CASE WHEN direction='in' THEN right_text
+           WHEN external=1 OR left_lang=right_lang THEN left_text ELSE right_text END AS body
+      FROM messages WHERE contact=? AND channel=? AND address IS ? AND created<? AND ai_locked=0
+      AND (direction='in' OR (direction='out' AND state IN ('sent','delivered','read')))
+      AND body<>''`;
+    const recent = all(eligible+' ORDER BY created DESC,rowid DESC LIMIT 3', ...scope).reverse();
+    if (row.reply_to && !recent.some(item => item.id === row.reply_to)) {
+      const target = one(eligible+' AND id=?', ...scope,row.reply_to);
+      if (target) recent.unshift(target);
+    }
+    return recent;
+  }
   function assertDraftRoute(row, current, localEdit = false) {
     // A local edit can finish saving after a lock change; never send across that change.
     if (!localEdit && row.ai_locked !== current.ai_locked) throw fail(409,'Черновик уже изменился или отправлен.');
@@ -294,7 +319,8 @@ export function openStore(file, initialPrimaryLanguage) {
   }
   return {
     close: () => db.close(),
-    aiLocked, requireAI,
+    aiLocked, requireAI, translationHistory,
+    hasPrivateMail: id => !!one("SELECT 1 FROM messages WHERE contact=? AND channel='email' AND ai_locked=1 LIMIT 1",id),
     setAILocked(id, locked) {
       assertOpen(contact(id));
       if (typeof locked !== 'boolean') throw fail(400,'Запрос не распознан.');
@@ -687,7 +713,7 @@ export function openStore(file, initialPrimaryLanguage) {
         return changes;
       });
     },
-    inbound({ number, email, group, participant, timestamp, name, body, providerId, subject = null, mailId = null, references = null, files = [], missingFiles = 0, voice, mailNotice }) {
+    inbound({ number, email, group, participant, timestamp, name, body, providerId, replyProviderId, subject = null, mailId = null, references = null, files = [], missingFiles = 0, voice, mailNotice }) {
       const selectedGroup = group && Number.isSafeInteger(timestamp) && groupContact(group,timestamp);
       if (group && !selectedGroup) return null;
       const channel = email ? 'email' : 'whatsapp';
@@ -708,17 +734,18 @@ export function openStore(file, initialPrimaryLanguage) {
         const left = selectedGroup && languagePreferences().fluent.includes(right) ? right : c.left_lang;
         const translate = !c.ai_locked && !voice && text && text.length <= maxIncomingTranslationChars && right && right !== left;
         const changed = run(`INSERT INTO messages(id,contact,direction,left_text,right_text,left_lang,right_lang,state,provider_id,created,
-          channel,address,subject,mail_id,mail_refs,missing_files,voice_state,mail_notice,group_sender,group_participant,ai_locked)
-          VALUES (?,?,'in','',?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(contact,provider_id) DO NOTHING`,
+          channel,address,subject,mail_id,mail_refs,missing_files,voice_state,mail_notice,group_sender,group_participant,ai_locked,reply_to)
+          VALUES (?,?,'in','',?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(contact,provider_id) DO NOTHING`,
         id, c.id, text, left, right, translate ? 'translating' : 'received', providerId, recordTime(c.id),
           channel, address, subject, mailId, references, missing, voice ? accepted.length ? 'recognizing' : 'unavailable' : null,
-        mailNotice || null, selectedGroup ? sender : null, selectedGroup ? participant || null : null,c.ai_locked).changes;
+        mailNotice || null, selectedGroup ? sender : null, selectedGroup ? participant || null : null,c.ai_locked,
+        localReplyId(c,channel,address,replyProviderId)).changes;
         if (!changed) return null;
         for (const file of accepted) run('INSERT INTO message_files(message,file) VALUES (?,?)', id, saveFile(c.id, file).id);
         return message(id);
       });
     },
-    externalWhatsApp({ number, group, timestamp, body, providerId, files = [], missingFiles = 0, voice }) {
+    externalWhatsApp({ number, group, timestamp, body, providerId, replyProviderId, files = [], missingFiles = 0, voice }) {
       if (!providerId || one("SELECT id FROM messages WHERE channel='whatsapp' AND direction='out' AND provider_id=?", providerId) ||
           one('SELECT 1 FROM message_files WHERE wa_id=?', providerId)) return null;
       const c = group ? Number.isSafeInteger(timestamp) && groupContact(group,timestamp)
@@ -729,10 +756,12 @@ export function openStore(file, initialPrimaryLanguage) {
       const text = receivedText(body, accepted.length > 0 || missing > 0);
       return transaction(() => {
         const id = randomUUID();
-        run(`INSERT INTO messages(id,contact,direction,left_text,right_text,left_lang,right_lang,state,provider_id,created,channel,address,external,missing_files,voice_state,ai_locked)
-          VALUES (?,?,'out',?,'',?,?,'sent',?,?,'whatsapp',?,1,?,?,?)`,
+        const address = addressFor(c,'whatsapp');
+        run(`INSERT INTO messages(id,contact,direction,left_text,right_text,left_lang,right_lang,state,provider_id,created,channel,address,external,missing_files,voice_state,ai_locked,reply_to)
+          VALUES (?,?,'out',?,'',?,?,'sent',?,?,'whatsapp',?,1,?,?,?,?)`,
         id, c.id, text, voice ? c.left_lang : detectLanguage(text.slice(0,4000)), voice ? c.right_lang : '',
-        providerId, recordTime(c.id), addressFor(c,'whatsapp'), missing, voice ? accepted.length ? 'recognizing' : 'unavailable' : null,c.ai_locked);
+        providerId, recordTime(c.id), address, missing, voice ? accepted.length ? 'recognizing' : 'unavailable' : null,c.ai_locked,
+        localReplyId(c,'whatsapp',address,replyProviderId));
         for (const file of accepted) run('INSERT INTO message_files(message,file) VALUES (?,?)', id, saveFile(c.id, file).id);
         return message(id);
       });
@@ -745,7 +774,9 @@ export function openStore(file, initialPrimaryLanguage) {
       return row;
     },
     finishIncomingTranslation(id, text) {
-      run('UPDATE messages SET left_text=?, state=? WHERE id=? AND state=\'translating\'', text || '', text ? 'received' : 'translate_error', id);
+      // null means only quoted mail remained, not a failed translation.
+      const state = text || text === null ? 'received' : 'translate_error';
+      run("UPDATE messages SET left_text=?, state=? WHERE id=? AND state='translating'", text || '', state, id);
     },
     dictationLanguage(id) {
       const c = contact(id);

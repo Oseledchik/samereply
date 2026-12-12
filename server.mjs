@@ -1,7 +1,7 @@
 import express from 'express';
 import { createServer } from 'node:http';
 import { mkdirSync } from 'node:fs';
-import { randomUUID, timingSafeEqual } from 'node:crypto';
+import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 import packageInfo from './package.json' with { type:'json' };
@@ -18,7 +18,7 @@ import { maxBatchBytes, maxBatchFiles, maxFileBytes, previewType } from './attac
 import { createVoiceRecognition } from './voice.mjs';
 import { createSendGate } from './send-delay.mjs';
 import { installLocalVoice } from './voice-install.mjs';
-import { translateWithLinks } from './protected-translation.mjs';
+import { chatHistory, translateWithLinks, withoutMailQuotes } from './protected-translation.mjs';
 import { translateDraftParts } from './incremental-translation.mjs';
 import { workspaceFile } from './workspace.mjs';
 import { readVCards } from './vcard.mjs';
@@ -88,10 +88,11 @@ export function createApp({ store, translation, direct, antigravity, claude, cla
   function stopChatAI(id) {
     for (const job of chatJobs) if (job.contact === id) job.controller.abort();
   }
-  const useTranslator = (engine,row,signal) => (text,from,to,context) => {
+  const useTranslator = (engine,row,signal,history = chatHistory(store,row)) => (text,from,to,context) => {
     store.requireAI(row);
     signal.throwIfAborted();
-    return translateWithLinks((...args) => engine.translate(...args,signal),text,from,to,context);
+    return translateWithLinks((...args) => engine.translate(...args,signal),text,from,to,
+      history ? { ...context, ...history } : context);
   };
   function isTranslatorReady() {
     const mode = externalProvider();
@@ -131,7 +132,9 @@ export function createApp({ store, translation, direct, antigravity, claude, cla
       try {
         if (!isGroupJid(row.address) || store.groupEnabled(row.address)) {
           const translate = useTranslator(activeTranslator().engine,row,signal);
-          text = await translate(row.right_text,row.right_lang,row.left_lang);
+          const source = row.channel === 'email' && store.hasPrivateMail(row.contact)
+            ? withoutMailQuotes(row.right_text) : row.right_text;
+          text = source ? await translate(source,row.right_lang,row.left_lang) : null;
         }
       }
       catch { /* Keep the original and let the operator retry. */ }
@@ -371,13 +374,16 @@ export function createApp({ store, translation, direct, antigravity, claude, cla
     if (b.fingerprint !== undefined && b.fingerprint !== fingerprint) throw changedTranslator();
     if ((manualProvider() || demo?.manual) && (b.manual !== true || b.incremental === true)) throw fail(409,'Запусти перевод синей стрелкой.');
     return chatJob(row.contact,async signal => {
-      const run = useTranslator(engine,row,signal);
+      const history = chatHistory(store,row);
+      const run = useTranslator(engine,row,signal,history);
+      // A new reply target or a new exchange may change even an unchanged sentence.
+      const cacheKey = history ? fingerprint + ':' + createHash('sha256').update(JSON.stringify(history)).digest('hex') : fingerprint;
       try {
         const {text,parts} = b.incremental === true
-          ? await translateDraftParts(run, row.left_text, row.left_lang, row.right_lang, store.translationParts(row,fingerprint))
+          ? await translateDraftParts(run, row.left_text, row.left_lang, row.right_lang, store.translationParts(row,cacheKey))
           : {text:await run(row.left_text,row.left_lang,row.right_lang)};
         if (signal.aborted || activeTranslator().fingerprint !== fingerprint) throw changedTranslator();
-        return store.saveTranslation(id,row.revision,text,parts,fingerprint);
+        return store.saveTranslation(id,row.revision,text,parts,cacheKey);
       } catch (error) {
         if (signal.aborted) throw fail(409,'В этой переписке ИИ выключен.');
         throw error;
