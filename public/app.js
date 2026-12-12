@@ -6,8 +6,7 @@ import { defaultLanguagePreferences, languages as langs } from './languages.js';
 import { maxIncomingTranslationChars } from './message-limits.js';
 import { createHelpGuide } from './help-guide.js';
 import { activeModal, createCoach } from './coach.js';
-import { guideLessons } from './guide-content.js';
-import { tourSteps } from './tour-content.js';
+import { tourSteps, setupHints, demoWithoutTranslator, voiceWithoutInstall } from './tour-content.js';
 import { bindStaticText, getLanguage, getLocale, isInterfaceLanguage, localizedError, setLanguage, t } from './i18n.js';
 
 const $ = id => document.getElementById(id);
@@ -592,10 +591,15 @@ document.addEventListener('close', ({ target }) => {
   editedTourDialogs.delete(target);
   if (tourActive && tourBlocker === target) revealTourStep(tourSteps.find(step => step.id === tourStep));
 }, true);
+function tourTargets(step) {
+  if (step?.id === 'demo' && !translatorReady) return ['#settings #openai-open','#settings-open'];
+  if (step?.id === 'voice' && $('voice-settings').hidden) return ['#messages .voice-play','#pipeline-open'];
+  return step?.targets;
+}
 function revealTourStep(step) {
   tourBlocker = undefined;
   for (let modal = activeModal(); modal; modal = activeModal()) {
-    if (step?.targets.some(selector => [...modal.querySelectorAll(selector)]
+    if (tourTargets(step)?.some(selector => [...modal.querySelectorAll(selector)]
       .some(target => target.checkVisibility({checkVisibilityCSS:true})))) return;
     const draft = modal === chat && composition();
     if (!tourDialogs.has(modal.id) || editedTourDialogs.has(modal) || modal === chat &&
@@ -615,11 +619,14 @@ function presentTour() {
   practiceButton.textContent = t(tourStep === 'files' ? 'Попробовать вложения' : 'Демочат');
   updateGuideLink();
   if (!tourActive || !step || aiDialog.open) { coach.hide(); return; }
-  const lesson = guideLessons.find(item => item.id === step.id);
+  const locale = getLanguage();
   const connect = tourStep === 'translator' && !translatorReady;
   const number = tourStep === 'translator' ? 1 : index + aiPages.length;
-  coach.show({ ...step, title:lesson.text[getLanguage()][0], message:step.hints[getLanguage()],
-    backToBoard:t('Закрой это окно, чтобы увидеть нужную кнопку.'), count:t('Шаг {0}',number),
+  const message = tourStep === 'demo' && !translatorReady ? demoWithoutTranslator[locale] :
+    tourStep === 'voice' && $('voice-settings').hidden ? voiceWithoutInstall[locale] :
+    tourStep === 'voice' && $('voice-install').hidden ? $('voice-install-status').textContent : step.hints[locale];
+  coach.show({ ...step, targets:tourTargets(step), title:step.titles[locale], message,
+    backToBoard:t('Закончи работу в этом окне. Следующая подсказка появится, когда ты его закроешь.'), count:t('Шаг {0}',number),
     close:pauseTour, prev:index === 1 ? () => openTranslatorReview(3) : index > 1 ? () => navigateTour(index-1) : null,
     next:connect ? () => void openAISettings() : () => navigateTour(index+1),
     nextLabel:connect ? t('Настроить переводчик') : !practiceButton.hidden ? t('Пропустить') :
@@ -643,10 +650,9 @@ async function startTour(restart = false) {
   await refreshStatus();
   const index = restart ? 0 : tourSteps.findIndex(step => step.id === tourStep);
   tourActive = true;
-  if (index <= 1) {
+  if (index <= 0) {
     navigateTour(translatorReady ? 1 : 0);
     if (!translatorReady) await openAISettings();
-    else if (restart) openTranslatorReview(0);
   } else navigateTour(index);
 }
 async function setGuideVisibility(state) {
@@ -708,7 +714,7 @@ if (desktop) {
   $('help-tour').onclick = () => { $('help-guide').close(); void startTour(); };
   $('help-restart-tour').onclick = () => { $('help-guide').close(); void startTour(true); };
   $('tour-demo-open').onclick = e => void execute(e.currentTarget,() => desktop.openPractice(tourStep === 'files'));
-  desktop.onPracticeCompleted(mode => {
+  desktop.onPracticeClosed(mode => {
     if (tourActive && tourStep === (mode === 'files' ? 'files' : 'demo')) navigateTour(tourSteps.findIndex(step => step.id === tourStep)+1);
   });
   welcomeGuide.addEventListener('cancel', e => { e.preventDefault(); $('guide-later').click(); });
@@ -717,12 +723,11 @@ if (desktop) {
 function updateReviewTip(ready) {
   if (!reviewDemo) return;
   reviewHadPreview ||= ready;
-  const practiceTip = reviewSent ? t(reviewDemo.files ? 'Вложение осталось в демочате. Ничего не ушло в WhatsApp или почту.' :
-    'Сообщение осталось в демочате. Снизу слева язык А, на котором пишешь ты, справа язык Б, на который переводим. Попробуй поменять оба.') :
-    ready ? t('Справа готовый перевод. Только зелёная стрелка отправляет. Попробуй сначала поправить или стереть текст слева.') :
-    reviewHadPreview ? t('После правки стрелка снова синяя: она обновит перевод, но не отправит. Если стереть весь текст, перевод исчезнет.') :
-    t(reviewDemo.files ? 'Нажми скрепку или перетащи файл в чат. Можешь добавить подпись: переводится только она, сам файл не меняется.' :
-      'Напиши свой текст слева. Синяя стрелка готовит перевод справа и ничего не отправляет. Текст для перевода получает твой ИИ-провайдер.');
+  const practiceTip = reviewSent ? t(reviewDemo.files ? 'Дальше: голосовые и диктовка.' : 'Дальше: подключение WhatsApp.') :
+    ready ? t('Проверь перевод справа и нажми зелёную стрелку. Enter в поле ответа действует как стрелка, Shift+Enter переносит строку.') :
+    reviewHadPreview ? t('Стрелка снова синяя. Нажми её, чтобы обновить перевод. Когда она станет зелёной, проверь новый текст справа.') :
+    t(reviewDemo.files ? 'Нажми скрепку или перетащи файл в чат. Если добавишь подпись, SameReply переведёт её. Рядом со скрепкой можно выбрать смайлик.' :
+      'Напиши слева короткую фразу, например «Привет! Ты уже дома?». Нажми синюю стрелку, чтобы получить перевод справа.');
   const tip = reviewDemo.practice ? practiceTip : reviewSent ? t('Готово! Ответ остался в демочате. Можешь закрыть окно или попробовать ещё раз.')
     : ready ? t('Перевод готов. Попробуй поменять фразу или нажми зелёную стрелку, чтобы отправить ответ в демочат.')
     : reviewHadPreview ? t('Черновик изменился. Синяя стрелка ничего не отправит: дождись нового перевода.')
@@ -733,7 +738,7 @@ function updateReviewTip(ready) {
     const targets = reviewSent ? [reviewDemo.files ? '#chat .chat-close' : '#left-lang'] : ready ? ['#create-draft']
       : [reviewDemo.files && !reviewHadPreview ? '#compose-attach' : '#compose-text'];
     coach.show({ id:targets[0], targets, title:t('Демочат'), message:tip,
-      next:reviewSent ? () => window.close() : null, nextLabel:t('Продолжить показ'),
+      next:() => window.close(),
       close() { reviewCoachHidden = true; coach.hide(); delete document.body.dataset.guidedDemo; } });
   }
 }
@@ -897,7 +902,7 @@ async function refreshStatus() {
       else showAIStep(1);
     }
     if (!reviewTranslatorSteps && aiDialog.open && aiMode === 'chatgpt' && aiStep === 2 && aiState?.chatgptReconnect) showAIStep(1);
-    if (tourActive && practiceChanged && !advanceFromTranslator()) presentTour();
+    if (tourActive && (practiceChanged || tourStep === 'voice') && !advanceFromTranslator()) presentTour();
     if (was !== previewProvider() && chat.open) { showComposePreview(); schedulePreview(); }
     return aiState;
   } catch (error) { showError(error, settings.open ? settings.querySelector('.form-error') : $('notice')); }
@@ -906,7 +911,7 @@ async function refreshStatus() {
 const directPath = '/translation/openai';
 const antigravityPath = '/translation/antigravity';
 const translatorPath = mode => isExternalMode(mode) ? `/translation/${mode}` : directPath;
-const aiNext = $('openai-next'), aiBack = $('openai-back');
+const aiNext = $('openai-next'), aiBack = $('openai-back'), aiSkip = $('openai-tour-skip');
 const agentExistingLogin = $('agent-use-login'), agentLoginProgress = $('agent-login-progress');
 function hasConnection() {
   return aiMode === 'chatgpt' ? aiState?.chatgpt : aiMode === 'api' ? aiState?.api : aiState?.external?.[aiMode]?.key;
@@ -926,7 +931,11 @@ function showAIStep(step) {
   $('openai-tour-review').hidden = !reviewTranslatorSteps;
   const title = $('openai-title');
   $('openai-step').textContent = t('Шаг {0}',step+1);
-  title.textContent = [t('Способ подключения'),t('Подключение'),t('Модель и размышление'),t('Переводчик настроен')][step];
+  title.textContent = [t('Способ подключения'),t('Подключение'),t('Модель переводчика'),t('Переводчик настроен')][step];
+  const inTour = tourActive && tourStep === 'translator' && !reviewTranslatorSteps;
+  $('openai-tour-hint').hidden = aiSkip.hidden = !inTour;
+  $('openai-result-hint').hidden = inTour;
+  $('openai-tour-hint').textContent = inTour ? setupHints[step][getLanguage()] : '';
   aiBack.textContent = step === 0 ? t('Отмена') : t('Назад');
   $('openai-checking').hidden = true;
   $('openai-loading').hidden = true;
@@ -947,7 +956,7 @@ function showAIStep(step) {
       'Это выбранный способ подключения.',
       'Переводчик уже подключён. Повторный вход не нужен.',
       'Здесь показаны сохранённые настройки. Новый перевод не запускается.',
-      'Настройки уже сохранены. Нажми «Готово», чтобы вернуться к демочату.',
+      'Настройки уже сохранены. Нажми «Готово», чтобы вернуться к языкам переписки.',
     ][step]);
     if (step === 0) aiBack.textContent = t('Закрыть');
     if (step === 3) aiNext.textContent = t('Готово');
@@ -1096,6 +1105,11 @@ aiBack.onclick = () => {
   if (!aiStep) { aiDialog.close(); return; }
   aiCheck = undefined;
   showAIStep(aiStep - 1);
+};
+aiSkip.onclick = () => {
+  if (aiSkip.hidden || aiBack.disabled) return;
+  aiDialog.close();
+  navigateTour(1);
 };
 async function loadAgentConnection(signIn) {
   const version = ++modelVersion, mode = aiMode;
@@ -2545,6 +2559,7 @@ function applyInterface(locale) {
   updateStaticText();
   helpGuide.refreshLanguage();
   if (tourActive) presentTour();
+  if (!$('openai-tour-hint').hidden) $('openai-tour-hint').textContent = setupHints[aiStep][locale];
   updateLanguageOptions();
   for (const choice of emojiPicker.querySelectorAll('[data-label]')) {
     choice.title = t(choice.dataset.label);

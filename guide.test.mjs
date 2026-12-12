@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { openStore } from './store.mjs';
 import { prepareWorkspace, workspaceFile } from './workspace.mjs';
 import { guideLessons, guideProgress } from './public/guide-content.js';
-import { tourSteps } from './public/tour-content.js';
+import { tourSteps, setupHints, demoWithoutTranslator, voiceWithoutInstall } from './public/tour-content.js';
 import { interfaceLanguages } from './public/i18n.js';
 
 function temp(t) {
@@ -47,9 +47,13 @@ test('all guide lessons have content in all interface languages and saved progre
     for (const strings of Object.values(lesson.text)) assert.ok(strings.length >= 3 && strings.every(Boolean));
   }
   assert.deepEqual(guideProgress({ lesson:'unknown',done:['groups','unknown','groups'] }),{ lesson:'demo',done:['groups'] });
-  assert.deepEqual(tourSteps.slice(0,6).map(step => step.id),['translator','demo','languages','voice','files','whatsapp']);
+  assert.deepEqual(tourSteps.map(step => step.id),['translator','languages','demo','whatsapp','reply','files','voice',
+    'groups','contacts','email','link','board','backup','problems']);
   assert.deepEqual(tourSteps.map(step => step.id).sort(),guideLessons.map(lesson => lesson.id).sort());
-  for (const step of tourSteps) assert.deepEqual(Object.keys(step.hints).sort(),Object.keys(interfaceLanguages).sort());
+  for (const copy of [...tourSteps.flatMap(step => [step.hints,step.titles]),...setupHints,demoWithoutTranslator,voiceWithoutInstall]) {
+    assert.deepEqual(Object.keys(copy).sort(),Object.keys(interfaceLanguages).sort());
+    assert.ok(Object.values(copy).every(Boolean));
+  }
 });
 
 const native = { skip:process.platform !== 'darwin' || !process.env.DIALOG_TEST_ELECTRON || !process.env.BROWSER_DRIVER, timeout:30000 };
@@ -182,8 +186,8 @@ test('Mac tour walks through every step, dismisses unused windows and preserves 
   await wizard.waitFor({state:'hidden'});
   await board.locator('#translator-badge').getByText(/Antigravity · Gemini Test/).waitFor();
   await board.locator('#coach-count').getByText('Step 5',{exact:true}).waitFor();
-  await board.locator('#tour-demo-open[data-coach-focus]').waitFor();
-  await board.waitForFunction(async () => (await (await fetch('/api/guide')).json()).tour === 'demo');
+  await board.locator('#settings-open[data-coach-focus]').waitFor();
+  await board.waitForFunction(async () => (await (await fetch('/api/guide')).json()).tour === 'languages');
   assert.equal(await board.evaluate(async () => (await fetch('/api/guide/tour',{
     method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({step:'translator'}),
   })).status),200);
@@ -213,16 +217,33 @@ test('Mac tour walks through every step, dismisses unused windows and preserves 
   await board.locator('#coach-count').getByText('Step 5',{exact:true}).waitFor();
   await board.locator('#help-open').click();
   await board.locator('#help-restart-tour').click();
-  await replayStep(1);
-  await replay.getByRole('button',{name:'Close',exact:true}).click();
   await board.locator('#coach-count').getByText('Step 5',{exact:true}).waitFor();
+  assert.equal(await replay.isVisible(),false);
   const preserved = await board.evaluate(async () => (await (await fetch('/api/status')).json()).antigravity.selection);
   assert.deepEqual(preserved,{ model:'gemini-test',name:'Gemini Test',effort:'high' });
   assert.deepEqual(translationCalls,[]);
   board.off('request',recordTranslationCall);
+  await board.locator('#settings-open[data-coach-focus]').click();
+  await board.locator('#language-open[data-coach-focus]').waitFor();
+  assert.equal(await board.locator('#settings #context-coach:popover-open').count(),1);
+  await run.compact();
+  await board.waitForFunction(() => innerWidth <= 430);
+  await board.locator('#settings[data-coach-dock="bottom"]').waitFor();
+  assert.ok(await board.locator('#settings').evaluate(el =>
+    el.getBoundingClientRect().bottom <= document.getElementById('context-coach').getBoundingClientRect().top));
+  await run.widen();
+  await board.locator('#language-open[data-coach-focus]').click();
+  await board.locator('#primary-language[data-coach-focus]').selectOption('pt');
+  await board.locator('#language-form').getByRole('button',{name:'Save',exact:true}).click();
+  await board.locator('#language-dialog').waitFor({state:'hidden'});
+  await board.locator('#coach-next').click();
+  await board.locator('#coach-count').getByText('Step 6',{exact:true}).waitFor();
+  assert.equal(await board.locator('#settings').isVisible(),false);
   const demo = await run.openDemo(() => board.locator('#tour-demo-open').click());
-  await demo.locator('#context-coach:popover-open').getByText(/Write your own text/).waitFor();
+  await demo.locator('#context-coach:popover-open').getByText(/Write a short phrase/).waitFor();
   assert.equal(await demo.locator('#review-samples button').count(),0);
+  assert.equal(await demo.locator('#left-lang').inputValue(),'pt');
+  assert.equal(await demo.locator('#right-lang').inputValue(),'es');
   const input = demo.locator('#compose-text');
   await input.fill('My train leaves at nine.');
   await demo.locator('#create-draft:not([data-ready])').click();
@@ -233,7 +254,7 @@ test('Mac tour walks through every step, dismisses unused windows and preserves 
     return coach.right <= preview.left || preview.right <= coach.left || coach.bottom <= preview.top || preview.bottom <= coach.top;
   }));
   await input.fill('My train leaves at ten.');
-  await demo.locator('#context-coach:popover-open').getByText(/arrow turns blue/).waitFor();
+  await demo.locator('#context-coach:popover-open').getByText(/arrow is blue again/).waitFor();
   await demo.locator('#create-draft:not([data-ready])').click();
   await demo.locator('#compose-preview').getByText('Translated: My train leaves at ten.',{exact:true}).waitFor();
   await input.fill('');
@@ -241,7 +262,7 @@ test('Mac tour walks through every step, dismisses unused windows and preserves 
   await input.fill('I will take the bus instead.');
   await demo.locator('#create-draft:not([data-ready])').click();
   await demo.locator('#create-draft[data-ready]').click();
-  await demo.locator('#context-coach:popover-open').getByText(/language A on the left/).waitFor();
+  await demo.locator('#context-coach:popover-open').getByText('Next: connect WhatsApp.',{exact:true}).waitFor();
   await demo.locator('#messages').getByText('Translated: I will take the bus instead.',{exact:true}).waitFor();
   await demo.locator('#left-lang').selectOption('fr');
   await demo.locator('#right-lang').selectOption('pt');
@@ -250,35 +271,7 @@ test('Mac tour walks through every step, dismisses unused windows and preserves 
   const closed = demo.waitForEvent('close');
   await demo.locator('#coach-next').click();
   await closed;
-  await board.locator('#settings-open[data-coach-focus]').click();
-  await board.locator('#language-open[data-coach-focus]').waitFor();
-  await board.locator('#coach-count').getByText('Step 6',{exact:true}).waitFor();
-  assert.equal(await board.locator('#settings #context-coach:popover-open').count(),1);
-  await run.compact();
-  await board.waitForFunction(() => innerWidth <= 430);
-  await board.locator('#settings[data-coach-dock="bottom"]').waitFor();
-  assert.ok(await board.locator('#settings').evaluate(el =>
-    el.getBoundingClientRect().bottom <= document.getElementById('context-coach').getBoundingClientRect().top));
-  await run.widen();
-  await board.locator('#language-open[data-coach-focus]').click();
-  await board.locator('#primary-language[data-coach-focus]').waitFor();
-  await board.locator('#coach-next').click();
-  await board.locator('#language-dialog').waitFor({state:'hidden'});
-  if (process.arch === 'arm64') {
-    await board.locator('#voice-install[data-coach-focus]').waitFor();
-    assert.equal((await board.evaluate(async () => (await (await fetch('/api/status')).json()).voiceInstall)),'idle');
-  }
-  await board.locator('#coach-next').click();
-  const filesDemo = await run.openDemo(() => board.locator('#tour-demo-open').click());
-  await filesDemo.locator('#compose-attach[data-coach-focus]').waitFor();
-  await filesDemo.locator('#files-input').setInputFiles({name:'demo.txt',mimeType:'text/plain',buffer:Buffer.from('Practice only')});
-  await filesDemo.locator('#compose-files').getByText('demo.txt').waitFor();
-  await filesDemo.locator('#create-draft:not([data-ready])').click();
-  await filesDemo.locator('#create-draft[data-ready]').click();
-  await filesDemo.locator('#messages').getByText('demo.txt',{exact:true}).waitFor();
-  const filesClosed = filesDemo.waitForEvent('close');
-  await filesDemo.locator('#coach-next').click();
-  await filesClosed;
+  await board.locator('#coach-count').getByText('Step 7',{exact:true}).waitFor();
   await board.locator('#settings-open[data-coach-focus]').click();
   await board.locator('#wa-connect[data-coach-focus]').waitFor();
   assert.ok(await board.locator('#settings').evaluate(el =>
@@ -298,6 +291,40 @@ test('Mac tour walks through every step, dismisses unused windows and preserves 
   await board.locator('#contact-form [name="number"][data-coach-focus]').waitFor();
   await board.locator('#coach-next').click();
   await board.locator('#contact-dialog').waitFor({state:'hidden'});
+  const filesDemo = await run.openDemo(() => board.locator('#tour-demo-open[data-coach-focus]').click());
+  await filesDemo.locator('#compose-attach[data-coach-focus]').waitFor();
+  await filesDemo.locator('#files-input').setInputFiles({name:'demo.txt',mimeType:'text/plain',buffer:Buffer.from('Practice only')});
+  await filesDemo.locator('#compose-files').getByText('demo.txt').waitFor();
+  await filesDemo.locator('#create-draft:not([data-ready])').click();
+  await filesDemo.locator('#create-draft[data-ready]').click();
+  await filesDemo.locator('#messages').getByText('demo.txt',{exact:true}).waitFor();
+  const filesClosed = filesDemo.waitForEvent('close');
+  await filesDemo.locator('#coach-next').click();
+  await filesClosed;
+  await board.locator('#coach-count').getByText('Step 10',{exact:true}).waitFor();
+  if (process.arch === 'arm64') {
+    await board.locator('#voice-install[data-coach-focus]').waitFor();
+    assert.equal((await board.evaluate(async () => (await (await fetch('/api/status')).json()).voiceInstall)),'idle');
+  }
+  await board.locator('#coach-prev').click();
+  const skippedFiles = await run.openDemo(() => board.locator('#tour-demo-open[data-coach-focus]').click());
+  await skippedFiles.locator('#coach-next').click();
+  await board.locator('#coach-count').getByText('Step 10',{exact:true}).waitFor();
+  await board.locator('#coach-next').click();
+  await board.locator('#groups-open[data-coach-focus]').click();
+  await board.route('**/api/whatsapp/groups/list',route => route.fulfill({
+    json:[{jid:'12345@g.us',name:'Test group'}],
+  }));
+  await board.locator('#group-add[data-coach-focus]').click();
+  await board.locator('#group-choice[data-coach-focus]').waitFor();
+  await board.locator('#coach-next').click();
+  await board.locator('#group-dialog').waitFor({state:'hidden'});
+  await board.locator('#address-book-open[data-coach-focus]').click();
+  await board.locator('#book-import-wa[data-coach-focus]').waitFor();
+  await board.locator('#book-import-file').click();
+  await board.locator('#book-file-choose[data-coach-focus]').waitFor();
+  await board.locator('#coach-next').click();
+  await board.locator('#book-file-dialog').waitFor({state:'hidden'});
   await board.locator('#settings-open[data-coach-focus]').click();
   await board.locator('#email-open[data-coach-focus]').click();
   const email = board.locator('#email-dialog');
@@ -307,22 +334,8 @@ test('Mac tour walks through every step, dismisses unused windows and preserves 
   assert.equal(await email.isVisible(),true);
   assert.equal(await address.inputValue(),'unfinished');
   await email.locator('[data-close]').click();
-  await board.locator('#address-book-open[data-coach-focus]').click();
-  assert.equal(await board.locator('#settings').isVisible(),false);
-  await board.locator('#book-import-wa[data-coach-focus]').waitFor();
-  await board.locator('#book-import-file').click();
-  await board.locator('#book-file-choose[data-coach-focus]').waitFor();
-  await board.locator('#coach-next').click();
-  await board.locator('#book-file-dialog').waitFor({state:'hidden'});
-  await board.locator('#groups-open[data-coach-focus]').click();
-  await board.route('**/api/whatsapp/groups/list',route => route.fulfill({
-    json:[{jid:'12345@g.us',name:'Test group'}],
-  }));
-  await board.locator('#group-add[data-coach-focus]').click();
-  await board.locator('#group-choice[data-coach-focus]').waitFor();
-  await board.locator('#coach-next').click();
-  await board.locator('#group-dialog').waitFor({state:'hidden'});
   await board.locator('#pipeline-open[data-coach-focus]').click();
+  assert.equal(await board.locator('#settings').isVisible(),false);
   await board.locator('#contact-open[data-coach-focus]').waitFor();
   await board.locator('#coach-next').click();
   await board.locator('#pipeline-layout[data-coach-focus]').waitFor();
@@ -350,6 +363,39 @@ test('Mac tour walks through every step, dismisses unused windows and preserves 
   await board.locator('#context-coach:popover-open').waitFor({state:'hidden'});
   await board.waitForFunction(async () => (await (await fetch('/api/guide')).json()).tour === 'done');
 });
+
+for (const locale of Object.keys(interfaceLanguages)) {
+  test('Mac tour can skip setup and read every step without a translator: '+locale, native, async t => {
+    const run = await nativeGuide(t);
+    const board = await run.start();
+    if (locale === 'fr') await board.evaluate(() => {
+      const request = window.fetch.bind(window);
+      window.fetch = async (url, options) => {
+        const response = await request(url,options);
+        if (url !== '/api/status' || !response.ok) return response;
+        return Response.json({...await response.json(),voiceInstall:null});
+      };
+    });
+    await board.locator('#welcome-language').selectOption(locale);
+    await board.waitForFunction(language => document.documentElement.lang.split('-')[0] === language,locale);
+    await board.locator('#guide-try').click();
+    const wizard = board.locator('#openai-dialog[open]');
+    await wizard.locator('#openai-tour-hint').getByText(setupHints[0][locale],{exact:true}).waitFor();
+    await wizard.locator('#openai-next').click();
+    await wizard.locator('#openai-tour-hint').getByText(setupHints[1][locale],{exact:true}).waitFor();
+    await wizard.locator('#openai-tour-skip').click();
+    await wizard.waitFor({state:'hidden'});
+    for (const step of tourSteps.slice(1)) {
+      const hint = step.id === 'demo' ? demoWithoutTranslator[locale] :
+        step.id === 'voice' && (locale === 'fr' || process.arch !== 'arm64') ? voiceWithoutInstall[locale] : step.hints[locale];
+      await board.locator('#context-coach:popover-open #coach-title').getByText(step.titles[locale],{exact:true}).waitFor();
+      await board.locator('#coach-message').getByText(hint,{exact:true}).waitFor();
+      await board.locator('#coach-next').click();
+    }
+    await board.waitForFunction(async () => (await (await fetch('/api/guide')).json()).tour === 'done');
+    assert.equal(await board.evaluate(async () => (await (await fetch('/api/status')).json()).translatorReady),false);
+  });
+}
 
 test('Mac Not now leaves a quiet link, even after restarting', native, async t => {
   const run = await nativeGuide(t);

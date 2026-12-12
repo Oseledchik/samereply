@@ -123,9 +123,7 @@ function installWindow() {
 
 async function openDemo(mode) {
   if (demoWindow && !demoWindow.isDestroyed()) { demoWindow.focus(); return; }
-  let completed = false;
-  const practice = mode === 'practice' || mode === 'files' ? { ...runtime.practiceTranslator(),files:mode === 'files',
-    onSend() { completed = true; } } : undefined;
+  const practice = mode === 'practice' || mode === 'files' ? { ...runtime.practiceTranslator(),files:mode === 'files' } : undefined;
   const token = randomBytes(32).toString('base64url');
   const service = await startDialog({ demoLocale:runtime.locale(), practice, sessionToken:Buffer.from(token), port:0 });
   const browserSession = session.fromPartition('samereply-review');
@@ -144,7 +142,7 @@ async function openDemo(mode) {
     demoWindow = demoRuntime = undefined;
     browserSession.webRequest.onBeforeSendHeaders(null);
     void service.stop();
-    if (completed && !exiting && window && !window.isDestroyed()) window.webContents.send('workspace:practice-completed',mode);
+    if (practice && !exiting && window && !window.isDestroyed()) window.webContents.send('workspace:practice-closed',mode);
   });
   child.once('ready-to-show',() => child.show());
   try { await child.loadURL(service.origin); }

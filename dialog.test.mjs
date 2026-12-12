@@ -880,8 +880,8 @@ test('Chrome: ChatGPT reconnect opens the existing sign-in flow and keeps the dr
   assert.equal(signIns,0);
   model.controls.refreshError = null;
   await dialog.getByRole('button',{name:'Войти через ChatGPT',exact:true}).click();
-  await dialog.getByRole('heading',{name:'Модель и размышление'}).waitFor();
-  assert.equal(await dialog.getByLabel('Модель переводчика').inputValue(),'gpt-6-luna');
+  await dialog.getByRole('heading',{name:'Модель переводчика'}).waitFor();
+  assert.equal(await dialog.getByRole('combobox',{name:'Модель переводчика'}).inputValue(),'gpt-6-luna');
   assert.equal(await dialog.getByLabel('Уровень размышления').inputValue(),'high');
   assert.equal(signIns,1);
   assert.equal((await f.call('/status')).openai.chatgptReconnect,'');
@@ -920,8 +920,8 @@ test('Chrome: official sign-in returns to model picker; test enables chosen plan
     page.waitForResponse(res => new URL(res.url()).pathname === '/auth/callback' && res.status() === 303),
     page.getByRole('button',{ name:'Войти через ChatGPT', exact:true }).click(),
   ]);
-  await dialog.getByRole('heading',{ name:'Модель и размышление' }).waitFor();
-  await dialog.getByLabel('Модель переводчика').selectOption('gpt-6-luna');
+  await dialog.getByRole('heading',{ name:'Модель переводчика' }).waitFor();
+  await dialog.getByRole('combobox',{name:'Модель переводчика'}).selectOption('gpt-6-luna');
   assert.equal(await dialog.getByLabel('Уровень размышления').inputValue(),'low');
   await dialog.getByLabel('Уровень размышления').selectOption('high');
   await dialog.getByRole('button',{ name:'Проверить', exact:true }).click();
@@ -945,7 +945,7 @@ test('Chrome: official sign-in returns to model picker; test enables chosen plan
   await dialog.getByRole('button',{ name:'Далее' }).click();
   await dialog.getByLabel('Свой API-ключ').fill(apiKey);
   await dialog.getByRole('button',{ name:'Далее' }).click();
-  await dialog.getByLabel('Модель переводчика').selectOption('gpt-api');
+  await dialog.getByRole('combobox',{name:'Модель переводчика'}).selectOption('gpt-api');
   assert.ok(await dialog.getByLabel('Уровень размышления').isDisabled());
   await dialog.getByRole('button',{ name:'Проверить', exact:true }).click();
   await dialog.getByRole('heading',{ name:'Переводчик настроен' }).waitFor();
@@ -1070,7 +1070,7 @@ test('Chrome: start personal Google sign-in, choose thinking, and translate on e
   await dialog.getByRole('link',{name:'Установка и вход в Antigravity CLI'}).waitFor();
   agy.flags.signedIn = false;
   await dialog.getByRole('button',{name:'Войти через Google'}).click();
-  await dialog.getByLabel('Модель переводчика').selectOption('gemini-choice');
+  await dialog.getByRole('combobox',{name:'Модель переводчика'}).selectOption('gemini-choice');
   assert.equal(agy.flags.logins,1);
   await dialog.getByLabel('Уровень размышления').selectOption('high');
   await dialog.getByRole('button',{name:'Проверить',exact:true}).click();
@@ -1181,7 +1181,7 @@ test('Chrome: Claude subscription sign-in is in settings and restores the chosen
   await dialog.getByRole('button',{name:'Далее'}).click();
   assert.equal(await dialog.getByLabel('Свой API-ключ').isVisible(),false);
   await dialog.getByRole('button',{name:'Войти через Claude'}).click();
-  const model = dialog.getByLabel('Модель переводчика'), effort = dialog.getByLabel('Уровень размышления');
+  const model = dialog.getByRole('combobox',{name:'Модель переводчика'}), effort = dialog.getByLabel('Уровень размышления');
   await model.selectOption('haiku');
   assert.equal(await effort.isDisabled(),true);
   await model.selectOption('sonnet');
@@ -1324,7 +1324,7 @@ test('Chrome: choose an API provider, model and thinking, then restore them afte
   assert.equal(await key.getAttribute('type'),'password');
   await key.fill(api.key);
   await dialog.getByRole('button',{name:'Далее'}).click();
-  const model = dialog.getByLabel('Модель переводчика'), effort = dialog.getByLabel('Уровень размышления');
+  const model = dialog.getByRole('combobox',{name:'Модель переводчика'}), effort = dialog.getByLabel('Уровень размышления');
   await model.selectOption('gemini-2.5-flash');
   assert.equal(await effort.isVisible(),false);
   await model.selectOption('gemini-4-neon');

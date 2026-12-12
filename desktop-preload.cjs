@@ -5,8 +5,8 @@ contextBridge.exposeInMainWorld('dialogDesktop',{
   restoreBackup: () => ipcRenderer.invoke('workspace:restore'),
   openDemo: () => ipcRenderer.invoke('workspace:demo','review'),
   openPractice: files => ipcRenderer.invoke('workspace:demo',files === true ? 'files' : 'practice'),
-  onPracticeCompleted(listener) {
-    ipcRenderer.on('workspace:practice-completed',(_event,mode) => listener(mode));
+  onPracticeClosed(listener) {
+    ipcRenderer.on('workspace:practice-closed',(_event,mode) => listener(mode));
   },
   reviewShortcut: process.argv.includes('--samereply-review-demo'),
 });

@@ -91,7 +91,7 @@
       <img src="/samereply.svg" width="48" height="48" alt="">
       <h1 id="welcome-title">Первый запуск SameReply</h1>
     </header>
-    <p id="welcome-intro">Помощник покажет, что нажать и как попробовать SameReply. Показ можно скрыть и продолжить позже.</p>
+    <p id="welcome-intro">Пиши на своём языке, а собеседник получит сообщение на своём. Начни с настройки переводчика, затем попробуй ответить в демочате и подключи WhatsApp. Подсказки можно пролистать без упражнений. Вернуться к ним можно через «?».</p>
     <label for="welcome-language">Язык интерфейса</label>
     <select id="welcome-language" autofocus></select>
     <p class="form-error" role="alert" hidden></p>
@@ -129,7 +129,7 @@
     <p id="help-error" class="form-error" role="alert" hidden></p>
     <footer class="actions help-footer">
       <span id="help-progress" role="status"></span>
-      <button type="button" class="button primary" id="help-tour">Запустить показ</button>
+      <button type="button" class="button primary" id="help-tour">Открыть подсказки</button>
       <button type="button" class="button" id="help-restart-tour">Начать заново</button>
       <button type="button" class="button quiet" id="help-hide">Скрыть обучение</button>
     </footer>
@@ -354,6 +354,7 @@
 <dialog id="openai-dialog" aria-labelledby="openai-title">
   <div class="simple-form">
     <header class="ai-header"><p id="openai-step"></p><h1 id="openai-title" tabindex="-1" autofocus>Способ подключения</h1></header>
+    <p id="openai-tour-hint" hidden></p>
     <fieldset id="openai-method" class="ai-method">
       <legend>Как подключиться</legend>
       <label><input type="radio" name="openai-method" value="chatgpt" checked> Моя подписка ChatGPT</label>
@@ -402,7 +403,7 @@
       <p><strong>✓ Проверка прошла</strong></p>
       <p id="openai-summary"></p>
       <p id="openai-report" role="status"></p>
-      <p>Нажми «Готово», чтобы использовать эти настройки.</p>
+      <p id="openai-result-hint">Нажми «Готово», чтобы использовать эти настройки.</p>
     </section>
     <section class="ai-result" id="openai-tour-review" hidden>
       <p id="openai-review-selection"></p>
@@ -411,6 +412,7 @@
     <p class="form-error" role="alert" tabindex="-1" hidden></p>
     <footer class="actions ai-actions">
       <button id="openai-back" type="button" class="button">Отмена</button>
+      <button id="openai-tour-skip" type="button" class="button quiet" hidden>Пропустить настройку</button>
       <button id="openai-next" type="button" class="button primary">Далее</button>
     </footer>
   </div>

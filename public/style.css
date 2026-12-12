@@ -247,7 +247,7 @@ dialog::backdrop { background:#050a12ba; overflow:hidden; overscroll-behavior:co
 .ai-step-body,.ai-result { display:grid; gap:9px; }
 .ai-step-body :is(input,select) { width:100%; min-width:0; }
 .ai-step-body p,.ai-result p:last-child { color:var(--muted); }
-.ai-actions { border-top:1px solid var(--border); padding-top:12px; justify-content:space-between; }
+.ai-actions { border-top:1px solid var(--border); padding-top:12px; justify-content:space-between; flex-wrap:wrap; }
 .ai-result strong { color:var(--green); }
 #openai-model:user-invalid { border-color:var(--red); }
 #openai-report { overflow-wrap:anywhere; }

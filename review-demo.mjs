@@ -13,7 +13,7 @@ const pairs = [
 ];
 const normalize = text => text.trim().toLowerCase().replace(/^[¿¡]+|[.!?]+$/g,'');
 
-export function practiceChat(store, locale, { primary, translate, manual, files, onSend }) {
+export function practiceChat(store, locale, { primary, translate, manual, files }) {
   store.setSetting('interface_locale',locale);
   store.setLanguagePreferences({ primary, fluent:[] });
   const { id } = store.createContact(number,'SameReply · Demo',null,primary === 'es' ? 'en' : 'es');
@@ -25,7 +25,6 @@ export function practiceChat(store, locale, { primary, translate, manual, files,
       async send(address, _text, claim) {
         if (address !== number) throw fail(403,'Действие недоступно в демочате.');
         claim(randomUUID());
-        onSend?.();
       },
       stop() {},
     }),
