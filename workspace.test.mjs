@@ -302,6 +302,17 @@ async function prepareRussianDesktop(root) {
   finally { store.close(); }
 }
 
+const reviewBundle = process.env.SAMEREPLY_REVIEW_APP;
+const brandedExecutable = reviewBundle ? join(reviewBundle,'Contents/MacOS/SameReply') : process.env.DIALOG_TEST_MAC_APP;
+async function launchDesktop(root) {
+  const { _electron } = await import(process.env.BROWSER_DRIVER);
+  return _electron.launch({
+    executablePath:brandedExecutable || (await import('electron')).default, cwd:root,
+    args:brandedExecutable ? [] : [fileURLToPath(new URL('./desktop.mjs',import.meta.url))],
+    env:{ ...process.env, DIALOG_DESKTOP_TEST_ROOT:root }, timeout:10000,
+  });
+}
+
 test('conversation defaults use a supported system language or English without overriding a saved choice', t => {
   const database = join(temp(t),'preferences.sqlite');
   let store = openStore(database,'unknown');
@@ -323,11 +334,7 @@ test('conversation defaults use a supported system language or English without o
 test('Electron on Mac uses system languages and hides the primary language from the additional choices',
   { skip:process.platform !== 'darwin' || !process.env.DIALOG_TEST_ELECTRON || !process.env.BROWSER_DRIVER, timeout:25000 }, async t => {
   const root = temp(t);
-  const { _electron } = await import(process.env.BROWSER_DRIVER);
-  const executablePath = (await import('electron')).default;
-  const launch = () => _electron.launch({ executablePath, args:[fileURLToPath(new URL('./desktop.mjs',import.meta.url))],
-    env:{ ...process.env, DIALOG_DESKTOP_TEST_ROOT:root }, timeout:10000 });
-  let app = await launch();
+  let app = await launchDesktop(root);
   t.after(() => app?.close());
   const preferred = await app.evaluate(({app}) => app.getPreferredSystemLanguages());
   const locales = { en:'en',ru:'ru',es:'es-AR',pt:'pt-BR',fr:'fr' };
@@ -360,7 +367,7 @@ test('Electron on Mac uses system languages and hides the primary language from 
   await page.locator('#language-dialog').waitFor({state:'hidden'});
   await app.close();
   app = undefined;
-  app = await launch();
+  app = await launchDesktop(root);
   const restarted = await app.firstWindow();
   await restarted.waitForFunction(lang => document.documentElement.lang === lang,locales[chosen],{ timeout:5000 });
   assert.equal(await restarted.evaluate(async () => (await (await fetch('/api/interface')).json()).locale),chosen);
@@ -372,12 +379,7 @@ test('Electron on Mac saves the pending draft text and attachment before the nat
   const root = temp(t);
   const profile = join(root,'Profile');
   await prepareRussianDesktop(root);
-  const { _electron } = await import(process.env.BROWSER_DRIVER);
-  const app = await _electron.launch({
-    executablePath:(await import('electron')).default,
-    args:[fileURLToPath(new URL('./desktop.mjs',import.meta.url))],
-    env:{ ...process.env, DIALOG_DESKTOP_TEST_ROOT:root },
-  });
+  const app = await launchDesktop(root);
   const child = app.process();
   t.after(() => { if (child.exitCode === null && child.signalCode === null) child.kill(); });
   const page = await app.firstWindow();
@@ -494,20 +496,15 @@ test('Electron opens the protected board and restores an older Workspace backup 
   { skip:!process.env.DIALOG_TEST_ELECTRON || !process.env.BROWSER_DRIVER, timeout:30_000 }, async t => {
   const root = temp(t), archive = join(root,'saved.dialog-backup');
   await prepareRussianDesktop(root);
-  const { _electron } = await import(process.env.BROWSER_DRIVER);
-  const brandedExecutable = process.env.DIALOG_TEST_MAC_APP;
-  const executablePath = brandedExecutable || (await import('electron')).default;
-  const app = await _electron.launch({ executablePath,
-    cwd:root,
-    args:brandedExecutable ? [] : [fileURLToPath(new URL('./desktop.mjs',import.meta.url))],
-    env:{ ...process.env, DIALOG_DESKTOP_TEST_ROOT:root } });
+  const app = await launchDesktop(root);
   t.after(() => app.close());
   const page = await app.firstWindow();
   await page.getByRole('heading',{ name:'Переписки' }).waitFor();
   assert.equal(await page.title(),'SameReply');
   assert.deepEqual(await app.evaluate(({ app, Menu }) => [app.getName(), app.getPath('userData'),
     process.platform === 'darwin' && Menu.getApplicationMenu().items[0].label]),
-  ['Dialog',root,process.platform === 'darwin' && 'SameReply']);
+  [reviewBundle ? 'SameReply' : 'Dialog',root,process.platform === 'darwin' && 'SameReply']);
+  if (reviewBundle) assert.equal(await app.evaluate(() => process.mas),true);
   if (brandedExecutable?.endsWith('/MacOS/SameReply')) {
     assert.deepEqual(await app.evaluate(({app}) => [process.arch,app.isPackaged,app.getAppPath()]),
       ['arm64',true,join(brandedExecutable,'../../Resources/app')]);
@@ -521,11 +518,16 @@ test('Electron opens the protected board and restores an older Workspace backup 
   await app.evaluate(({ shell, app }) => {
     shell.openExternal = async url => { app.supportLinkForTest = url; };
   });
-  const supportLink = about.getByRole('link',{ name:'Поддержать разработчика' });
   const boardURL = page.url();
-  await supportLink.focus();
-  await page.keyboard.press('Enter');
-  assert.equal(await app.evaluate(({ app }) => app.supportLinkForTest),'https://web.tribute.tg/d/T7b');
+  if (reviewBundle) {
+    assert.equal(await about.locator('.about-actions a').isVisible(),false);
+    assert.equal(await page.locator('#store-settings').getAttribute('hidden'),null);
+  } else {
+    const supportLink = about.getByRole('link',{ name:'Поддержать разработчика' });
+    await supportLink.focus();
+    await page.keyboard.press('Enter');
+    assert.equal(await app.evaluate(({ app }) => app.supportLinkForTest),'https://web.tribute.tg/d/T7b');
+  }
   assert.equal(page.url(),boardURL);
   await page.keyboard.press('Escape');
   await about.waitFor({ state:'hidden' });
