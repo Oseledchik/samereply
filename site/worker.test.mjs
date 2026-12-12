@@ -23,12 +23,42 @@ test('SameReply preview: all 15 pages and their navigation links resolve without
       assert.equal(html.includes(inbox),false);
       assert.equal(html.includes('<form'),page==='support');
       for (const [,link] of html.matchAll(/href="([^"]+)"/g)) {
-        assert.equal((await worker.fetch(new Request(origin+link),{})).status,200,link);
+        const target = new URL(link, origin);
+        if (target.origin === origin) {
+          assert.equal((await worker.fetch(new Request(target),{})).status,200,link);
+        } else {
+          assert.equal(page, 'privacy');
+          assert.equal(target.protocol, 'https:');
+          assert.ok(['openai.com','www.anthropic.com','policies.google.com','ai.google.dev','www.cloudflare.com'].includes(target.hostname),link);
+        }
       }
     }
   }
   for(const url of ['https://impria.app/',origin+'/unknown',origin+'/ru/support/invalid']) {
     assert.equal((await worker.fetch(new Request(url),{})).status,404);
+  }
+});
+
+test('Privacy pages include the lock states, data disclosures and local support links', async () => {
+  const locales = [
+    ['', 'Privacy Policy', 'Unlocked', 'No AI', 'Turn off translation'],
+    ['/ru', 'Политика конфиденциальности', 'Замок открыт', 'Без ИИ', 'Выключить перевод'],
+    ['/es', 'Política de privacidad', 'Candado abierto', 'Sin IA', 'Desactivar traducción'],
+    ['/pt', 'Política de privacidade', 'Cadeado aberto', 'Sem IA', 'Desativar tradução'],
+    ['/fr', 'Politique de confidentialité', 'Cadenas ouvert', 'Sans IA', 'Désactiver la traduction']
+  ];
+  for (const [prefix, title, open, closed, disable] of locales) {
+    const response = await worker.fetch(new Request(origin + prefix + '/privacy'), {});
+    const html = await response.text();
+    const main = html.split('<main>')[1].split('</main>')[0];
+    for (const phrase of ['2026', '<h1>'+title+'</h1>', open, closed, disable, 'WhatsApp',
+      'OpenAI', 'Anthropic', 'Google', 'Gemini', 'Cloudflare', 'Remove Send Delay', 'Sergei Oseledchik']) {
+      assert.ok(main.includes(phrase), prefix + ': ' + phrase);
+    }
+    assert.doesNotMatch(main, /undefined|\{support\}|<script|<form/);
+    assert.equal(main.match(/<h2 /g)?.length, 7);
+    assert.equal(main.split('href="'+prefix+'/support"').length - 1, 2);
+    for (const [target] of locales) assert.ok(html.includes('href="'+target+'/privacy" lang='));
   }
 });
 

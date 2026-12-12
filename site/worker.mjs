@@ -1,4 +1,5 @@
-// Standalone preview. Replace the three page bodies when the copy is approved.
+import { privacyPage } from './privacy.mjs';
+
 const host = 'samereply.impria.app';
 const pages = ['', 'support', 'privacy'];
 const languages = { en: 'English', ru: 'Русский', es: 'Español', pt: 'Português', fr: 'Français' };
@@ -7,7 +8,6 @@ const copy = {
     nav: ['Home', 'Support', 'Privacy'],
     status: 'Site in preparation',
     intro: 'SameReply for Mac. This page is being prepared.',
-    privacy: 'The privacy policy is being prepared. For questions, contact support.',
     note: 'Your email and message will be sent to the developer via Cloudflare so you can get a reply. Please leave out passwords, codes and private conversations.',
     address: 'Your email', message: 'Message', send: 'Send message',
     sent: 'Message sent to support.', invalid: 'Check your email and message.', wait: 'Too many attempts. Try again in a minute.', error: 'Sending failed. Please try again later.'
@@ -16,7 +16,6 @@ const copy = {
     nav: ['Главная', 'Поддержка', 'Конфиденциальность'],
     status: 'Сайт в разработке',
     intro: 'SameReply для Mac. Готовим эту страницу.',
-    privacy: 'Готовим политику конфиденциальности. Если есть вопросы, напишите в поддержку.',
     note: 'Ваш e-mail и сообщение получит разработчик через Cloudflare, чтобы ответить вам. Не указывайте пароли, коды и личную переписку.',
     address: 'Ваш e-mail', message: 'Сообщение', send: 'Отправить',
     sent: 'Сообщение отправлено в поддержку.', invalid: 'Проверьте e-mail и сообщение.', wait: 'Слишком много попыток. Подождите минуту.', error: 'Не удалось отправить. Попробуйте позже.'
@@ -25,7 +24,6 @@ const copy = {
     nav: ['Inicio', 'Soporte', 'Privacidad'],
     status: 'Sitio en preparación',
     intro: 'SameReply para Mac. Estamos preparando esta página.',
-    privacy: 'Estamos preparando la política de privacidad. Si tienes preguntas, escribe a soporte.',
     note: 'El desarrollador recibirá tu correo y mensaje a través de Cloudflare para poder responderte. No incluyas contraseñas, códigos ni conversaciones privadas.',
     address: 'Tu correo electrónico', message: 'Mensaje', send: 'Enviar mensaje',
     sent: 'Mensaje enviado a soporte.', invalid: 'Revisa tu correo y tu mensaje.', wait: 'Demasiados intentos. Espera un minuto.', error: 'No se pudo enviar. Inténtalo más tarde.'
@@ -34,7 +32,6 @@ const copy = {
     nav: ['Início', 'Suporte', 'Privacidade'],
     status: 'Site em preparação',
     intro: 'SameReply para Mac. Estamos preparando esta página.',
-    privacy: 'Estamos preparando a política de privacidade. Em caso de dúvidas, fale com o suporte.',
     note: 'O desenvolvedor receberá seu e-mail e sua mensagem via Cloudflare para responder a você. Não inclua senhas, códigos ou conversas privadas.',
     address: 'Seu e-mail', message: 'Mensagem', send: 'Enviar mensagem',
     sent: 'Mensagem enviada ao suporte.', invalid: 'Confira o e-mail e a mensagem.', wait: 'Muitas tentativas. Aguarde um minuto.', error: 'Não foi possível enviar. Tente novamente mais tarde.'
@@ -43,7 +40,6 @@ const copy = {
     nav: ['Accueil', 'Assistance', 'Confidentialité'],
     status: 'Site en préparation',
     intro: 'SameReply pour Mac. Nous préparons cette page.',
-    privacy: 'La politique de confidentialité est en préparation. Pour toute question, contactez l’assistance.',
     note: 'Votre adresse e-mail et votre message seront transmis au développeur via Cloudflare pour qu’il puisse vous répondre. N’incluez ni mots de passe, ni codes, ni conversations privées.',
     address: 'Votre e-mail', message: 'Message', send: 'Envoyer',
     sent: 'Message envoyé à l’assistance.', invalid: 'Vérifiez votre e-mail et votre message.', wait: 'Trop de tentatives. Réessayez dans une minute.', error: 'Échec de l’envoi. Réessayez plus tard.'
@@ -59,8 +55,10 @@ function render(lang, page, {notice = '', email = '', message = ''} = {}) {
   const nav = pages.map((p,i) => `<a href="${path(lang,p)}"${active(page === p)}>${t.nav[i]}</a>`).join('');
   const switcher = Object.entries(languages).map(([code,name]) =>
     `<a href="${path(code,page)}" lang="${code}" hreflang="${code}" title="${name}"${active(lang === code)}>${code.toUpperCase()}</a>`).join('');
-  const title = page ? t.nav[pages.indexOf(page)] : 'SameReply';
-  let body = `<p>${page === 'privacy' ? t.privacy : t.intro}</p><a href="${path(lang,'support')}">${t.nav[1]} →</a>`;
+  const policy = page === 'privacy' ? privacyPage(lang, path(lang,'support')) : null;
+  const pageName = policy?.title ?? t.nav[pages.indexOf(page)];
+  const title = page ? pageName : 'SameReply';
+  let body = policy?.body ?? `<p>${t.intro}</p><a href="${path(lang,'support')}">${t.nav[1]} →</a>`;
   if (page === 'support') body = `
     <p>${t.note}</p>
     ${notice ? `<strong role="status" class="${notice === 'sent' ? 'success' : 'error'}">${t[notice]}</strong>` : ''}
@@ -72,7 +70,7 @@ function render(lang, page, {notice = '', email = '', message = ''} = {}) {
     </form>`;
   return `<!doctype html><html lang="${lang}"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="robots" content="noindex,nofollow"><title>${t.nav[pages.indexOf(page)]} · SameReply</title>
+<meta name="robots" content="noindex,nofollow"><title>${pageName} · SameReply</title>
 <style>
 :root{color-scheme:dark;--mint:#a6e6cd;--line:#354959}
 *{box-sizing:border-box}
@@ -94,9 +92,9 @@ button{background:var(--mint);color:#0b1824;border:0;font-weight:700;justify-sel
 button:hover{background:#c5f5df}:focus-visible{outline:2px solid #85ced1;outline-offset:4px}
 .success{color:var(--mint)}.error{color:#ffbbac}
 @media(max-width:42rem){nav{gap:.8rem;font-size:.89rem}header nav{width:100%}}
-</style></head><body>
-<header><a class="logo" href="${path(lang,'')}">Same<span>Reply</span></a><nav>${nav}</nav></header>
-<main><small>${t.status}</small><h1>${title}</h1>${body}</main>
+${policy?.style ?? ''}</style></head><body>
+<header><a class="logo" href="${path(lang,'')}">${policy?.logo ?? ''}Same<span>Reply</span></a><nav>${nav}</nav>${policy ? `<nav aria-label="Language">${switcher}</nav>` : ''}</header>
+<main><small>${policy?.date ?? t.status}</small><h1>${title}</h1>${body}</main>
 <footer><span>© Sergei Oseledchik</span><nav aria-label="Language">${switcher}</nav></footer>
 </body></html>`;
 }
