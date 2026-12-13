@@ -46,6 +46,34 @@ const codec = {
   },
 };
 
+test('restoring before protected contacts existed remembers the lock but not deleted history', async t => {
+  const root = temp(t), profile = join(root,'profile'), archive = join(root,'empty.dialog-backup');
+  await prepareWorkspace(profile,null,codec);
+  await exportWorkspace(profile,archive);
+  let db = openStore(workspaceFile(profile));
+  const number = '+12025550109', email = 'client@example.com', group = {jid:'123456789@g.us',name:'School'};
+  const card = db.createContact(number,'Private',email,'es');
+  db.setAILocked(card.id,true);
+  db.setAILocked(db.enableGroup(group,'es').id,true);
+  db.inbound({number,providerId:'before',body:'PRIVATE'});
+  db.close();
+  await restoreWorkspace(profile,archive);
+  await restoreWorkspace(profile,archive);
+  db = openStore(workspaceFile(profile));
+  try {
+    assert.equal(db.board().contacts.length,0);
+    const msg = db.inbound({number,providerId:'now',body:'¿Qué tal?'});
+    assert.equal(msg.state,'received');
+    assert.equal(db.aiLocked(msg.contact),true);
+    assert.equal(db.chat(msg.contact).messages.length,1);
+    assert.equal(db.createContact(null,'Mail',email,'es').ai_locked,1);
+    assert.equal(db.enableGroup(group,'es').ai_locked,1);
+    db.setAILocked(msg.contact,false);
+    assert.equal(db.aiLocked(msg.contact),false);
+    assert.equal(db.createContact('+12025550108','Other',null,'es').ai_locked,0);
+  } finally { db.close(); }
+});
+
 test('chat AI lock: merge, archive, restart and restore of a pre-lock backup keep the stricter setting', async t => {
   const root = temp(t), profile = join(root,'profile'), archive = join(root,'old.dialog-backup');
   await prepareWorkspace(profile,null,codec);
@@ -254,6 +282,10 @@ test('workspace restore replays mail for the matching mailbox and warns for old 
   open(); await mail.resume();
   assert.deepEqual(messages(),['Message after','Message before']);
   assert.equal(fetched.at(-1),'11:12');
+  const replay = store.chat(store.board().contacts[0].id).messages.find(m=>m.right_text==='Message after');
+  assert.equal(replay.ai_locked,1);
+  assert.equal(replay.state,'received');
+  assert.equal(JSON.parse(store.getSetting('email_cursor')).replayUntil,undefined);
   await close();
 
   const zip = new DatabaseSync(archive);
@@ -281,6 +313,7 @@ test('workspace restore replays mail for the matching mailbox and warns for old 
   assert.ok(!messages().includes('Message new-epoch'));
   await mail.recover({since:'2026-12-08'});
   assert.ok(messages().includes('Message new-epoch'));
+  assert.equal(store.chat(store.board().contacts[0].id).messages.find(m=>m.right_text==='Message new-epoch').ai_locked,1);
   assert.equal(JSON.parse(store.getSetting('email_cursor')).uidValidity,'8');
   await close();
 

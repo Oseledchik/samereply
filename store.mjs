@@ -205,6 +205,15 @@ export function openStore(file, initialPrimaryLanguage) {
         (email && entry.email && email !== entry.email)) return;
     if ((number && !entry.number) || (email && !entry.email)) return { entry };
   }
+  // A backup may predate the entire contact. Keep only its lock until that address reappears.
+  function applyRestoredLock(id) {
+    const c = contact(id);
+    const keys = [c.number,c.email,c.group_jid].map(address=>address ? 'restore_lock:'+address : null);
+    if (!one('SELECT 1 FROM settings WHERE name IN (?,?,?)',...keys)) return c;
+    setAILocked(id,true);
+    run('DELETE FROM settings WHERE name IN (?,?,?)',...keys);
+    return contact(id);
+  }
   function ensureContact(number, email, name, otherLanguage = '', preferName = false) {
     const existing = all('SELECT * FROM contacts WHERE closed IS NULL AND (number=? OR email=?)', number, email);
     if (existing.length > 1) throw fail(409, 'Номер и почта уже принадлежат разным активным карточкам.');
@@ -216,7 +225,7 @@ export function openStore(file, initialPrimaryLanguage) {
       if ((number && !found.number) || (email && !found.email) || (preferName && name && !found.name)) {
         run('UPDATE contacts SET number=coalesce(number,?), email=coalesce(email,?), name=? WHERE id=?',
           number, email, found.name || (preferName ? name : ''), found.id);
-        return contact(found.id);
+        return applyRestoredLock(found.id);
       }
       return found;
     }
@@ -231,7 +240,7 @@ export function openStore(file, initialPrimaryLanguage) {
       number, email, (preferName && name) || previous?.name || name, one('SELECT id FROM lanes ORDER BY pos LIMIT 1').id, Date.now(),
       previous?.right_lang || previous?.left_lang_manual ? previous.left_lang : fluent.includes(otherLanguage) ? otherLanguage : primary,
       previous?.right_lang || otherLanguage, previous?.left_lang_manual || 0, previous?.ai_locked || 0);
-    return contact(id);
+    return applyRestoredLock(id);
   }
   function draftAt(id, revision) {
     const row = message(id);
@@ -460,7 +469,7 @@ export function openStore(file, initialPrimaryLanguage) {
       const id = randomUUID();
       run(`INSERT INTO contacts(id,name,lane,created,left_lang,right_lang,group_jid,group_since)
         VALUES (?,?,(SELECT id FROM lanes ORDER BY pos LIMIT 1),?,?,?,?,?)`,id,title,since,languagePreferences().primary,right,jid,since);
-      return contact(id);
+      return applyRestoredLock(id);
     },
     disableGroup(id) {
       if (!contact(id).group_jid) throw fail(404,'Группа не найдена.');
@@ -554,6 +563,7 @@ export function openStore(file, initialPrimaryLanguage) {
       lane(target);
       run('UPDATE contacts SET name=?, lane=?, left_lang=?, right_lang=?, number=?, email=?, channel_pin=?, left_lang_manual=? WHERE id=?',
         name.trim(), target, left, right, number, email, pin, changes.left_lang !== undefined ? 1 : current.left_lang_manual, id);
+      if (number !== current.number || email !== current.email) applyRestoredLock(id);
     },
     mergeCandidates(id) {
       const current = contact(id);
@@ -805,7 +815,7 @@ export function openStore(file, initialPrimaryLanguage) {
         return changes;
       });
     },
-    inbound({ number, email, group, participant, timestamp, name, body, providerId, replyProviderId, subject = null, mailId = null, references = null, files = [], missingFiles = 0, voice, mailNotice }) {
+    inbound({ number, email, group, participant, timestamp, name, body, providerId, replyProviderId, subject = null, mailId = null, references = null, files = [], missingFiles = 0, voice, mailNotice, replayed }) {
       const selectedGroup = group && Number.isSafeInteger(timestamp) && groupContact(group,timestamp);
       if (group && !selectedGroup) return null;
       const channel = email ? 'email' : 'whatsapp';
@@ -824,13 +834,14 @@ export function openStore(file, initialPrimaryLanguage) {
         if (!c.right_lang && text) setDetectedLanguage(c, detectLanguage(text.slice(0,4000)));
         const right = selectedGroup && text ? detectLanguage(text.slice(0,4000)) || c.right_lang : c.right_lang;
         const left = readingLanguage(c,right,c.left_lang);
-        const translate = !c.ai_locked && !voice && text && text.length <= maxIncomingTranslationChars && right && right !== left;
+        const locked = c.ai_locked || (email && replayed ? 1 : 0);
+        const translate = !locked && !voice && text && text.length <= maxIncomingTranslationChars && right && right !== left;
         const changed = run(`INSERT INTO messages(id,contact,direction,left_text,right_text,left_lang,right_lang,state,provider_id,created,
           channel,address,subject,mail_id,mail_refs,missing_files,voice_state,mail_notice,group_sender,group_participant,ai_locked,reply_to)
           VALUES (?,?,'in','',?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(contact,provider_id) DO NOTHING`,
         id, c.id, text, left, right, translate ? 'translating' : 'received', providerId, recordTime(c.id),
           channel, address, subject, mailId, references, missing, voice ? accepted.length ? 'recognizing' : 'unavailable' : null,
-        mailNotice || null, selectedGroup ? sender : null, selectedGroup ? participant || null : null,c.ai_locked,
+        mailNotice || null, selectedGroup ? sender : null, selectedGroup ? participant || null : null,locked,
         localReplyId(c,channel,address,replyProviderId)).changes;
         if (!changed) return null;
         for (const file of accepted) run('INSERT INTO message_files(message,file) VALUES (?,?)', id, saveFile(c.id, file).id);

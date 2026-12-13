@@ -107,6 +107,7 @@ export function createEmail({ file, codec, getSetting, setSetting, onMessage, ch
       if (!cursor.mailbox) savePosition({ ...cursor, mailbox:current.mailbox });
       if (cursor.next >= current.next) return;
       const end = Math.min(current.next - 1, cursor.next + 24);
+      const advance = next => savePosition({...current,next,...(next < cursor.replayUntil && {replayUntil:cursor.replayUntil})});
       const rows = await client.fetchAll(`${cursor.next}:${end}`, { uid:true, size:true }, { uid:true });
       for (const row of rows.sort((a,b) => a.uid-b.uid)) {
         if (stopped || config !== c) return;
@@ -126,12 +127,16 @@ export function createEmail({ file, codec, getSetting, setSetting, onMessage, ch
             if (summary) input = { ...summary, mailNotice:'unreadable' };
             else if (summary === undefined) console.warn('Could not read an email; the original remains in the mailbox.');
           }
-          if (input && !stopped && config === c) onMessage(input);
+          if (input && !stopped && config === c) {
+            // Replay repopulates history locally. Only genuinely new mail goes to the translator.
+            if (row.uid < cursor.replayUntil) input.replayed = true;
+            onMessage(input);
+          }
         }
         if (stopped || config !== c) return;
-        savePosition({ ...current, next:row.uid+1 });
+        advance(row.uid+1);
       }
-      if (!stopped && config === c) savePosition({ ...current, next:end+1 });
+      if (!stopped && config === c) advance(end+1);
     }).then(() => { if (!stopped && config === c && !hasGap() && state.state !== 'connected') publish('connected'); })
       .catch(() => { if (!stopped && config === c && state.state !== 'error') publish('error'); })
       .finally(() => { working = undefined; });
@@ -183,6 +188,7 @@ export function createEmail({ file, codec, getSetting, setSetting, onMessage, ch
           if (newOnly === true) return current;
           const ids = await client.search({ since },{ uid:true });
           if (!Array.isArray(ids)) throw new Error('IMAP search unavailable');
+          current.replayUntil = current.next;
           current.next = ids.reduce((first,uid) => Math.min(first,uid),current.next);
           return current;
         });

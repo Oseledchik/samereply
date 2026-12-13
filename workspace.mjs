@@ -38,7 +38,12 @@ function copyBusiness(source, target, mode) {
     try {
       // Restoring older history must not opt a protected conversation back into AI.
       if (mode === 'restore') db.exec(`CREATE TEMP TABLE locked_chats AS
-        SELECT id,number,email,group_jid FROM main.contacts WHERE ai_locked=1`);
+        SELECT id,number,email,group_jid FROM main.contacts WHERE ai_locked=1;
+        INSERT OR IGNORE INTO main.settings(name,value)
+          SELECT 'restore_lock:' || address,'1' FROM (
+            SELECT number AS address FROM locked_chats UNION SELECT email FROM locked_chats
+            UNION SELECT group_jid FROM locked_chats
+          ) WHERE address IS NOT NULL;`);
       db.exec('DELETE FROM main.address_book');
       for (const table of [...tables].reverse()) db.exec(`DELETE FROM main.${table}`);
       for (const table of copied) {
@@ -56,8 +61,11 @@ function copyBusiness(source, target, mode) {
       if (mode === 'restore') db.exec(`
         UPDATE main.contacts SET group_since=NULL WHERE group_jid IS NOT NULL;
         UPDATE main.contacts SET ai_locked=1 WHERE id IN (SELECT id FROM locked_chats)
-          OR number IN (SELECT number FROM locked_chats) OR email IN (SELECT email FROM locked_chats)
-          OR group_jid IN (SELECT group_jid FROM locked_chats);`);
+          OR EXISTS (SELECT 1 FROM main.settings WHERE name IN (
+            'restore_lock:' || contacts.number, 'restore_lock:' || contacts.email, 'restore_lock:' || contacts.group_jid));
+        DELETE FROM main.settings WHERE name IN (
+          SELECT 'restore_lock:' || number FROM main.contacts UNION SELECT 'restore_lock:' || email FROM main.contacts
+          UNION SELECT 'restore_lock:' || group_jid FROM main.contacts);`);
       db.exec(`DELETE FROM main.settings WHERE name IN (${preferenceNames});
         INSERT INTO main.settings (name,value) SELECT name,value FROM imported.settings WHERE name IN (${preferenceNames});`);
       const setting = (schema,name) => db.prepare(`SELECT value FROM ${schema}.settings WHERE name=?`).get(name)?.value;
@@ -69,7 +77,8 @@ function copyBusiness(source, target, mode) {
       } else if (mode === 'restore' && setting('main','email_cursor')) {
         const live = readCursor('main'), saved = readCursor('imported');
         if (live?.mailbox && saved?.mailbox === live.mailbox && saved.uidValidity === live.uidValidity && saved.next <= live.next) {
-          write('email_cursor',JSON.stringify(saved));
+          const replayUntil = Math.max(live.next,live.replayUntil || 0,saved.replayUntil || 0);
+          write('email_cursor',JSON.stringify({...saved,...(replayUntil > saved.next && {replayUntil})}));
           write('email_cursor_gap','');
         } else write('email_cursor_gap','1');
       }
