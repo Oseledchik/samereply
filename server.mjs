@@ -67,15 +67,22 @@ export function createApp({ store, translation, direct, antigravity, claude, cla
     engine.finish(body.token);
     selectProvider(provider);
   }
-  const manualProvider = () => agents.has(externalProvider()) ? externalProvider() : '';
   const changedTranslator = () => fail(409,'Переводчик изменился. Нажми стрелку ещё раз.');
-  function activeTranslator() {
+  // Adapters select the engine. Timing, drafts and delivery never depend on its login method.
+  function translatorSelection() {
     const external = externalProvider();
     const engine = external ? agents.get(external) ?? keyProviders.get(external) : direct?.active() ? direct : translation;
-    if (!engine) throw changedTranslator();
-    const selection = engine.status?.();
+    const selection = engine?.status?.();
     const provider = external || (engine === direct ? selection?.mode : '') || '';
-    return {engine,provider,fingerprint:JSON.stringify([provider,selection?.model || '',selection?.effort || ''])};
+    const ready = external ? !!selection : engine === direct
+      ? !!selection?.model && !(selection.mode === 'chatgpt' && selection.chatgptReconnect)
+      : !!translation?.configured();
+    return {engine,provider,external,ready,fingerprint:JSON.stringify([provider,selection?.model || '',selection?.effort || ''])};
+  }
+  function activeTranslator() {
+    const current = translatorSelection();
+    if (!current.engine) throw changedTranslator();
+    return current;
   }
   // A provider may wait in a queue or refresh its credentials before sending text.
   const chatJobs = new Set();
@@ -94,22 +101,14 @@ export function createApp({ store, translation, direct, antigravity, claude, cla
     return translateWithLinks((...args) => engine.translate(...args,signal),text,from,to,
       history ? { ...context, ...history } : context);
   };
-  function isTranslatorReady() {
-    const mode = externalProvider();
-    if (mode) return !!(agents.get(mode) ?? keyProviders.get(mode))?.status();
-    if (direct?.active()) {
-      const state = direct.status();
-      return !!state.model && !(state.mode === 'chatgpt' && state.chatgptReconnect);
-    }
-    return !!translation?.configured();
-  }
   function practiceTranslator() {
     const error = () => fail(409,'Сначала подключи переводчик для демочата.');
-    if (!isTranslatorReady()) throw error();
-    const {engine,fingerprint} = activeTranslator();
-    return { primary:store.languagePreferences().primary, manual:manualProvider(),
+    const {engine,fingerprint,ready} = translatorSelection();
+    if (!ready) throw error();
+    return { primary:store.languagePreferences().primary,
       translate(...args) {
-        if (!isTranslatorReady() || activeTranslator().fingerprint !== fingerprint) throw error();
+        const current = translatorSelection();
+        if (!current.ready || current.fingerprint !== fingerprint) throw error();
         return engine.translate(...args);
       } };
   }
@@ -142,10 +141,10 @@ export function createApp({ store, translation, direct, antigravity, claude, cla
       change();
     }));
   }
-  function processVoice(row, manual = false) {
-    return chatJob(row.contact,signal => processVoiceJob(row,manual,signal));
+  function processVoice(row) {
+    return chatJob(row.contact,signal => processVoiceJob(row,signal));
   }
-  async function processVoiceJob(row, manual, signal) {
+  async function processVoiceJob(row, signal) {
     if (row.voice_state === 'recognizing') {
       const allowTranslation = !store.aiLocked(row.contact);
       let result;
@@ -159,7 +158,7 @@ export function createApp({ store, translation, direct, antigravity, claude, cla
       let text = '';
       try {
         const args = inbound ? [row.right_text,row.right_lang,row.left_lang] : [row.left_text,row.left_lang,row.right_lang];
-        if ((!isGroupJid(row.address) || store.groupEnabled(row.address)) && (inbound || !manualProvider() || manual)) {
+        if (!isGroupJid(row.address) || store.groupEnabled(row.address)) {
           text = await useTranslator(activeTranslator().engine,row,signal)(...args);
         }
       }
@@ -219,15 +218,18 @@ export function createApp({ store, translation, direct, antigravity, claude, cla
   });
 
   const version = packageInfo.devBuild ? `${packageInfo.version} · ${packageInfo.devBuild} · ${packageInfo.sourceRevision.slice(0,7)}` : packageInfo.version;
-  app.get('/api/status', (_req, res) => res.json({ version, demo, storeAvailable:apple, websiteLicense:!!website, whatsapp:wa.status(), email:mail?.status() ?? { state:'idle' },
+  app.get('/api/status', (_req, res) => {
+    const { external, ready, fingerprint } = translatorSelection();
+    res.json({ version, demo, storeAvailable:apple, websiteLicense:!!website, whatsapp:wa.status(), email:mail?.status() ?? { state:'idle' },
     voiceReady:!!recognizeVoice, voiceInstall:installVoice ? (recognizeVoice ? 'ready' : voiceInstallState) : undefined,
-    translationConfigured:!!translation?.configured(), translatorReady:isTranslatorReady(),
+    translationConfigured:!!translation?.configured(), translatorReady:ready,
     codexLogin:translation?.authStatus?.(), openai:direct?.status(),
-    manualProvider:manualProvider(), externalProvider:externalProvider(),
+    translatorFingerprint:fingerprint, externalProvider:external,
     antigravity:antigravity ? { selection:antigravity.status() } : undefined,
     claude:claude ? { selection:claude.status() } : undefined,
     claudeApi:claudeApi ? { selection:claudeApi.status(),key:claudeApi.hasKey() } : undefined,
-    geminiApi:geminiApi ? { selection:geminiApi.status(),key:geminiApi.hasKey() } : undefined }));
+    geminiApi:geminiApi ? { selection:geminiApi.status(),key:geminiApi.hasKey() } : undefined });
+  });
   if (installVoice) action('/voice/install', () => {
     if (recognizeVoice || voiceInstallJob) return;
     const controller = voiceInstallController = new AbortController();
@@ -373,16 +375,14 @@ export function createApp({ store, translation, direct, antigravity, claude, cla
     const {engine,provider,fingerprint} = activeTranslator();
     if (b.provider !== undefined && b.provider !== provider) throw changedTranslator();
     if (b.fingerprint !== undefined && b.fingerprint !== fingerprint) throw changedTranslator();
-    if ((manualProvider() || demo?.manual) && (b.manual !== true || b.incremental === true)) throw fail(409,'Запусти перевод синей стрелкой.');
     return chatJob(row.contact,async signal => {
       const history = chatHistory(store,row);
       const run = useTranslator(engine,row,signal,history);
       // A new reply target or a new exchange may change even an unchanged sentence.
       const cacheKey = history ? fingerprint + ':' + createHash('sha256').update(JSON.stringify(history)).digest('hex') : fingerprint;
       try {
-        const {text,parts} = b.incremental === true
-          ? await translateDraftParts(run, row.left_text, row.left_lang, row.right_lang, store.translationParts(row,cacheKey))
-          : {text:await run(row.left_text,row.left_lang,row.right_lang)};
+        const {text,parts} = await translateDraftParts(run, row.left_text, row.left_lang, row.right_lang,
+          store.translationParts(row,cacheKey));
         if (signal.aborted || activeTranslator().fingerprint !== fingerprint) throw changedTranslator();
         return store.saveTranslation(id,row.revision,text,parts,cacheKey);
       } catch (error) {
@@ -445,7 +445,7 @@ export function createApp({ store, translation, direct, antigravity, claude, cla
   action('/messages/:id/retry-translation', (_b, { id }) => { void translateIncoming(store.startIncomingTranslation(id)); });
   action('/messages/:id/retry-voice', (_b, { id }) => {
     if (!recognizeVoice) throw fail(503, 'Локальное распознавание не установлено.');
-    trackIncoming(processVoice(store.retryVoice(id),true));
+    trackIncoming(processVoice(store.retryVoice(id)));
   });
   action('/whatsapp/connect', () => wa.connect());
   action('/whatsapp/groups/list', async () => {

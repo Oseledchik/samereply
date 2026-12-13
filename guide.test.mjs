@@ -426,7 +426,6 @@ test('Mac tour walks through every step, dismisses unused windows and preserves 
   const input = demo.locator('#compose-text');
   const right = demo.locator('#compose-translation');
   await input.fill('My train leaves at nine.');
-  await demo.locator('#create-draft:not([data-ready])').click();
   await demo.locator('#compose-translation[data-coach-focus]:not([readonly])').waitFor();
   assert.equal(await right.inputValue(),'Translated: My train leaves at nine.');
   await demo.locator('#coach-message').getByText(/You can edit it there/).waitFor();

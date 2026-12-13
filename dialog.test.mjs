@@ -435,7 +435,7 @@ test('Chrome: Store subscription login asks for consent to the selected service 
     await next.click();
     await page.locator('#openai-dialog').waitFor({state:'hidden'});
     const status = await f.call('/status');
-    assert.equal(status.manualProvider,provider);
+    assert.equal(status.externalProvider,provider);
     assert.equal(status[provider].selection.model,model);
     assert.equal(status[provider].selection.effort,'high');
     const contact = await f.call('/contacts',{number:inbound.number});
@@ -1445,7 +1445,8 @@ test('Antigravity translates concurrent incoming texts and voice without a paid 
   const contact = await f.call('/contacts',{number:inbound.number});
   const draft = await f.call(`/contacts/${contact.id}/draft`,{text:'Привет https://example.com/a'});
   const endpoint = `/drafts/${draft.id}/translate`;
-  await f.call(endpoint,{revision:draft.revision,incremental:true},409);
+  const first = await f.call(endpoint,{revision:draft.revision});
+  assert.equal(first.right_text,'Hola https://example.com/a');
   f.hooks.onMessage({...inbound,body:'¿Todo bien?'});
   f.hooks.onMessage({...inbound,body:'¿Todo bien? 🙂',providerId:'wa-second'});
   f.hooks.onMessage({...inbound,body:'',providerId:'wa-voice',voice:true,
@@ -1458,9 +1459,14 @@ test('Antigravity translates concurrent incoming texts and voice without a paid 
   assert.deepEqual(incoming.map(row => row.left_text),['Всё хорошо?','Всё хорошо? 🙂','Всё хорошо?']);
   assert.equal(incoming[2].voice_state,'ready');
   assert.equal((await f.call(`/chats/${english.id}`)).messages[0].left_text,'');
-  assert.equal(agy.prompts.length,4);
+  assert.equal(agy.prompts.length,5);
+  f.hooks.onExternalMessage({...inbound,body:'',providerId:'phone-voice',voice:true,
+    files:[{name:'voice.ogg',mime:'audio/ogg',content:Buffer.from('OggS')}]});
+  await f.waitForIncoming();
+  const phone = (await f.call('/chats/'+contact.id)).messages.find(row => row.provider_id === 'phone-voice');
+  assert.deepEqual([phone.left_text,phone.right_text,phone.voice_state],['¿Todo bien?','Всё хорошо?','ready']);
   agy.flags.tool = true;
-  const request = {revision:draft.revision,manual:true,provider:'antigravity'};
+  const request = {revision:first.revision,provider:'antigravity'};
   assert.match((await f.call(endpoint,request,502)).error,/запросил инструмент/);
   assert.equal(f.requests.length,0);
   agy.flags.tool = false;
@@ -1488,7 +1494,7 @@ test('Antigravity shutdown cancels an active translation and does not start queu
   assert.equal(agy.prompts.length,1);
 });
 
-test('Chrome: start personal Google sign-in, choose thinking, and translate on explicit Enter', { skip:!process.env.BROWSER_DRIVER }, async t => {
+test('Chrome: Google sign-in, thinking, automatic preview and explicit send of the edited translation', { skip:!process.env.BROWSER_DRIVER }, async t => {
   const agy = antigravityFixture(), f = await fixture(t,agy);
   const { chromium } = await import(process.env.BROWSER_DRIVER);
   await f.call('/whatsapp/connect',{});
@@ -1521,14 +1527,15 @@ test('Chrome: start personal Google sign-in, choose thinking, and translate on e
   await page.getByLabel('Сообщения').getByText('Всё хорошо?',{exact:true}).waitFor();
   assert.equal(await page.getByText('Перевод по нажатию',{exact:true}).count(),0);
   assert.equal(f.sent.length,0);
-  await page.locator('#compose-text').fill('Привет');
   await page.clock.install();
-  await page.clock.fastForward(5000);
+  await page.locator('#compose-text').fill('Привет');
+  await page.clock.runFor(2000);
   assert.equal(await page.locator('#compose-preview').isVisible(),false);
   assert.equal(agy.prompts.length,2);
   const arrow = page.locator('#create-draft');
-  await page.locator('#compose-text').press('Enter');
+  await page.clock.runFor(650);
   await waitForTranslation(page,'Hola');
+  assert.equal(agy.prompts.length,3);
   assert.equal(await arrow.getAttribute('aria-label'),'Отправить');
   assert.equal(f.sent.length,0);
   const right = page.getByRole('textbox',{name:'Перевод для отправки'});
@@ -1613,7 +1620,7 @@ test('provider settings survive restart and switching between ChatGPT, Claude, a
   const reopened = await fixture(t,options);
   t.after(() => reopened.stop());
   const status = await reopened.call('/status');
-  assert.equal(status.manualProvider,'antigravity');
+  assert.equal(status.externalProvider,'antigravity');
   assert.equal(status.antigravity.selection.effort,'low');
   assert.deepEqual(status.claude.selection,{model:'sonnet',name:'Sonnet',effort:'high'});
   for (const [key,value] of Object.entries(directTerms)) assert.equal(status.openai[key],value);
@@ -1627,9 +1634,8 @@ test('provider settings survive restart and switching between ChatGPT, Claude, a
   const contact = await reopened.call('/contacts',{number:inbound.number});
   const draft = await reopened.call(`/contacts/${contact.id}/draft`,{text:'Привет'});
   const endpoint = `/drafts/${draft.id}/translate`;
-  await reopened.call(endpoint,{revision:draft.revision,manual:true,provider:'antigravity'},409);
-  await reopened.call(endpoint,{revision:draft.revision,incremental:true},409);
-  assert.equal((await reopened.call(endpoint,{revision:draft.revision,manual:true,provider:'claude'})).right_text,'Hola');
+  await reopened.call(endpoint,{revision:draft.revision,fingerprint:status.translatorFingerprint},409);
+  assert.equal((await reopened.call(endpoint,{revision:draft.revision,provider:'claude'})).right_text,'Hola');
   assert.equal(claude.requests.at(-1).effort,'high');
   assert.equal(reopened.requests.length,0);
   assert.equal(reopened.sent.length,0);
@@ -1743,7 +1749,7 @@ test('Claude and Gemini API keys stay scoped, persist, and activate only after a
   const draftPath = `/contacts/${contact.id}/draft`;
   const draft = await f.call(draftPath,{text:'Привет https://example.com/a'});
   const endpoint = `/drafts/${draft.id}/translate`;
-  const translated = await f.call(endpoint,{revision:draft.revision,incremental:true,provider:'claude-api'});
+  const translated = await f.call(endpoint,{revision:draft.revision,provider:'claude-api'});
   assert.equal(translated.right_text,'Claude https://example.com/a');
   const last = api.calls.at(-1);
   assert.equal(last.body.model,'claude-sonnet');
@@ -1753,8 +1759,8 @@ test('Claude and Gemini API keys stay scoped, persist, and activate only after a
   const next = await f.call(gemini+'/test',{model:'gemini-4-neon',effort:'xhigh'});
   await f.call(gemini+'/finish',{token:next.token});
   const edited = await f.call(draftPath,{text:draft.left_text,previous:{id:draft.id,revision:translated.revision}});
-  await f.call(endpoint,{revision:edited.revision,incremental:true,provider:'claude-api'},409);
-  assert.equal((await f.call(endpoint,{revision:edited.revision,incremental:true,provider:'gemini-api'})).right_text,'Gemini https://example.com/a');
+  await f.call(endpoint,{revision:edited.revision,provider:'claude-api'},409);
+  assert.equal((await f.call(endpoint,{revision:edited.revision,provider:'gemini-api'})).right_text,'Gemini https://example.com/a');
   assert.equal(api.calls.at(-1).body.generation_config.thinking_level,'xhigh');
   assert.equal(api.calls.at(-1).body.store,false);
   assert.equal(f.requests.length,0);
@@ -2379,29 +2385,84 @@ test('replacing a preview keeps the same draft and only the current files and ro
   assert.deepEqual(f.mailed[0].files.map(file => file.name), ['keep.pdf','new.pdf']);
 });
 
-test('chat history: every provider receives three visible turns and the older reply target in both directions', async t => {
-  for (const provider of ['codex','chatgpt','api','claude','antigravity','claude-api','gemini-api']) {
+const translationProviders = ['codex','chatgpt','api','claude','antigravity','claude-api','gemini-api'];
+
+async function providerFixture(t,provider) {
+  const direct = openAIFixture(t), keys = keyApiFixture(t), claude = claudeFixture(), agy = antigravityFixture();
+  claude.flags.signedIn = true;
+  const f = await fixture(t,{ ...direct,...keys,...claude,...agy });
+  const last = () => {
+    if (provider === 'codex') return f.requests.at(-1);
+    if (provider === 'claude') return claude.requests.at(-1).task;
+    if (provider === 'antigravity') return agy.prompts.at(-1);
+    if (provider.endsWith('-api')) return keys.calls.at(-1).input;
+    return JSON.parse(direct.requests.at(-1).body.input[0].content);
+  };
+  const models = { chatgpt:'gpt-first',api:'gpt-api',claude:'sonnet',antigravity:'gemini-choice',
+    'claude-api':'claude-sonnet','gemini-api':'gemini-4-neon' };
+  if (provider !== 'codex') {
+    const path = ['api','chatgpt'].includes(provider) ? directPath : '/translation/'+provider;
+    if (provider === 'chatgpt') await connectPlan(f);
+    if (provider === 'api' || provider.endsWith('-api')) await f.call(path+'/key',{key:provider === 'api' ? apiKey : keys.key});
+    const check = await f.call(path+'/test',{mode:provider,model:models[provider]});
+    await f.call(path+'/finish',{token:check.token});
+    assert.equal(last().context,undefined);
+  }
+  const logs = [f.requests,direct.requests,claude.requests,agy.prompts,keys.calls];
+  return { f, last, logs, requests:() => logs.reduce((n,list) => n + list.length,0) };
+}
+
+test('Chrome: every translator previews while typing, reuses earlier sentences and respects the lock',
+  { skip:!process.env.BROWSER_DRIVER }, async t => {
+  const { chromium } = await import(process.env.BROWSER_DRIVER);
+  const browser = await chromium.launch({channel:'chrome',headless:true});
+  t.after(() => browser.close());
+  for (const provider of translationProviders) {
     await t.test(provider,async t => {
-      const direct = openAIFixture(t), keys = keyApiFixture(t), claude = claudeFixture(), agy = antigravityFixture();
-      claude.flags.signedIn = true;
-      const f = await fixture(t,{ ...direct,...keys,...claude,...agy });
-      const last = () => {
-        if (provider === 'codex') return f.requests.at(-1);
-        if (provider === 'claude') return claude.requests.at(-1).task;
-        if (provider === 'antigravity') return agy.prompts.at(-1);
-        if (provider.endsWith('-api')) return keys.calls.at(-1).input;
-        return JSON.parse(direct.requests.at(-1).body.input[0].content);
-      };
-      const models = { chatgpt:'gpt-first',api:'gpt-api',claude:'sonnet',antigravity:'gemini-choice',
-        'claude-api':'claude-sonnet','gemini-api':'gemini-4-neon' };
-      if (provider !== 'codex') {
-        const path = ['api','chatgpt'].includes(provider) ? directPath : '/translation/'+provider;
-        if (provider === 'chatgpt') await connectPlan(f);
-        if (provider === 'api' || provider.endsWith('-api')) await f.call(path+'/key',{key:provider === 'api' ? apiKey : keys.key});
-        const check = await f.call(path+'/test',{mode:provider,model:models[provider]});
-        await f.call(path+'/finish',{token:check.token});
-        assert.equal(last().context,undefined);
-      }
+      const { f, last, requests } = await providerFixture(t,provider);
+      const before = requests();
+      await f.call('/contacts',{number:inbound.number,name:'Ana',right_lang:'es'});
+      const page = await browser.newPage();
+      t.after(() => page.close());
+      page.setDefaultTimeout(5000);
+      await page.clock.install();
+      await page.goto(f.url);
+      await page.locator('#chat-list').getByText('Ana',{exact:true}).click();
+      const box = page.locator('#compose-text');
+      const ready = page.locator('#create-draft[data-ready]');
+      await box.fill('При');
+      await page.clock.runFor(1500);
+      await box.fill('Привет.');
+      assert.equal(requests(),before);
+      await page.clock.runFor(1150);
+      await ready.waitFor();
+      assert.equal(last().message,'Привет.');
+      await box.fill('Привет. Как дела?');
+      assert.equal(await ready.count(),0);
+      await page.clock.runFor(2600);
+      await ready.waitFor();
+      assert.equal(last().message,'Как дела?');
+      assert.equal(last().context.preceding.source,'Привет.');
+      await page.locator('#compose-translation').fill('Hola, ¿qué tal?');
+      await page.clock.runFor(5000);
+      assert.equal(await page.locator('#compose-translation').inputValue(),'Hola, ¿qué tal?');
+      assert.equal(requests(),before+2);
+      await box.fill('');
+      await page.locator('#compose-preview').waitFor({state:'hidden'});
+      await page.locator('#chat-ai-lock').click();
+      await page.locator('#chat-ai-lock[aria-pressed="true"]:enabled').waitFor();
+      await box.fill('PRIVATE');
+      await page.clock.runFor(5000);
+      assert.equal(requests(),before+2);
+      assert.equal(f.sent.length + f.mailed.length,0);
+    });
+  }
+});
+
+test('chat history: every provider receives three visible turns and the older reply target in both directions', async t => {
+  for (const provider of translationProviders) {
+    await t.test(provider,async t => {
+      const { f, last, logs } = await providerFixture(t,provider);
       const c = await f.call('/contacts',{number:inbound.number,email:'ana@example.com'});
       const add = (providerId,body) => f.store.inbound({...inbound,providerId,body});
       const target = add('parent','La factura https://example.com/private');
@@ -2417,7 +2478,7 @@ test('chat history: every provider receives three visible turns and the older re
       add('recent','Hoy');
       const draftPath = '/contacts/'+c.id+'/draft';
       const draft = await f.call(draftPath,{text:'Привет',replyTo:target.id});
-      await f.call('/drafts/'+draft.id+'/translate',{revision:draft.revision,manual:true});
+      await f.call('/drafts/'+draft.id+'/translate',{revision:draft.revision});
       const history = [{speaker:'contact',text:'La factura [link]',replyTo:true},
         {speaker:'contact',text:'¿Ya está?'},{speaker:'me',text:'En camino'},{speaker:'contact',text:'Hoy'}];
       assert.deepEqual(last().context,{speaker:'me',history});
@@ -2427,9 +2488,9 @@ test('chat history: every provider receives three visible turns and the older re
       assert.deepEqual(last().context,{speaker:'contact',history});
       assert.equal(last().message,'¿Todo bien?');
       const reply = await f.call(draftPath,{text:'Привет',replyTo:hidden.id});
-      await f.call('/drafts/'+reply.id+'/translate',{revision:reply.revision,manual:true});
+      await f.call('/drafts/'+reply.id+'/translate',{revision:reply.revision});
       assert.deepEqual(last().context.history,[...history.slice(-2),{speaker:'contact',text:'¿Todo bien?'}]);
-      assert.doesNotMatch(JSON.stringify([f.requests,direct.requests,claude.requests,agy.prompts,keys.calls]),/PRIVATE|example\.com\/private/);
+      assert.doesNotMatch(JSON.stringify(logs),/PRIVATE|example\.com\/private/);
       assert.equal(f.sent.length,0);
     });
   }
@@ -2443,7 +2504,7 @@ test('chat history: incremental reuse respects the reply target, new arrivals an
   const second = f.store.inbound({...inbound,providerId:'two',body:'El contrato'});
   const preview = async (replyTo,previous) => {
     const d = await f.call('/contacts/'+c.id+'/draft',{text:'Да',replyTo,previous});
-    return f.call('/drafts/'+d.id+'/translate',{revision:d.revision,incremental:true});
+    return f.call('/drafts/'+d.id+'/translate',{revision:d.revision});
   };
   const a = await preview(first.id);
   assert.equal(f.requests[0].context.history.length,2);
@@ -2536,7 +2597,7 @@ test('incremental translation revisits only nearby edits and protects links in b
   const base = `/contacts/${c.id}/draft`;
   async function preview(text, previous) {
     const row = await f.call(base, { text, previous:previous && { id:previous.id, revision:previous.revision } });
-    return f.call(`/drafts/${row.id}/translate`, { revision:row.revision, incremental:true });
+    return f.call(`/drafts/${row.id}/translate`, { revision:row.revision });
   }
   const first = await preview('Ноль. Первое. Второе. Третье. Четвёртое.');
   assert.equal(first.right_text, 'Cero. Primero. Segundo. Tercero. Cuarto.');
@@ -2566,7 +2627,7 @@ test('an ambiguous incremental response never makes a draft sendable', async t =
   const f = await fixture(t, { translateRequest:() => JSON.stringify({ translation:'Primero. Segundo.' }) });
   const c = await f.call('/contacts', { number:inbound.number });
   const row = await f.call(`/contacts/${c.id}/draft`, { text:'Первое. Второе.' });
-  await f.call(`/drafts/${row.id}/translate`, { revision:row.revision, incremental:true }, 502);
+  await f.call(`/drafts/${row.id}/translate`, { revision:row.revision }, 502);
   await f.call(`/drafts/${row.id}/send`, { revision:row.revision, checkRoute:true }, 409);
   assert.equal(f.sent.length,0);
 });
@@ -3037,7 +3098,7 @@ test('chat AI lock: blocks private messages, captions, retries and drafts on bot
   await lock(true);
   await f.call('/messages/'+error.id+'/retry-translation',{},409);
   await f.call('/drafts/'+old.id+'/send',{revision:translated.revision},409);
-  await f.call('/drafts/'+old.id+'/translate',{revision:translated.revision,manual:true},409);
+  await f.call('/drafts/'+old.id+'/translate',{revision:translated.revision},409);
   const edited = await f.call('/drafts/'+old.id+'/edit-translation',{revision:translated.revision,text:'Hola Ana'});
   await f.call('/drafts/'+old.id+'/send',{revision:edited.revision},409);
   f.hooks.onMessage({...inbound,body:'Private caption',files:[{name:'a.pdf',content:Buffer.from('a')}]});
@@ -3051,7 +3112,7 @@ test('chat AI lock: blocks private messages, captions, retries and drafts on bot
   const reply = await f.call(base+'/draft',{text:'Sin traducir',previous:{id:old.id,revision:edited.revision}});
   assert.equal(reply.right_lang,'es');
   assert.equal(reply.ai_locked,1);
-  await f.call('/drafts/'+reply.id+'/translate',{revision:reply.revision,incremental:true},409);
+  await f.call('/drafts/'+reply.id+'/translate',{revision:reply.revision},409);
   await f.call('/drafts/'+reply.id+'/send',{revision:reply.revision,checkRoute:true});
   assert.equal(f.mailed[0].body,'Sin traducir');
   assert.equal(f.sent.length,0);
@@ -4407,14 +4468,14 @@ test('Chrome: removing a file during its read never saves the discarded version'
   assert.equal(draft.files,undefined);
 });
 
-test('Chrome: direct and manual-agent drafts restore without pressing the arrow, including attachment and reply', { skip:!process.env.BROWSER_DRIVER }, async t => {
+test('Chrome: direct and Claude drafts restore including attachments, replies and automatic translation', { skip:!process.env.BROWSER_DRIVER }, async t => {
   const { chromium } = await import(process.env.BROWSER_DRIVER);
   const claude = claudeFixture();
   claude.flags.signedIn = true;
   const f = await fixture(t,claude);
   f.store.setSetting('claude_selection',JSON.stringify({model:'sonnet',name:'Sonnet',effort:'high'}));
   f.store.setSetting('external_translation','claude');
-  const manual = await f.call('/contacts', { number:inbound.number, name:'Ana' });
+  const ana = await f.call('/contacts', { number:inbound.number, name:'Ana' });
   await f.call('/contacts', { number:'+12025550102', name:'Bob', right_lang:'ru' });
   f.hooks.onMessage({ ...inbound, body:'¿Puedes enviar el archivo?' });
   await f.waitForIncoming();
@@ -4431,7 +4492,7 @@ test('Chrome: direct and manual-agent drafts restore without pressing the arrow,
   await box.fill('Отправлю документ завтра.');
   await page.locator('#files-input').setInputFiles({ name:'order.pdf', mimeType:'application/pdf', buffer:pdf });
   await saved();
-  const { messages:[original, draft] } = await f.call(`/chats/${manual.id}`);
+  const { messages:[original, draft] } = await f.call(`/chats/${ana.id}`);
   assert.equal(draft.reply_to, original.id);
   await page.keyboard.press('Escape');
   await open('Bob');
@@ -4444,16 +4505,17 @@ test('Chrome: direct and manual-agent drafts restore without pressing the arrow,
   await open('Ana');
   await page.getByRole('button',{ name:'Снять вложение: order.pdf' }).waitFor();
   assert.equal(await box.inputValue(), 'Отправлю документ завтра.');
-  assert.equal(await page.locator('#create-draft').getAttribute('data-ready'), null);
-  assert.equal(await page.locator('#compose-preview').isVisible(), false);
-  assert.equal(claude.requests.length,1);
+  await page.locator('#create-draft[data-ready]').waitFor();
+  assert.equal(await page.locator('#compose-preview').isVisible(), true);
+  assert.equal(claude.requests.length,2);
+  assert.equal(claude.requests[1].task.message,'Отправлю документ завтра.');
   assert.equal(claude.requests[0].task.message,'¿Puedes enviar el archivo?');
   assert.equal(f.sent.length + f.requests.length,0);
   await page.getByRole('button',{ name:'Снять вложение: order.pdf' }).click();
   const discard = page.waitForResponse(response => response.url().endsWith('/delete') && response.ok());
   await box.fill('');
   await discard;
-  assert.equal((await f.call(`/chats/${manual.id}`)).messages.length,1);
+  assert.equal((await f.call(`/chats/${ana.id}`)).messages.length,1);
 });
 
 test('Chrome: the end of a long incoming message is in the chat even without translation', { skip:!process.env.BROWSER_DRIVER }, async t => {

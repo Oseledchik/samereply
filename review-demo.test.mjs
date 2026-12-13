@@ -73,7 +73,7 @@ test('review chat translates, validates edits and simulates delivery without rea
   }
   assert.equal((await req(`/contacts/${id}/draft`,{ text:'Attached', attachments:[{ name:'private.txt',base64:'eA==' }] })).status,403);
   const draft = text => json(`/contacts/${id}/draft`,{ text });
-  const translate = row => json(`/drafts/${row.id}/translate`,{ revision:row.revision, incremental:true });
+  const translate = row => json(`/drafts/${row.id}/translate`,{ revision:row.revision });
   const initial = await translate(await draft(samples[0]));
   assert.equal(initial.right_text,'Tu pedido estará listo el viernes.');
   const edit = await json(`/contacts/${id}/draft`,{ text:samples[1]+' Thanks!', previous:{ id:initial.id,revision:initial.revision } });

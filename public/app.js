@@ -927,13 +927,10 @@ const agentNames = { antigravity:'Antigravity',claude:'Claude' };
 const keyNames = { api:'OpenAI','claude-api':'Claude','gemini-api':'Gemini' };
 const keyHelp = { api:'https://platform.openai.com/api-keys','claude-api':'https://platform.claude.com/settings/keys','gemini-api':'https://aistudio.google.com/api-keys' };
 const isKeyMode = mode => Object.hasOwn(keyNames,mode);
-const isManualAgent = mode => Object.hasOwn(agentNames,mode);
-const isExternalMode = mode => isManualAgent(mode) || (isKeyMode(mode) && mode !== 'api');
-const isConfiguredMode = mode => mode === 'chatgpt' || isKeyMode(mode) || isManualAgent(mode);
-const manualName = () => agentNames[reviewDemo?.manual || aiState?.mode];
-const usesManualAgent = () => !!reviewDemo?.manual || isManualAgent(aiState?.mode);
-const previewProvider = () => isConfiguredMode(aiState?.mode) || aiState?.mode === 'off'
-  ? JSON.stringify([aiState.mode,aiState.model || '',aiState.effort || '']) : '';
+const isCliLogin = mode => Object.hasOwn(agentNames,mode);
+const isExternalMode = mode => isCliLogin(mode) || (isKeyMode(mode) && mode !== 'api');
+const isConfiguredMode = mode => mode === 'chatgpt' || isKeyMode(mode) || isCliLogin(mode);
+let translatorFingerprint = '';
 const effortLabel = value => t(effortLabels[value] || value);
 let waRetryTimer;
 function showWhatsAppStatus(wa) {
@@ -975,9 +972,8 @@ async function refreshStatus() {
   const version = ++statusVersion;
   try {
     const { version:appVersion, storeAvailable, websiteLicense, whatsapp: wa, email, translationConfigured, codexLogin = {}, openai, antigravity, claude,
-      claudeApi, geminiApi, externalProvider, manualProvider, translatorReady: readyForPractice, voiceReady: readyForVoice, voiceInstall, demo } = await api('/status');
+      claudeApi, geminiApi, externalProvider:mode, translatorFingerprint:fingerprint, translatorReady: readyForPractice, voiceReady: readyForVoice, voiceInstall, demo } = await api('/status');
     const external = {antigravity,claude,'claude-api':claudeApi,'gemini-api':geminiApi};
-    const mode = externalProvider ?? manualProvider;
     const nextState = openai || Object.values(external).some(Boolean) ? { ...openai,openai,external,
       ...(mode && { ...external[mode]?.selection,mode }) } : undefined;
     if (version !== statusVersion) return nextState;
@@ -1012,7 +1008,8 @@ async function refreshStatus() {
       email.state === 'connected' ? t("Подключена · {0}", email.address) :
       email.state === 'error' ? email.outgoingReady ? t('Входящие временно недоступны. Отправка доступна.') :
         t('Нет доступа. Проверь настройки почты.') : t('Не подключена');
-    const was = previewProvider();
+    const translatorChanged = translatorFingerprint !== fingerprint;
+    translatorFingerprint = fingerprint;
     aiState = nextState;
     const codexIsActive = translationConfigured && !aiState?.mode;
     $('openai-open').hidden = !aiState;
@@ -1026,7 +1023,7 @@ async function refreshStatus() {
     $('translator-indicator').hidden = !ready && !codexIsActive;
     $('translator-indicator').toggleAttribute('data-reconnect',!!reconnect);
     $('chatgpt-reconnect').hidden = !reconnect;
-    const provider = usesManualAgent() ? manualName() : isKeyMode(aiState?.mode) ? `${keyNames[aiState.mode]} API` : 'ChatGPT';
+    const provider = isCliLogin(aiState?.mode) ? agentNames[aiState.mode] : isKeyMode(aiState?.mode) ? `${keyNames[aiState.mode]} API` : 'ChatGPT';
     const model = (aiState?.name || aiState?.model || '').replace(/^Gemini 4 (Hydrogen|Neon|Carbon)$/i,'$1');
     const effort = effortLabel(aiState?.effort || '').replace(/ \([^)]+\)$/,'');
     $('translator-badge').textContent = reconnect ? t('Войти в ChatGPT снова') : ready ? `${model} · ${effort}` : 'Codex';
@@ -1040,7 +1037,7 @@ async function refreshStatus() {
     $('openai-remove-claude-api').hidden = !claudeApi?.key;
     $('openai-remove-gemini-api').hidden = !geminiApi?.key;
     $('openai-usage').hidden = !openai?.chatgptLinked;
-    $('translation-status').textContent = usesManualAgent() ? `${manualName()} · ${currentModel}` :
+    $('translation-status').textContent = isCliLogin(aiState?.mode) ? details :
       aiState?.mode === 'chatgpt' ? localizedError(reconnect) || t("Подписка ChatGPT · {0}", currentModel) :
       isKeyMode(aiState?.mode) ? t("Ключ API {0} · {1}",keyNames[aiState.mode],currentModel) : codexIsActive
       ? codexLogin.source === 'device' ? t('Codex подключён через ChatGPT по коду') : t('Codex использует вход на этом компьютере')
@@ -1067,7 +1064,7 @@ async function refreshStatus() {
       if (returnToBoard && activeModal() === settings && !editedTourDialogs.has(settings)) settings.close();
       presentTour();
     }
-    if (was !== previewProvider() && chat.open) { showComposePreview(); schedulePreview(); }
+    if (translatorChanged && chat.open) { showComposePreview(); schedulePreview(); }
     return aiState;
   } catch (error) { showError(error, settings.open ? settings.querySelector('.form-error') : $('notice')); }
 }
@@ -1141,12 +1138,12 @@ function showAIStep(step) {
     if (isKeyMode(aiMode)) $('api-key-help').href = keyHelp[aiMode];
     $('antigravity-help').hidden = aiMode !== 'antigravity';
     $('claude-help').hidden = aiMode !== 'claude';
-    $('agent-login').hidden = !isManualAgent(aiMode);
+    $('agent-login').hidden = !isCliLogin(aiMode);
     $('openai-account').textContent = aiMode === 'chatgpt' ? linked
       ? t("ChatGPT подключён{0}", aiState.email ? `: ${aiState.email}` : '')
       : localizedError(aiState.message || aiState.chatgptReconnect) || t('Войди в свой аккаунт на странице OpenAI.') :
       isKeyMode(aiMode) && linked ? t('Ключ API подключён.') : '';
-    if (isManualAgent(aiMode)) aiNext.textContent = t(aiMode === 'claude' ? 'Войти через Claude' : 'Войти через Google');
+    if (isCliLogin(aiMode)) aiNext.textContent = t(aiMode === 'claude' ? 'Войти через Claude' : 'Войти через Google');
     if (!linked && aiMode === 'chatgpt') aiNext.textContent = t('Войти через ChatGPT');
     if (!linked && isKeyMode(aiMode)) {
       aiNext.type = 'submit';
@@ -1323,7 +1320,7 @@ aiNext.onclick = () => {
     if (aiMode !== choice) { aiMode = choice; aiChoices = []; }
     showAIStep(1);
   } else if (aiStep === 1) {
-    if (isManualAgent(aiMode)) { void loadAgentConnection(true); return; }
+    if (isCliLogin(aiMode)) { void loadAgentConnection(true); return; }
     if (hasConnection()) { void enterModels(); return; }
     void execute(aiNext, async () => {
       const { url } = await api(directPath + '/sign-in', {});
@@ -1931,11 +1928,11 @@ const directCompose = contact => !!contact?.ai_locked || !!contact?.right_lang &
 const needsReplyLanguage = (state, contact) => !contact?.ai_locked && !contact?.right_lang && !!state?.text.trim();
 const readyToSend = state => !composingText && !dictation && !state?.pending &&
   hasComposeContent(state) && (directCompose(activeContact) ||
-    !!confirmedPreview(state) && (state.previewProvider === undefined || state.previewProvider === previewProvider()));
+    !!confirmedPreview(state) && (state.previewProvider === undefined || state.previewProvider === translatorFingerprint));
 function schedulePreview() {
   clearTimeout(previewTimer);
   const state = composition();
-  if (usesManualAgent() || !chat.open || !activeContact || activeContact.closed || inactiveGroup(activeContact) || document.hidden || composingText || dictation ||
+  if (!chat.open || !activeContact || activeContact.closed || inactiveGroup(activeContact) || document.hidden || composingText || dictation ||
       !hasComposeContent(state) || directCompose(activeContact) || needsReplyLanguage(state, activeContact) ||
       state.pending || state.switchingAI || state.attemptedVersion === state.version || !state.previewDue) return;
   previewTimer = setTimeout(() => {
@@ -1997,7 +1994,7 @@ function showComposePreview() {
       state?.preview ? t('Обновить предпросмотр') : t('Подготовить предпросмотр');
   arrow.setAttribute('aria-label', title);
   $('create-draft-hint').textContent = translating ? title : needsLanguage ? t('Сначала выбери язык собеседника') :
-    direct ? t('Отправить без перевода') : ready ? t('Отправить сообщение') : usesManualAgent() ? t('Перевести через {0}',manualName()) :
+    direct ? t('Отправить без перевода') : ready ? t('Отправить сообщение') :
     state?.preview ? t('Обновить перевод без отправки') : t('Подготовить перевод без отправки');
   $('compose-attach').disabled = !activeContact || !!activeContact.closed || inactiveGroup(activeContact) || !!dictation || state?.pending === 'send';
   emojiToggle.disabled = !activeContact || !!activeContact.closed || state?.pending === 'send';
@@ -2380,13 +2377,12 @@ function messageRow(row, reply, previous) {
     const detail = ({ recognizing:t('Распознаём речь…'), recognize_error:t('Не удалось распознать речь.'),
       unavailable:t('Не удалось скачать голосовое. Оригинал можно проверить в WhatsApp.') })[row.voice_state];
     if (detail) original.append(el('small', detail));
-    const retry = outgoing && usesManualAgent();
-    const translationText = translatedText || (translateError ? t(retry ? 'Перевод по нажатию' : 'Не удалось перевести') :
+    const translationText = translatedText || (translateError ? t('Не удалось перевести') :
       row.voice_state === 'translating' ? t('Переводим…') : '');
     const translated = translationText ? bubble(outgoing ? right : left, translationText) : null;
     if ((voiceError || translateError) && !activeContact?.closed && !inactiveGroup(activeContact)) {
       (translateError ? translated : original).append(button(translateError ?
-        (retry ? t('Перевести через {0}',manualName()) : t('Повторить перевод')) : t('Повторить распознавание'),
+        t('Повторить перевод') : t('Повторить распознавание'),
         e => void execute(e.currentTarget, () => api(`/messages/${row.id}/retry-voice`, {}))));
     }
     finishOriginal(original);
@@ -2681,7 +2677,7 @@ async function refreshChat(forceScroll = false) {
       }
       if (row.id === current.firstUnread) place('unread', unreadDivider,getLanguage());
       const reply = originals.get(row.reply_to);
-      place(row.id, previous => messageRow(row, reply, previous), JSON.stringify([row,c.closed,c.group_since,c.ai_locked,getLanguage(),manualName()]));
+      place(row.id, previous => messageRow(row, reply, previous), JSON.stringify([row,c.closed,c.group_since,c.ai_locked,getLanguage()]));
     }
     const currentPair = languagePair(c);
     if (hasExchange && currentPair && currentPair !== lastPair) {
@@ -2708,32 +2704,30 @@ async function refreshChat(forceScroll = false) {
 }
 const composer = $('composer');
 const draftArrow = $('create-draft');
-async function runComposition(manual) {
-  const provider = previewProvider();
-  const manualMode = usesManualAgent();
-  if (manualMode && !manual) return;
+async function runComposition(userAction) {
+  const fingerprint = translatorFingerprint;
   const state = composition();
-  const canPreview = () => !composingText && (manual || (!document.hidden && state?.previewDue &&
+  const canPreview = () => !composingText && (userAction || (!document.hidden && state?.previewDue &&
     state.previewDue <= Date.now() &&
     state.attemptedVersion !== state.version));
   if (!chat.open || !activeContact || activeContact.closed || inactiveGroup(activeContact) || state?.pending || state?.switchingAI || dictation || !hasComposeContent(state) || !canPreview()) return;
   const contact = activeContact;
   const direct = directCompose(contact);
   if (needsReplyLanguage(state, activeContact)) {
-    if (manual) {
+    if (userAction) {
       const language = $('right-lang');
       language.focus();
       if (!language.disabled && navigator.userActivation.isActive) language.showPicker?.();
     }
     return;
   }
-  if (direct && !manual) return;
+  if (direct && !userAction) return;
   const opened = active;
   const { version, text, reply } = state;
-  const sending = manual && readyToSend(state);
+  const sending = userAction && readyToSend(state);
   if (sending && (composingTranslation || !direct && state.previewEdit !== undefined && !state.previewEdit.trim())) return;
-  if (!manual && readyToSend(state)) return;
-  const usablePreview = () => !state.switchingAI && hasComposeContent(state) && provider === previewProvider() &&
+  if (!userAction && readyToSend(state)) return;
+  const usablePreview = () => !state.switchingAI && hasComposeContent(state) && fingerprint === translatorFingerprint &&
     (state.version === version || (text.trim() && state.text.startsWith(text)));
   state.attemptedVersion = version;
   state.previewDue = null;
@@ -2755,16 +2749,14 @@ async function runComposition(manual) {
       if (!saved) return;
       let preview = saved;
       if (!direct && text.trim() && usablePreview()) {
-        const translated = await api(`/drafts/${saved.id}/translate`, { revision:saved.revision,
-          provider:provider ? JSON.parse(provider)[0] : '', fingerprint:provider || undefined,
-          ...(manualMode ? { manual:true } : { incremental:true }) });
+        const translated = await api(`/drafts/${saved.id}/translate`, { revision:saved.revision, fingerprint });
         preview = { ...translated, files:saved.files };
         if (state.draft?.id === saved.id && state.draft.revision < preview.revision) state.draft = preview;
       }
       if (!direct && usablePreview() && (preview.right_text || (!text.trim() && preview.files.length))) {
         state.preview = preview;
         state.previewEdit = undefined;
-        state.previewProvider = provider;
+        state.previewProvider = fingerprint;
         if (state.version === version && state.draft?.revision === preview.revision) state.readyAt = version;
       }
     }

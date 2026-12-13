@@ -13,12 +13,12 @@ const pairs = [
 ];
 const normalize = text => text.trim().toLowerCase().replace(/^[¿¡]+|[.!?]+$/g,'');
 
-export function practiceChat(store, locale, { primary, translate, manual, files }) {
+export function practiceChat(store, locale, { primary, translate, files }) {
   store.setSetting('interface_locale',locale);
   store.setLanguagePreferences({ primary, fluent:[] });
   const { id } = store.createContact(number,'SameReply · Demo',null,primary === 'es' ? 'en' : 'es');
   return {
-    demo:{ id, practice:true, guided:true, manual, files, samples:[] },
+    demo:{ id, practice:true, guided:true, files, samples:[] },
     translation:{ configured:() => true, translate },
     transport:() => ({
       status:() => ({ state:'idle' }),
