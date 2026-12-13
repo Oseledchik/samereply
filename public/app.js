@@ -1,4 +1,5 @@
 import { messageLinks } from './links.js';
+import { providers, externalMethods } from './providers.js';
 import { maxBatchBytes, maxBatchFiles, maxFileBytes } from './attachment-limits.js';
 import { dayTitle, exactMessageTime, localDay, messageAge, messageClock } from './chat-time.js';
 import { parseMailConfig } from './mail-discovery.js';
@@ -925,13 +926,12 @@ if (desktop) {
   }
 }
 let statusVersion = 0, aiState, aiMode = 'chatgpt', modelVersion = 0, aiStep = 0, aiChoices = [], aiCheck;
-const agentNames = { antigravity:'Antigravity',claude:'Claude' };
-const keyNames = { api:'OpenAI','claude-api':'Claude','gemini-api':'Gemini' };
-const keyHelp = { api:'https://platform.openai.com/api-keys','claude-api':'https://platform.claude.com/settings/keys','gemini-api':'https://aistudio.google.com/api-keys' };
-const isKeyMode = mode => Object.hasOwn(keyNames,mode);
-const isCliLogin = mode => Object.hasOwn(agentNames,mode);
-const isExternalMode = mode => isCliLogin(mode) || (isKeyMode(mode) && mode !== 'api');
-const isConfiguredMode = mode => mode === 'chatgpt' || isKeyMode(mode) || isCliLogin(mode);
+const namesFor = kind => Object.fromEntries(Object.entries(providers).filter(([,p]) => p.kind === kind).map(([id,p]) => [id,p.name]));
+const agentNames = namesFor('cli'), keyNames = namesFor('key');
+const isKeyMode = mode => providers[mode]?.kind === 'key';
+const isCliLogin = mode => providers[mode]?.kind === 'cli';
+const isExternalMode = mode => externalMethods.some(([id]) => id === mode);
+const isConfiguredMode = mode => Object.hasOwn(providers,mode) && mode !== 'codex';
 let translatorFingerprint = '';
 const effortLabel = value => t(effortLabels[value] || value);
 let waRetryTimer;
@@ -973,9 +973,10 @@ function showVoiceInstall(state) {
 async function refreshStatus() {
   const version = ++statusVersion;
   try {
-    const { version:appVersion, storeAvailable, websiteLicense, whatsapp: wa, email, translationConfigured, codexLogin = {}, openai, antigravity, claude,
-      claudeApi, geminiApi, externalProvider:mode, translatorFingerprint:fingerprint, translatorReady: readyForPractice, voiceReady: readyForVoice, voiceInstall, demo } = await api('/status');
-    const external = {antigravity,claude,'claude-api':claudeApi,'gemini-api':geminiApi};
+    const status = await api('/status');
+    const { version:appVersion, storeAvailable, websiteLicense, whatsapp: wa, email, translationConfigured, codexLogin = {}, openai,
+      externalProvider:mode, translatorFingerprint:fingerprint, translatorReady: readyForPractice, voiceReady: readyForVoice, voiceInstall, demo } = status;
+    const external = Object.fromEntries(externalMethods.map(([id,p]) => [id,status[p.adapter]]));
     const nextState = openai || Object.values(external).some(Boolean) ? { ...openai,openai,external,
       ...(mode && { ...external[mode]?.selection,mode }) } : undefined;
     if (version !== statusVersion) return nextState;
@@ -1016,14 +1017,12 @@ async function refreshStatus() {
     aiState = nextState;
     const codexIsActive = translationConfigured && !aiState?.mode;
     $('openai-open').hidden = !aiState;
-    $('antigravity-method').hidden = !antigravity;
-    $('claude-method').hidden = !claude;
-    $('claude-api-method').hidden = !claudeApi;
-    $('gemini-api-method').hidden = !geminiApi;
-    const ready = isConfiguredMode(aiState?.mode);
+    for (const [id] of externalMethods) $(id+'-method').hidden = !external[id];
+    const selected = isConfiguredMode(aiState?.mode);
+    const ready = selected && translatorReady;
     const reconnect = aiState?.mode === 'chatgpt' && aiState.chatgptReconnect;
     const currentModel = ready ? `${aiState.name || aiState.model} · ${effortLabel(aiState.effort || '')}` : '';
-    $('translator-indicator').hidden = !ready && !codexIsActive;
+    $('translator-indicator').hidden = !ready && !reconnect && !codexIsActive;
     $('translator-indicator').toggleAttribute('data-reconnect',!!reconnect);
     $('chatgpt-reconnect').hidden = !reconnect;
     const provider = isCliLogin(aiState?.mode) ? agentNames[aiState.mode] : isKeyMode(aiState?.mode) ? `${keyNames[aiState.mode]} API` : 'ChatGPT';
@@ -1033,14 +1032,13 @@ async function refreshStatus() {
     const details = reconnect ? localizedError(reconnect) : ready ? `${provider} · ${currentModel}` : t('Переводчик · Codex');
     $('translator-indicator').title = details;
     $('translator-indicator').setAttribute('aria-label',reconnect ? t('Войти в ChatGPT снова') : details);
-    $('openai-manage').hidden = !(ready || openai?.chatgptLinked || openai?.api || claudeApi?.key || geminiApi?.key);
-    $('openai-off').hidden = !ready;
+    $('openai-manage').hidden = !(selected || openai?.chatgptLinked || openai?.api || Object.values(external).some(e => e?.key));
+    $('openai-off').hidden = !selected;
     $('openai-remove-chatgpt').hidden = !openai?.chatgptLinked;
     $('openai-remove-api').hidden = !openai?.api;
-    $('openai-remove-claude-api').hidden = !claudeApi?.key;
-    $('openai-remove-gemini-api').hidden = !geminiApi?.key;
+    for (const [id,p] of externalMethods) if (p.kind === 'key') $('openai-remove-'+id).hidden = !external[id]?.key;
     $('openai-usage').hidden = !openai?.chatgptLinked;
-    $('translation-status').textContent = isCliLogin(aiState?.mode) ? details :
+    $('translation-status').textContent = selected && !ready && !reconnect ? t("Перевод не подключён") : isCliLogin(aiState?.mode) ? details :
       aiState?.mode === 'chatgpt' ? localizedError(reconnect) || t("Подписка ChatGPT · {0}", currentModel) :
       isKeyMode(aiState?.mode) ? t("Ключ API {0} · {1}",keyNames[aiState.mode],currentModel) : codexIsActive
       ? codexLogin.source === 'device' ? t('Codex подключён через ChatGPT по коду') : t('Codex использует вход на этом компьютере')
@@ -1138,7 +1136,7 @@ function showAIStep(step) {
     const linked = hasConnection();
     keyForm.hidden = !isKeyMode(aiMode) || !!linked;
     $('openai-key').value = '';
-    if (isKeyMode(aiMode)) $('api-key-help').href = keyHelp[aiMode];
+    if (isKeyMode(aiMode)) $('api-key-help').href = providers[aiMode].help;
     $('antigravity-help').hidden = aiMode !== 'antigravity';
     $('claude-help').hidden = aiMode !== 'claude';
     $('agent-login').hidden = !isCliLogin(aiMode);

@@ -2037,6 +2037,50 @@ test('Chrome: choose an API provider, model and thinking, then restore them afte
   assert.equal(f.sent.length,0);
 });
 
+test('translator readiness requires credentials, not just a saved model; no fallback', async t => {
+  const f = await fixture(t,{...keyApiFixture(t),...openAIFixture(t)});
+  for (const id of ['claude-api','gemini-api','api','chatgpt']) {
+    const external = id.endsWith('-api');
+    f.store.setSetting('external_translation',external ? id : '');
+    f.store.setSetting(external ? id+'_selection' : 'direct_selection',JSON.stringify({mode:id,model:'remembered'}));
+    assert.equal((await f.call('/status')).translatorReady,false,id);
+  }
+  assert.equal(f.requests.length,0);
+});
+
+test('translator queue prioritizes a draft, cancels pending work and rejects late results after off', async t => {
+  const calls = [], first = Promise.withResolvers(), draft = Promise.withResolvers();
+  const f = await fixture(t,{createClaude:() => ({
+    status:() => ({model:'mock'}), concurrency:1,
+    async translate(text,from,to,context,signal) {
+      calls.push({text,signal});
+      return calls.length === 1 ? first.promise : draft.promise;
+    },
+  })});
+  f.store.setSetting('external_translation','claude');
+  const contact = await f.call('/contacts',{number:inbound.number});
+  const d = await f.call('/contacts/'+contact.id+'/draft',{text:'Привет'});
+  f.hooks.onMessage(inbound);
+  f.hooks.onMessage({...inbound,providerId:'second',body:'Hola, amigo!'});
+  const started = Promise.withResolvers();
+  const original = f.store.translationParts;
+  f.store.translationParts = (...args) => { started.resolve(); return original(...args); };
+  const response = f.call('/drafts/'+d.id+'/translate',{revision:d.revision},409);
+  await started.promise;
+  assert.equal(calls.length,1);
+  first.resolve('Первый');
+  await delay(0);
+  assert.deepEqual(calls.map(c => c.text),[inbound.body,'Привет']);
+  await f.call('/translation/claude/off',{});
+  assert.ok(calls[1].signal.aborted);
+  draft.resolve('late');
+  await response;
+  await f.waitForIncoming();
+  assert.equal(calls.length,2);
+  assert.equal(f.requests.length,0);
+  assert.ok(!f.store.draftAt(d.id,d.revision).right_text);
+});
+
 test('translation opt-in accepts local ChatGPT sign-in, not an API-key login', async t => {
   const { call, requests } = await fixture(t);
   await call('/translation/disconnect', {});
@@ -3803,6 +3847,7 @@ test('Codex device login exposes only the official short code and keeps computer
     },
     launch(_binary, args, options) {
       assert.ok(args.includes('--device-auth'));
+      assert.ok(args.includes('cli_auth_credentials_store="keyring"'));
       assert.equal(options.env.CODEX_HOME,home);
       child = new EventEmitter();
       child.stdout = new PassThrough();

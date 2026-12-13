@@ -183,6 +183,7 @@ export function createAntigravityTranslation({ getSetting,setSetting,binary = 'a
   const models = (_,session) => values(modelOption(session.configOptions)).map(({value,name}) => ({ id:value,name }));
   return {
     ...selection,
+    concurrency:1,
     stop() { shutdown.abort(); },
     async signIn(signal) {
       selection.forgetCheck();

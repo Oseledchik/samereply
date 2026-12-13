@@ -1,4 +1,6 @@
 import express from 'express';
+import { externalMethods } from './public/providers.js';
+import { translationQueue } from './translation-queue.mjs';
 import { createServer } from 'node:http';
 import { mkdirSync } from 'node:fs';
 import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
@@ -45,7 +47,10 @@ function draftAttachments(body) {
   });
 }
 
-export function createApp({ store, translation, direct, antigravity, claude, claudeApi, geminiApi, transport, emailTransport, discoverMail = findMailConfig, recognizeVoice, installVoice, sessionToken, demo, onInterfaceChange, storeKit, websiteLicense }) {
+export function createApp(options) {
+  const { store, translation, direct, transport, emailTransport, discoverMail = findMailConfig, recognizeVoice:initialRecognizer,
+    installVoice, sessionToken, demo, onInterfaceChange, storeKit, websiteLicense } = options;
+  let recognizeVoice = initialRecognizer;
   const app = express();
   const listeners = new Set();
   const incoming = new Set();
@@ -57,11 +62,15 @@ export function createApp({ store, translation, direct, antigravity, claude, cla
   const browserSignIns = new Set();
   const change = () => { for (const stream of listeners) stream.write('data: changed\n\n'); };
   let voiceInstallState = 'idle', voiceInstallJob, voiceInstallController;
-  const agents = new Map([['antigravity',antigravity],['claude',claude]]);
-  const keyProviders = new Map([['claude-api',claudeApi],['gemini-api',geminiApi]]);
+  const queue = translationQueue();
+  const methods = externalMethods.filter(([,p]) => options[p.adapter]);
+  const adapters = new Map(methods.map(([id,p]) => [id,options[p.adapter]]));
   const externalProvider = () => store.getSetting('external_translation') ?? store.getSetting('manual_translation') ??
-    (antigravity?.status() ? 'antigravity' : '');
-  const selectProvider = provider => store.setSetting('external_translation',provider);
+    (options.antigravity?.status() ? 'antigravity' : '');
+  const selectProvider = provider => {
+    store.setSetting('external_translation',provider);
+    queue.cancel(changedTranslator());
+  };
   function activate(engine, provider, body) {
     if (apple && body.allowTextSharing !== true) throw fail(403,'Подтверди передачу текста переводчику.');
     engine.finish(body.token);
@@ -71,13 +80,15 @@ export function createApp({ store, translation, direct, antigravity, claude, cla
   // Adapters select the engine. Timing, drafts and delivery never depend on its login method.
   function translatorSelection() {
     const external = externalProvider();
-    const engine = external ? agents.get(external) ?? keyProviders.get(external) : direct?.active() ? direct : translation;
+    const engine = external ? adapters.get(external) : direct?.active() ? direct : translation;
     const selection = engine?.status?.();
     const provider = external || (engine === direct ? selection?.mode : '') || '';
-    const ready = external ? !!selection : engine === direct
-      ? !!selection?.model && !(selection.mode === 'chatgpt' && selection.chatgptReconnect)
+    const ready = external ? !!selection?.model && (!engine.hasKey || engine.hasKey())
+      : engine === direct && direct ? !!selection?.model && !!selection[provider]
       : !!translation?.configured();
-    return {engine,provider,external,ready,fingerprint:JSON.stringify([provider,selection?.model || '',selection?.effort || ''])};
+    const fingerprint = JSON.stringify([provider,selection?.model || '',selection?.effort || '',ready,
+      engine === translation ? translation?.authStatus?.().source : undefined]);
+    return {engine,provider,external,ready,fingerprint};
   }
   function activeTranslator() {
     const current = translatorSelection();
@@ -95,21 +106,34 @@ export function createApp({ store, translation, direct, antigravity, claude, cla
   function stopChatAI(id) {
     for (const job of chatJobs) if (job.contact === id) job.controller.abort();
   }
-  const useTranslator = (engine,row,signal,history = chatHistory(store,row)) => (text,from,to,context) => {
-    store.requireAI(row);
-    signal.throwIfAborted();
-    return translateWithLinks((...args) => engine.translate(...args,signal),text,from,to,
-      history ? { ...context, ...history } : context);
-  };
+  function submit(current,args,signal,interactive,validate) {
+    return queue.run(async activeSignal => {
+      const check = () => {
+        activeSignal.throwIfAborted();
+        if (current.fingerprint !== translatorSelection().fingerprint) throw changedTranslator();
+        validate?.();
+      };
+      check();
+      const result = await current.engine.translate(...args,activeSignal);
+      check();
+      return result;
+    },{signal,interactive,limit:current.engine.concurrency});
+  }
+  const useTranslator = (current,row,signal,history = chatHistory(store,row),interactive=false) => (text,from,to,context) =>
+    translateWithLinks((...args) => submit(current,args,signal,interactive,() => {
+      store.requireAI(row);
+      if (interactive) store.draftAt(row.id,row.revision);
+      if (isGroupJid(row.address) && !store.groupEnabled(row.address)) throw fail(409,'Группа отключена в SameReply.');
+    }),text,from,to,history ? { ...context, ...history } : context);
   function practiceTranslator() {
     const error = () => fail(409,'Сначала подключи переводчик для демочата.');
-    const {engine,fingerprint,ready} = translatorSelection();
+    const selection = translatorSelection(), {fingerprint,ready} = selection;
     if (!ready) throw error();
     return { primary:store.languagePreferences().primary,
-      translate(...args) {
+      translate(text,from,to,context,signal) {
         const current = translatorSelection();
         if (!current.ready || current.fingerprint !== fingerprint) throw error();
-        return engine.translate(...args);
+        return submit(selection,[text,from,to,context],signal,true);
       } };
   }
   const stopProvider = provider => {
@@ -130,7 +154,7 @@ export function createApp({ store, translation, direct, antigravity, claude, cla
       let text = '';
       try {
         if (!isGroupJid(row.address) || store.groupEnabled(row.address)) {
-          const translate = useTranslator(activeTranslator().engine,row,signal);
+          const translate = useTranslator(activeTranslator(),row,signal);
           const source = row.channel === 'email' && store.hasPrivateMail(row.contact)
             ? withoutMailQuotes(row.right_text) : row.right_text;
           text = source ? await translate(source,row.right_lang,row.left_lang) : null;
@@ -159,7 +183,7 @@ export function createApp({ store, translation, direct, antigravity, claude, cla
       try {
         const args = inbound ? [row.right_text,row.right_lang,row.left_lang] : [row.left_text,row.left_lang,row.right_lang];
         if (!isGroupJid(row.address) || store.groupEnabled(row.address)) {
-          text = await useTranslator(activeTranslator().engine,row,signal)(...args);
+          text = await useTranslator(activeTranslator(),row,signal)(...args);
         }
       }
       catch { /* A retry can reuse the saved transcript. */ }
@@ -225,10 +249,10 @@ export function createApp({ store, translation, direct, antigravity, claude, cla
     translationConfigured:!!translation?.configured(), translatorReady:ready,
     codexLogin:translation?.authStatus?.(), openai:direct?.status(),
     translatorFingerprint:fingerprint, externalProvider:external,
-    antigravity:antigravity ? { selection:antigravity.status() } : undefined,
-    claude:claude ? { selection:claude.status() } : undefined,
-    claudeApi:claudeApi ? { selection:claudeApi.status(),key:claudeApi.hasKey() } : undefined,
-    geminiApi:geminiApi ? { selection:geminiApi.status(),key:geminiApi.hasKey() } : undefined });
+    ...Object.fromEntries(methods.map(([id,{adapter}]) => {
+      const engine = adapters.get(id);
+      return [adapter,{ selection:engine.status(), ...(engine.hasKey && {key:engine.hasKey()}) }];
+    })) });
   });
   if (installVoice) action('/voice/install', () => {
     if (recognizeVoice || voiceInstallJob) return;
@@ -372,12 +396,12 @@ export function createApp({ store, translation, direct, antigravity, claude, cla
     if (!row.left_text.trim()) throw fail(400, 'У файла нет подписи для перевода.');
     if (!row.right_lang) throw fail(400, 'Сначала выбери язык собеседника.');
     if (row.left_lang === row.right_lang) return row;
-    const {engine,provider,fingerprint} = activeTranslator();
+    const current = activeTranslator(), {provider,fingerprint} = current;
     if (b.provider !== undefined && b.provider !== provider) throw changedTranslator();
     if (b.fingerprint !== undefined && b.fingerprint !== fingerprint) throw changedTranslator();
     return chatJob(row.contact,async signal => {
       const history = chatHistory(store,row);
-      const run = useTranslator(engine,row,signal,history);
+      const run = useTranslator(current,row,signal,history,true);
       // A new reply target or a new exchange may change even an unchanged sentence.
       const cacheKey = history ? fingerprint + ':' + createHash('sha256').update(JSON.stringify(history)).digest('hex') : fingerprint;
       try {
@@ -509,7 +533,10 @@ export function createApp({ store, translation, direct, antigravity, claude, cla
   });
   if (translation && !apple) {
     action('/translation/connect', async () => { await translation.connect(); direct?.deactivate(); selectProvider(''); });
-    action('/translation/disconnect', () => translation.disconnect());
+    action('/translation/disconnect', () => {
+      if (translatorSelection().engine === translation) queue.cancel(changedTranslator());
+      translation.disconnect();
+    });
     action('/translation/device/start', () => translation.startDevice());
     action('/translation/device/cancel', () => translation.cancelDevice());
   }
@@ -532,35 +559,36 @@ export function createApp({ store, translation, direct, antigravity, claude, cla
     action('/translation/openai/key', b => direct.connectKey(b.key));
     action('/translation/openai/test', b => direct.check(b.mode,b.model,b.effort));
     action('/translation/openai/finish', b => activate(direct,'',b));
-    action('/translation/openai/disconnect', b => direct.disconnect(b.mode));
-    action('/translation/openai/off', () => direct.pause());
-  }
-  for (const [provider,agent] of agents) {
-    if (!agent) continue;
-    const path = `/translation/${provider}`;
-    action(path+'/sign-in', async (_body,_params,res) => {
-      const controller = new AbortController();
-      const cancel = () => controller.abort();
-      browserSignIns.add(controller);
-      res.once('close',cancel);
-      try { return {models:await agent.signIn(controller.signal)}; }
-      finally { browserSignIns.delete(controller); res.off('close',cancel); }
+    action('/translation/openai/disconnect', b => {
+      if (translatorSelection().provider === b.mode) queue.cancel(changedTranslator());
+      return direct.disconnect(b.mode);
     });
-    action(path+'/models', async () => ({ models:await agent.models() }));
-    action(path+'/efforts', async b => ({ efforts:await agent.efforts(b.model) }));
-    action(path+'/test', b => agent.check(b.model,b.effort));
-    action(path+'/finish', b => activate(agent,provider,b));
-    action(path+'/off', () => stopProvider(provider));
+    action('/translation/openai/off', () => {
+      if (translatorSelection().engine === direct) queue.cancel(changedTranslator());
+      direct.pause();
+    });
   }
-  for (const [provider,engine] of keyProviders) {
-    if (!engine) continue;
+  for (const [provider,{kind}] of methods) {
+    const engine = adapters.get(provider);
     const path = `/translation/${provider}`;
-    action(path+'/key', b => engine.connectKey(b.key));
+    if (kind === 'cli') {
+      action(path+'/sign-in', async (_body,_params,res) => {
+        const controller = new AbortController();
+        const cancel = () => controller.abort();
+        browserSignIns.add(controller);
+        res.once('close',cancel);
+        try { return {models:await engine.signIn(controller.signal)}; }
+        finally { browserSignIns.delete(controller); res.off('close',cancel); }
+      });
+      action(path+'/efforts', async b => ({ efforts:await engine.efforts(b.model) }));
+    } else {
+      action(path+'/key', b => engine.connectKey(b.key));
+      action(path+'/disconnect', () => { engine.disconnect(); stopProvider(provider); });
+    }
     action(path+'/models', async () => ({ models:await engine.models() }));
     action(path+'/test', b => engine.check(b.model,b.effort));
     action(path+'/finish', b => activate(engine,provider,b));
     action(path+'/off', () => stopProvider(provider));
-    action(path+'/disconnect', () => { engine.disconnect(); stopProvider(provider); });
   }
 
   app.use(express.static(publicDir, { etag: false, lastModified: false, cacheControl: false }));
@@ -572,6 +600,7 @@ export function createApp({ store, translation, direct, antigravity, claude, cla
     res.status(500).json({ error: 'Не удалось выполнить действие. Проверь состояние проекта.' });
   });
   return { app, wa, mail, practiceTranslator, waitForIncoming: () => Promise.allSettled(incoming),
+    cancelTranslations:() => queue.cancel(changedTranslator()),
     pauseSending() {
       sendsPaused = true;
       if (sending.size) return Promise.all(sending.values());
@@ -585,7 +614,10 @@ export function createApp({ store, translation, direct, antigravity, claude, cla
       for (const controller of browserSignIns) controller.abort();
       translation?.cancelDevice?.();
     },
-    stopSubscriptionTranslation() { antigravity?.stop(); },
+    stopSubscriptionTranslation() {
+      queue.cancel(changedTranslator(),true);
+      for (const engine of adapters.values()) engine.stop?.();
+    },
     stopVoiceInstall() { voiceInstallController?.abort(); return voiceInstallJob; },
     closeStreams: () => {
       for (const res of listeners) res.end();
@@ -623,10 +655,13 @@ export async function startDialog({ profile, voiceData, legacyVoiceData, allowVo
         (legacyVoiceData && createVoiceRecognition(legacyVoiceData));
       service = createApp({ store, direct, antigravity, claude, claudeApi, geminiApi, sessionToken, onInterfaceChange, recognizeVoice, storeKit, websiteLicense,
         installVoice:allowVoiceInstall && managedVoice && sessionToken ? options => installLocalVoice(managedVoice,options) : undefined,
-        translation: storeKit ? undefined : createCodexTranslation({ cwd: agentWork,
+        translation: storeKit ? undefined : createCodexTranslation({ cwd: agentWork, deviceHome:join(secrets,'codex-device'),
         binary: process.env.DIALOG_CODEX_BIN || undefined,
         configured:store.codexConfigured, authSource:store.authSource,
-        setConfigured(enabled, source) { store.setCodexConfigured(enabled, source); if (enabled) { direct.deactivate(); store.setSetting('external_translation',''); } },
+        setConfigured(enabled,source) {
+          store.setCodexConfigured(enabled,source);
+          if (enabled) { direct.deactivate(); store.setSetting('external_translation',''); service.cancelTranslations(); }
+        },
       }),
         transport: hooks => createWhatsApp({ ...hooks, directory:join(secrets,'whatsapp'), codec }),
         emailTransport: hooks => createEmail({ ...hooks, file:join(secrets,'email.json'), codec,
