@@ -7,11 +7,12 @@ project="$PWD"
 target="${1:---dmg}"
 case "$target" in
   --dmg|--app-store) ;;
+  --stable) : "${SAMEREPLY_SIGN_IDENTITY:?Set a Developer ID Application identity}" ;;
   --dev)
     dev="${2:-}"
     [[ "$dev" =~ ^[1-9][0-9]*$ ]] || { echo "Pass a positive dev number." >&2; exit 1; }
     ;;
-  *) echo "Usage: $0 [--dmg|--app-store|--dev NUMBER]" >&2; exit 1 ;;
+  *) echo "Usage: $0 [--dmg|--stable|--app-store|--dev NUMBER]" >&2; exit 1 ;;
 esac
 revision="$(git rev-parse --verify HEAD)"
 [[ -z "$(git status --porcelain)" ]] || { echo "Commit your changes before building SameReply." >&2; exit 1; }
@@ -20,6 +21,10 @@ image="SameReply-$version-mac-arm64.dmg"
 artifact="$image"
 if [[ "$target" == --app-store ]]; then artifact="SameReply-$version-mac-arm64-AppStore.app"; fi
 release_dir="${SAMEREPLY_RELEASE_DIR:-$project/release}"
+if [[ "$target" == --stable ]]; then
+  artifact="SameReply.app"
+  release_dir="$release_dir/stable/$version"
+fi
 if [[ "$target" == --dev ]]; then
   artifact="SameReply-dev.$dev-mac-arm64.app"
   release_dir="${SAMEREPLY_RELEASE_DIR:-$project/release/dev}"
@@ -96,7 +101,7 @@ mv "$app/Contents/MacOS/Electron" "$app/Contents/MacOS/SameReply"
   -c 'Set :CFBundleExecutable SameReply' -c "Set :CFBundleIdentifier $bundle_id" \
   -c "Set :CFBundleVersion $version" -c "Set :CFBundleShortVersionString $version" \
   -c 'Set :CFBundleIconFile SameReply.icns' \
-  -c 'Set :NSMicrophoneUsageDescription SameReply uses the microphone only for dictation.' "$plist"
+  -c 'Set :NSMicrophoneUsageDescription SameReply uses the microphone for voice messages, dictation and microphone tests.' "$plist"
 if [[ "$target" == --app-store ]]; then
   # Only modify our disposable copy, not the Electron cache or the desktop app.
   rm -rf -- "$app/Contents/Library/LoginItems/Electron Login Helper.app"
@@ -109,8 +114,17 @@ if [[ "$target" == --app-store ]]; then
     -c 'Add :NSAppTransportSecurity dict' \
     -c 'Add :NSAppTransportSecurity:NSAllowsLocalNetworking bool true' "$plist"
 fi
+sign=(codesign --force --sign -)
+if [[ "$target" == --stable ]]; then
+  sign=(codesign --force --sign "$SAMEREPLY_SIGN_IDENTITY" --options runtime --timestamp)
+  while IFS= read -r -d '' binary; do
+    "${sign[@]}" "$binary"
+  done < <(find "$runtime/node_modules" "$app/Contents/Frameworks" -type f \( -name '*.node' -o -name '*.dylib' -o -name chrome_crashpad_handler -o -name app_shim_loader -o -name ShipIt \) -print0)
+fi
+sign_app=("${sign[@]}")
+if [[ "$target" != --app-store ]]; then sign_app+=(--entitlements scripts/desktop-entitlements.plist); fi
 for framework in "$app/Contents/Frameworks"/*.framework; do
-  codesign --force --sign - "$framework"
+  "${sign[@]}" "$framework"
 done
 for helper in "$app/Contents/Frameworks"/Electron\ Helper*.app; do
   info="$helper/Contents/Info.plist"
@@ -132,10 +146,10 @@ for helper in "$app/Contents/Frameworks"/Electron\ Helper*.app; do
     plutil -replace CFBundleShortVersionString -string "$version" "$info"
   fi
   mv "$helper" "$helper_target"
-  codesign --force --sign - "$helper_target"
+  "${sign_app[@]}" "$helper_target"
 done
 for helper in "$app/Contents/Library/LoginItems/"*.app; do
-  if [[ -d "$helper" ]]; then codesign --force --sign - "$helper"; fi
+  if [[ -d "$helper" ]]; then "${sign[@]}" "$helper"; fi
 done
 
 iconset="$scratch/SameReply.iconset"
@@ -145,8 +159,17 @@ for size in 16 32 128 256 512; do
   sips -s format png -z "$((size * 2))" "$((size * 2))" public/samereply.svg --out "$iconset/icon_${size}x${size}@2x.png" >/dev/null
 done
 iconutil -c icns "$iconset" -o "$resources/SameReply.icns"
-codesign --force --sign - "$app"
-codesign --verify --deep --strict "$app"
+"${sign_app[@]}" "$app"
+if [[ "$target" == --app-store ]]; then
+  codesign --verify --deep --strict "$app"
+else
+  bash scripts/check-mac-microphone.sh "$app"
+fi
+if [[ "$target" == --stable ]]; then
+  signature="$(codesign -dv --verbose=4 "$app" 2>&1)"
+  [[ "$signature" == *"Authority=Developer ID Application:"* && "$signature" == *"(runtime)"* && "$signature" == *"Timestamp="* ]] ||
+    { echo "Expected a timestamped Developer ID Application signature with hardened runtime." >&2; exit 1; }
+fi
 
 mkdir -p "$release_dir"
 if [[ "$target" == --dmg ]]; then
