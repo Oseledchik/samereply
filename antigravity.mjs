@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import packageInfo from './package.json' with { type:'json' };
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -106,7 +107,7 @@ export function createAntigravityTranslation({ getSetting,setSetting,binary = 'a
       cancel = () => bridge.abort(cancelled());
       signal.addEventListener('abort',cancel,{once:true});
       timer = setTimeout(cancel,signIn ? 180_000 : 55_000);
-      const init = await bridge.call('initialize',{ protocolVersion:1,clientInfo:{name:'SameReply',version:'0.1.0'},clientCapabilities:{} });
+      const init = await bridge.call('initialize',{ protocolVersion:1,clientInfo:{name:'SameReply',version:packageInfo.version},clientCapabilities:{} });
       if (init?.protocolVersion !== 1) throw fail(503,'Обнови Antigravity CLI до версии с поддержкой ACP.');
       if (signIn) {
         if (!init.authMethods?.some(method => method.id === 'oauth-personal')) throw fail(503,'Antigravity не предлагает вход через личный аккаунт Google.');

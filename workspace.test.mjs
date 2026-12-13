@@ -572,7 +572,14 @@ test('Electron opens the protected board and restores an older Workspace backup 
   const aboutButton = page.getByRole('button',{ name:'О SameReply',exact:true });
   await aboutButton.click();
   const about = page.getByRole('dialog',{ name:'SameReply' });
-  await about.getByText(packageInfo.version,{ exact:true }).waitFor();
+  let expectedVersion = packageInfo.version;
+  if (brandedExecutable) {
+    const build = JSON.parse(readFileSync(join(brandedExecutable,'../../Resources/app/package.json'),'utf8'));
+    assert.equal(build.version,packageInfo.version);
+    assert.match(build.sourceRevision,/^[a-f0-9]{40}$/);
+    if (build.devBuild) expectedVersion += ' · '+build.devBuild+' · '+build.sourceRevision.slice(0,7);
+  }
+  await about.getByText(expectedVersion,{ exact:true }).waitFor();
   await about.getByText('Сергей Оселедчик',{ exact:true }).waitFor();
   assert.equal(await about.locator('img').evaluate(el => el.naturalWidth > 0),true);
   await app.evaluate(({ shell, app }) => {
