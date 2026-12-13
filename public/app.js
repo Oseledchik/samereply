@@ -1836,6 +1836,7 @@ function showComposePreview() {
   textBox.placeholder = locked ? t('Сообщение без перевода…') :
     state?.files.length ? t('Добавить подпись…') : t('Написать на своём языке…');
   const needsLanguage = needsReplyLanguage(state, activeContact);
+  $('reply-language-hint').hidden = !needsLanguage;
   const ready = readyToSend(state);
   const blankEdit = ready && !direct && state.previewEdit !== undefined && !state.previewEdit.trim();
   updateReviewTip(ready);
@@ -1843,11 +1844,13 @@ function showComposePreview() {
   arrow.disabled = !activeContact || !!activeContact.closed || !!state?.pending || !!state?.switchingAI || !!dictation ||
     composingText || composingTranslation || blankEdit;
   arrow.toggleAttribute('data-ready', ready);
-  const title = state?.pending === 'send' ? t('Отправляем…') :
+  const translating = state?.pending === 'preview';
+  arrow.setAttribute('aria-busy',String(translating));
+  const title = state?.pending === 'send' ? t('Отправляем…') : translating ? t('Переводим…') :
     needsLanguage ? t('Выбрать язык собеседника') : direct || ready ? t('Отправить') :
       state?.preview ? t('Обновить предпросмотр') : t('Подготовить предпросмотр');
   arrow.setAttribute('aria-label', title);
-  $('create-draft-hint').textContent = needsLanguage ? t('Сначала выбери язык собеседника') :
+  $('create-draft-hint').textContent = translating ? title : needsLanguage ? t('Сначала выбери язык собеседника') :
     direct ? t('Отправить без перевода') : ready ? t('Отправить сообщение') : usesManualAgent() ? t('Перевести через {0}',manualName()) :
     state?.preview ? t('Обновить перевод без отправки') : t('Подготовить перевод без отправки');
   $('compose-attach').disabled = !activeContact || !!activeContact.closed || !!dictation || state?.pending === 'send';
@@ -2568,7 +2571,11 @@ async function runComposition(manual) {
   const contact = activeContact;
   const direct = directCompose(contact);
   if (needsReplyLanguage(state, activeContact)) {
-    if (manual) $('right-lang').focus();
+    if (manual) {
+      const language = $('right-lang');
+      language.focus();
+      if (!language.disabled && navigator.userActivation.isActive) language.showPicker?.();
+    }
     return;
   }
   if (direct && !manual) return;

@@ -337,6 +337,8 @@ dialog::backdrop { background:#050a12ba; overflow:hidden; overscroll-behavior:co
 .chat-language-mine { --language-text:var(--brand-aqua); --language-bg:#182f3a; --language-border:#436f80; }
 .chat-language-theirs { --language-text:var(--brand-mint); --language-bg:#18312e; --language-border:#47796f;
   grid-area:1 / 2; margin-block-end:calc(var(--compose-margin-end) + var(--compose-padding-end) + 1px); max-inline-size:30%; }
+.chat-language-theirs:has(#reply-language-hint:not([hidden])) { flex-direction:column; gap:5px; max-inline-size:calc(100% - 24px); }
+#reply-language-hint { color:var(--language-text); font-size:12px; text-align:center; }
 .chat-language select { field-sizing:content; min-inline-size:0; max-inline-size:100%; min-block-size:26px; padding:3px 6px;
   border-color:var(--language-border); border-radius:5px; background:var(--language-bg); color:var(--language-text); font-size:12px; font-weight:650; }
 .chat-language select:enabled { cursor:pointer; }
@@ -472,6 +474,13 @@ dialog::backdrop { background:#050a12ba; overflow:hidden; overscroll-behavior:co
 }
 #create-draft { grid-area:1 / -2; justify-self:end; border-color:#286580; border-radius:9px; background:#112e43; color:#35bfdf; }
 #create-draft:hover:not(:disabled) { border-color:#38bdf8; background:#163b51; }
+#create-draft[aria-busy="true"] svg { display:none; }
+#create-draft[aria-busy="true"]::after { content:""; width:14px; height:14px; border:2px solid currentColor;
+  border-right-color:transparent; border-radius:50%; }
+@media (prefers-reduced-motion:no-preference) {
+  #create-draft[aria-busy="true"]::after { animation:translate-spin .75s linear infinite; }
+  @keyframes translate-spin { to { transform:rotate(1turn); } }
+}
 #create-draft[data-ready] { border-color:#468d70; background:#143a30; color:var(--green); }
 #create-draft[data-ready]:hover:not(:disabled) { border-color:var(--green); background:#1b4a3b; }
 #create-draft-hint { visibility:hidden; position:absolute; inset-inline-end:0; inset-block-end:100%; max-inline-size:100%; padding:3px 7px; border:1px solid var(--border); border-radius:5px; background:var(--base); color:var(--ink); font-size:12px; line-height:1.2; }

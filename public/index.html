@@ -619,7 +619,11 @@
       </div>
       <p id="compose-preview-status" role="status"></p>
     </section>
-    <label class="chat-language chat-language-theirs"><span class="sr-only">Язык Б · собеседник</span><select id="right-lang"></select></label>
+    <label class="chat-language chat-language-theirs">
+      <span class="sr-only">Язык Б · собеседник</span>
+      <span id="reply-language-hint" hidden>Сначала выбери язык собеседника</span>
+      <select id="right-lang"></select>
+    </label>
   </div>
   <div id="file-drop-hint" class="file-drop-hint" aria-hidden="true">Отпусти файлы, чтобы прикрепить</div>
 </dialog>

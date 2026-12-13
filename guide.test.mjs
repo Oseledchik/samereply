@@ -192,6 +192,61 @@ test('Mac board starts in List with icons and remembers Columns with the add but
   assert.equal(await page.locator('#layout-columns').getAttribute('aria-pressed'),'true');
 });
 
+async function checkFirstReply(board,run) {
+  const actions = [];
+  const watch = request => {
+    const action = request.url().match(/\/api\/drafts\/[^/]+\/(translate|send)$/);
+    if (action) actions.push(action[1]);
+  };
+  board.on('request',watch);
+  await board.locator('#contact-open[data-coach-focus]').click();
+  await board.locator('#contact-form [name=number]').fill('+12025550136');
+  await board.locator('#contact-form .primary').click();
+  const input = board.locator('#compose-text[data-coach-focus]');
+  await input.fill('Привет');
+  const arrow = board.locator('#create-draft');
+  const right = board.locator('#right-lang');
+  assert.equal(await right.inputValue(),'');
+  await board.locator('#reply-language-hint').getByText("Choose the contact's language first").waitFor();
+  await arrow.click();
+  assert.deepEqual(actions,[]);
+  assert.equal(await right.evaluate(el => el === document.activeElement),true);
+  const checkPosition = async () => {
+    await board.locator('#context-coach:popover-open').waitFor();
+    assert.ok(await board.locator('#chat .compose').evaluate(el => {
+      const box = document.getElementById('context-coach').getBoundingClientRect();
+      const compose = el.getBoundingClientRect();
+      return box.right <= compose.left || box.bottom <= compose.top;
+    }), 'The coach must not cover either side of the composer');
+  };
+  await checkPosition();
+  await right.selectOption('es');
+  await board.locator('#right-lang[data-saved="es"]').waitFor();
+  await board.locator('#reply-language-hint').waitFor({state:'hidden'});
+  const pending = Promise.withResolvers();
+  await board.route('**/api/drafts/*/translate', async route => {
+    await pending.promise;
+    await route.continue();
+  },{times:1});
+  try {
+    await arrow.click();
+    await board.locator('#create-draft[aria-busy="true"]:disabled').waitFor();
+    await input.press('Enter');
+  } finally { pending.resolve(); }
+  await board.locator('#create-draft[data-ready]').waitFor();
+  assert.equal(await arrow.getAttribute('aria-busy'),'false');
+  assert.equal(await board.locator('#compose-translation').inputValue(),'Translated: Привет');
+  assert.deepEqual(actions,['translate']);
+  await checkPosition();
+  await run.compact();
+  await board.waitForFunction(() => innerWidth <= 430);
+  await checkPosition();
+  await board.locator('#chat .chat-close').click();
+  await run.widen();
+  await board.waitForFunction(() => innerWidth >= 840);
+  board.off('request',watch);
+}
+
 test('Mac tour walks through every step, dismisses unused windows and preserves unfinished forms', { ...native,timeout:45_000 }, async t => {
   const run = await nativeGuide(t);
   let board = await run.start();
@@ -352,6 +407,9 @@ test('Mac tour walks through every step, dismisses unused windows and preserves 
   await board.locator('#contact-form [name="number"][data-coach-focus]').waitFor();
   await board.locator('#coach-next').click();
   await board.locator('#contact-dialog').waitFor({state:'hidden'});
+  await board.locator('#coach-prev').click();
+  await checkFirstReply(board,run);
+  await board.locator('#coach-next').click();
   const filesDemo = await run.openDemo(() => board.locator('#tour-demo-open[data-coach-focus]').click());
   await filesDemo.locator('#compose-attach[data-coach-focus]').waitFor();
   await filesDemo.locator('#files-input').setInputFiles({name:'demo.txt',mimeType:'text/plain',buffer:Buffer.from('Practice only')});
