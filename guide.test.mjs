@@ -235,10 +235,21 @@ test('Mac tour walks through every step, dismisses unused windows and preserves 
   await run.widen();
   await board.locator('#language-open[data-coach-focus]').click();
   await board.locator('#primary-language[data-coach-focus]').selectOption('pt');
-  await board.locator('#language-form').getByRole('button',{name:'Save',exact:true}).click();
-  await board.locator('#language-dialog').waitFor({state:'hidden'});
+  await board.locator('#fluent-fr').check();
+  await board.route('**/api/languages',route => route.fulfill({status:503,json:{error:'Save failed'}}),{times:1});
   await board.locator('#coach-next').click();
+  await board.locator('#language-form .form-error').waitFor();
+  assert.equal(await board.locator('#coach-count').textContent(),'Step 5');
+  assert.equal(await board.locator('#primary-language').inputValue(),'pt');
+  assert.ok(await board.locator('#fluent-fr').isChecked());
+  assert.equal(await board.evaluate(async () => (await (await fetch('/api/guide')).json()).tour),'languages');
+  await board.locator('#coach-next').click();
+  await board.locator('#language-dialog').waitFor({state:'hidden'});
   await board.locator('#coach-count').getByText('Step 6',{exact:true}).waitFor();
+  await board.locator('#tour-demo-open[data-coach-focus]').waitFor();
+  const preferences = await board.evaluate(async () => (await (await fetch('/api/languages')).json()));
+  assert.equal(preferences.primary,'pt');
+  assert.ok(preferences.fluent.includes('fr'));
   assert.equal(await board.locator('#settings').isVisible(),false);
   const demo = await run.openDemo(() => board.locator('#tour-demo-open').click());
   await demo.locator('#context-coach:popover-open').getByText(/Write a short phrase/).waitFor();
@@ -339,7 +350,10 @@ test('Mac tour walks through every step, dismisses unused windows and preserves 
   await board.locator('#coach-next').click();
   assert.equal(await email.isVisible(),true);
   assert.equal(await address.inputValue(),'unfinished');
+  assert.equal(await board.locator('#context-coach:popover-open').count(),0);
+  assert.equal(await board.evaluate(async () => (await (await fetch('/api/guide')).json()).tour),'email');
   await email.locator('[data-close]').click();
+  await board.locator('#coach-count').getByText('Step 14',{exact:true}).waitFor();
   await board.locator('#pipeline-open[data-coach-focus]').click();
   assert.equal(await board.locator('#settings').isVisible(),false);
   await board.locator('#contact-open[data-coach-focus]').waitFor();
@@ -396,7 +410,22 @@ for (const locale of Object.keys(interfaceLanguages)) {
         step.id === 'voice' && (locale === 'fr' || process.arch !== 'arm64') ? voiceWithoutInstall[locale] : step.hints[locale];
       await board.locator('#context-coach:popover-open #coach-title').getByText(step.titles[locale],{exact:true}).waitFor();
       await board.locator('#coach-message').getByText(hint,{exact:true}).waitFor();
+      if (step.id === 'languages') {
+        await board.locator('#settings-open[data-coach-focus]').click();
+        await board.locator('#language-open[data-coach-focus]').click();
+        await board.locator('#primary-language[data-coach-focus]').selectOption('ru');
+        await board.locator('#fluent-en').check();
+        if (locale === 'en') {
+          await board.locator('#language-form [type=submit]').click();
+          await board.locator('#language-dialog').waitFor({state:'hidden'});
+        }
+      }
       await board.locator('#coach-next').click();
+      if (step.id === 'languages') {
+        await board.locator('#language-dialog').waitFor({state:'hidden'});
+        const prefs = await board.evaluate(async () => (await (await fetch('/api/languages')).json()));
+        assert.deepEqual(prefs,{primary:'ru',fluent:['en']});
+      }
     }
     await board.waitForFunction(async () => (await (await fetch('/api/guide')).json()).tour === 'done');
     assert.equal(await board.evaluate(async () => (await (await fetch('/api/status')).json()).translatorReady),false);

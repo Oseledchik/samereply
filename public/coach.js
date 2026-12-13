@@ -52,8 +52,8 @@ export function createCoach() {
       return right > 0 && bottom > (bounds?.top ?? 0) && left < innerWidth && top < Math.min(bounds?.bottom ?? innerHeight,innerHeight);
     };
     const candidates = step.targets.flatMap(selector => [...host.querySelectorAll(selector)]);
-    const match = candidates.find(visible);
-    if (!match && modal && step.backToBoard) {
+    const current = candidates.find(visible);
+    if (!current && modal) {
       const offscreen = candidates.find(available);
       if (offscreen && offscreen !== revealed) {
         revealed = offscreen;
@@ -62,11 +62,7 @@ export function createCoach() {
         return;
       }
     }
-    const current = match || (step.backToBoard && modal && [...modal.querySelectorAll('[data-close],h1')].find(visible));
     if (!current) { suspend(); return; }
-    const message = $('coach-message');
-    const text = match ? step.message : step.backToBoard;
-    if (message.textContent !== text) message.textContent = text;
     if (current !== target) {
       clearTarget();
       target = current;
@@ -91,9 +87,9 @@ export function createCoach() {
     const top = side && panel ? clamp(rect.top,edge,innerHeight-h-edge) : innerHeight-h-edge;
     box.style.left = `${Math.round(left)}px`;
     box.style.top = `${Math.round(top)}px`;
-    if (modal && match && (rect.top < panel.top || rect.bottom > panel.bottom) && match !== revealed) {
-      revealed = match;
-      match.scrollIntoView({block:'nearest'});
+    if (modal && (rect.top < panel.top || rect.bottom > panel.bottom) && current !== revealed) {
+      revealed = current;
+      current.scrollIntoView({block:'nearest'});
     }
     if (entrance !== step.id) {
       entrance = step.id;

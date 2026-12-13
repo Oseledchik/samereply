@@ -503,6 +503,7 @@ $('group-off').onclick = e => {
 };
 
 const settings = $('settings');
+const languageDialog = $('language-dialog');
 const languageForm = $('language-form');
 const displayNames = new Map();
 function languageName(code) {
@@ -550,22 +551,40 @@ function setLanguageForm(prefs) {
 }
 setLanguageForm(defaultLanguagePreferences);
 $('language-open').onclick = e => void execute(e.currentTarget, async () => {
-  setLanguageForm(await api('/languages'));
+  const prefs = await api('/languages');
+  if (!settings.open) return;
+  setLanguageForm(prefs);
   formError(languageForm);
-  $('language-dialog').showModal();
+  languageDialog.showModal();
 }, formError(settings));
+async function saveLanguages() {
+  if (languageForm.inert) return false;
+  const data = new FormData(languageForm);
+  const error = formError(languageForm);
+  languageForm.inert = true;
+  try {
+    setLanguageForm(await api('/languages', { primary:data.get('primary'), fluent:data.getAll('fluent') }));
+    if (!languageDialog.open) return false;
+    languageDialog.close();
+    return true;
+  } catch (failure) {
+    showError(failure,error);
+    error.scrollIntoView({block:'nearest'});
+    return false;
+  } finally {
+    languageForm.inert = false;
+  }
+}
 languageForm.onsubmit = e => {
   e.preventDefault();
-  const data = new FormData(languageForm);
-  void execute(e.submitter, async () => {
-    setLanguageForm(await api('/languages', { primary:data.get('primary'), fluent:data.getAll('fluent') }));
-    $('language-dialog').close();
-  }, formError(languageForm));
+  void saveLanguages();
 };
 dialogButton('settings-open', 'settings', () => {
   const error = formError(settings);
   void refreshStatus();
-  void api('/languages').then(setLanguageForm).catch(failure => showError(failure, error));
+  void api('/languages').then(prefs => {
+    if (settings.open && !languageDialog.open) setLanguageForm(prefs);
+  }).catch(failure => showError(failure, error));
 });
 const aiDialog = $('openai-dialog'), modelForm = $('openai-model-form'), keyForm = $('openai-key-form');
 const aiPages = ['openai-method','openai-connection','openai-model-step','openai-result'];
@@ -582,7 +601,7 @@ const coach = createCoach();
 const tourDialogs = new Set(['settings','language-dialog','contact-dialog','email-dialog','group-dialog',
   'book-file-dialog','wa-import-dialog','address-dialog','merge-dialog','lane-dialog','chat']);
 const editedTourDialogs = new WeakSet();
-let tourBlocker;
+let pendingTour;
 document.addEventListener('input', ({ target }) => {
   if (!target.form) return;
   const modal = target.closest('dialog:modal');
@@ -590,7 +609,7 @@ document.addEventListener('input', ({ target }) => {
 });
 document.addEventListener('close', ({ target }) => {
   editedTourDialogs.delete(target);
-  if (tourActive && tourBlocker === target) revealTourStep(tourSteps.find(step => step.id === tourStep));
+  if (tourActive && pendingTour?.modal === target) navigateTour(pendingTour.index);
 }, true);
 function tourTargets(step) {
   if (step?.id === 'demo' && !translatorReady) return ['#settings #openai-open','#settings-open'];
@@ -598,15 +617,13 @@ function tourTargets(step) {
   return step?.targets;
 }
 function revealTourStep(step) {
-  tourBlocker = undefined;
   for (let modal = activeModal(); modal; modal = activeModal()) {
     if (tourTargets(step)?.some(selector => [...modal.querySelectorAll(selector)]
       .some(target => target.checkVisibility({checkVisibilityCSS:true})))) return;
     const draft = modal === chat && composition();
     if (!tourDialogs.has(modal.id) || editedTourDialogs.has(modal) || modal === chat &&
       (chat.inert || dictation || composingText || draft?.text || draft?.files.length || draft?.reply || draft?.pending)) {
-      tourBlocker = modal;
-      return;
+      return modal;
     }
     modal.close();
   }
@@ -618,7 +635,7 @@ function presentTour() {
   const practiceButton = $('tour-demo-open');
   practiceButton.hidden = !tourActive || !translatorReady || !['demo','files'].includes(tourStep);
   practiceButton.textContent = t(tourStep === 'files' ? 'Попробовать вложения' : 'Демочат');
-  if (!tourActive || !step || aiDialog.open) { coach.hide(); return; }
+  if (!tourActive || !step || aiDialog.open || pendingTour) { coach.hide(); return; }
   const locale = getLanguage();
   const connect = tourStep === 'translator' && !translatorReady;
   const number = tourStep === 'translator' ? 1 : index + aiPages.length;
@@ -626,18 +643,24 @@ function presentTour() {
     tourStep === 'voice' && $('voice-settings').hidden ? voiceWithoutInstall[locale] :
     tourStep === 'voice' && $('voice-install').hidden ? $('voice-install-status').textContent : step.hints[locale];
   coach.show({ ...step, targets:tourTargets(step), title:step.titles[locale], message,
-    backToBoard:t('Закончи работу в этом окне. Следующая подсказка появится, когда ты его закроешь.'), count:t('Шаг {0}',number),
-    close:pauseTour, prev:index === 1 ? () => openTranslatorReview(3) : index > 1 ? () => navigateTour(index-1) : null,
-    next:connect ? () => void openAISettings() : () => navigateTour(index+1),
+    count:t('Шаг {0}',number),
+    close:pauseTour, prev:index === 1 ? () => { if (!languageForm.inert) openTranslatorReview(3); } : index > 1 ? () => navigateTour(index-1) : null,
+    next:connect ? () => void openAISettings() : async () => {
+      if (step.id === 'languages' && languageDialog.open && !await saveLanguages()) return;
+      if (tourActive && tourStep === step.id) navigateTour(index+1);
+    },
     nextLabel:connect ? t('Настроить переводчик') : !practiceButton.hidden ? t('Пропустить') :
       index === tourSteps.length-1 ? t('Завершить обучение') : undefined });
 }
-function pauseTour() { tourActive = false; tourBlocker = undefined; presentTour(); }
+function pauseTour() { tourActive = false; pendingTour = undefined; presentTour(); }
 function navigateTour(index) {
   const next = tourSteps[index];
+  // Never advance the counter or saved progress past an unfinished form.
+  const modal = revealTourStep(next);
+  pendingTour = modal && {modal,index};
+  if (pendingTour) { coach.hide(); return; }
   const step = tourStep = next?.id ?? 'done';
   if (step === 'done') tourActive = false;
-  revealTourStep(next);
   tourSave = tourSave.then(() => api('/guide/tour',{step})).catch(showError);
   presentTour();
 }
