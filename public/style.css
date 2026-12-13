@@ -248,6 +248,9 @@ dialog { width:min(455px,calc(100% - 24px)); max-height:calc(100dvh - 24px); mar
 dialog:modal,.messages { overscroll-behavior:contain; }
 dialog::backdrop { background:#050a12ba; overflow:hidden; overscroll-behavior:contain; }
 .simple-form { display:grid; gap:15px; padding:18px; }
+#merge-form { grid-template-columns:minmax(0,1fr); overflow-wrap:anywhere; }
+#merge-form p { margin:0; }
+#merge-match { padding:10px; border:1px solid var(--border); border-radius:7px; background:#0d1928; }
 .about-body { padding:24px; }
 .about-heading { display:flex; align-items:center; gap:14px; }
 .about-heading h1 { font-size:1.6875rem; }

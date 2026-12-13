@@ -172,6 +172,8 @@ export function openStore(file, initialPrimaryLanguage) {
   const routeFor = c => c.group_jid ? 'whatsapp' : c.channel_pin || one("SELECT channel FROM messages WHERE contact=? AND direction='in' ORDER BY created DESC LIMIT 1", c.id)?.channel || (c.number ? 'whatsapp' : 'email');
   const addressFor = (c, channel) => channel === 'email' ? c.email : c.group_jid || c.number;
   const assertOpen = c => { if (c.closed) throw fail(409, 'Переписка закрыта и доступна только в архиве.'); };
+  const mergeCards = `SELECT id,name,number,email,lane,left_lang,right_lang
+    FROM contacts WHERE closed IS NULL AND group_jid IS NULL`;
   const aiLocked = id => !!contact(id).ai_locked;
   function requireAI(row) {
     if (row.ai_locked || aiLocked(row.contact)) throw fail(409,'В этой переписке ИИ выключен.');
@@ -562,7 +564,12 @@ export function openStore(file, initialPrimaryLanguage) {
       const number = current.number || (changes.number ? phone(changes.number) : null);
       const email = current.email || (changes.email ? emailAddress(changes.email) : null);
       if (pin !== null && !((pin === 'whatsapp' && number) || (pin === 'email' && email))) throw fail(400, 'Сначала добавь адрес этого канала.');
-      if (one('SELECT id FROM contacts WHERE closed IS NULL AND id<>? AND (number=? OR email=?)', id, number, email)) throw fail(409, 'Этот адрес уже используется другой карточкой.');
+      const duplicate = one('SELECT id FROM contacts WHERE closed IS NULL AND id<>? AND (number=? OR email=?)', id, number, email);
+      if (duplicate) {
+        const error = fail(409, 'Этот адрес уже используется другой карточкой.');
+        error.mergePair = all(mergeCards + ' AND id IN (?,?) ORDER BY created,rowid', id, duplicate.id);
+        throw error;
+      }
       if (typeof name !== 'string' || name.length > 100) throw fail(400, 'Имя: до 100 символов.');
       if (!validLanguage(left) || (right !== '' && !validLanguage(right))) throw fail(400, 'Выбери язык из списка.');
       lane(target);
@@ -574,7 +581,7 @@ export function openStore(file, initialPrimaryLanguage) {
       const current = contact(id);
       assertOpen(current);
       if (current.group_jid) return [];
-      return all('SELECT id,name,number,email,lane,left_lang,right_lang FROM contacts WHERE closed IS NULL AND group_jid IS NULL ORDER BY created,rowid');
+      return all(mergeCards + ' ORDER BY created,rowid');
     },
     mergeContacts(id, otherId, nameFrom) {
       if (typeof otherId !== 'string' || !otherId || id === otherId) throw fail(400, 'Выбери вторую карточку.');

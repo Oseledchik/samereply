@@ -251,8 +251,9 @@
 </dialog>
 <dialog id="merge-dialog" aria-labelledby="merge-title">
   <form class="simple-form" id="merge-form" aria-labelledby="merge-title">
-    <h1 id="merge-title">Тот же человек</h1>
+    <h1 id="merge-title" tabindex="-1">Тот же человек</h1>
     <p id="merge-current"></p>
+    <p id="merge-match" hidden></p>
     <label>Найти вторую карточку <input id="merge-search" type="search" placeholder="Имя, номер или почта" autofocus></label>
     <label>Вторая карточка <select id="merge-other" required></select></label>
     <fieldset class="ai-method" id="merge-name-section" hidden>

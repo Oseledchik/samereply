@@ -357,11 +357,11 @@ export const tips = {
     'Os dois canais estão vinculados. Escolha aqui por onde responder.',
     'Les deux canaux sont associés. Choisissez ici où envoyer votre réponse.']),
   address: localized([
-    'Укажи второй контакт этого же человека.',
-    'Enter the other address or number for the same person.',
-    'Ingresá el otro dato de contacto de la misma persona.',
-    'Informe o outro contato da mesma pessoa.',
-    'Indiquez l’autre coordonnée de cette même personne.']),
+    'Введи номер или почту и нажми «Сохранить». Если найдётся вторая карточка, сможешь сравнить их перед объединением.',
+    'Enter the number or email and click Save. If another card matches, you can compare the cards before merging.',
+    'Ingresá el número o correo y hacé clic en Guardar. Si hay otra ficha con ese dato, podés compararlas antes de unirlas.',
+    'Digite o número ou e-mail e clique em Salvar. Se houver outro cartão com esse dado, compare os dois antes de uni-los.',
+    'Saisissez le numéro ou l’adresse e-mail et cliquez sur Enregistrer. Si une autre fiche correspond, comparez les deux avant de les fusionner.']),
   merge: localized([
     'Перед объединением проверь, что обе карточки принадлежат одному человеку.',
     'Before merging, check that both cards belong to the same person.',

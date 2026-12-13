@@ -116,7 +116,7 @@ async function api(path, body, signal, keepalive = false) {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),signal,keepalive,
   });
   const data = await res.json();
-  if (!res.ok) throw Object.assign(new Error(data.error || t('Доска недоступна.')), { status:res.status });
+  if (!res.ok) throw Object.assign(new Error(data.error || t('Доска недоступна.')), { status:res.status, mergePair:data.mergePair });
   return data;
 }
 function showError(error, target = chat.open ? $('chat-error') : $('notice')) {
@@ -786,7 +786,7 @@ function tourCues(step) {
       mail ? ['#settings #email-status',tip('mailDone')] : ['#settings #email-open',tip('mailOpen')],
       settingsCue(mail ? 'mailDone' : 'mail')];
     case 'link': return [
-      ['#merge-search',tip('merge')],['#address-form [name="address"]',tip('address')],
+      ['#merge-match, #merge-search',tip('merge')],['#address-form [name="address"]',tip('address')],
       ['#add-email, #add-whatsapp',tip('link')],['#chat-channel',tip('linked')],
       ...(view === 'pipeline' ? [['.chat-list-row:not([data-group]), .contact-card:not([data-group])',tip('linkBoard')]] : []),
       ['#pipeline-open',tip(view === 'pipeline' ? 'linkEmpty' : 'linkBoard')]];
@@ -1899,17 +1899,34 @@ function searchMergeCards() {
   mergeOther.value = cards.some(c => c.id === selected) ? selected : '';
   refreshMergeChoice();
 }
+function showMerge(id, candidates, matchedChannel) {
+  const source = candidates.find(c => c.id === id);
+  const match = matchedChannel && candidates.find(c => c.id !== id);
+  if (!source || (matchedChannel && !match)) throw new Error(t('Контакт не найден.'));
+  mergeSource = source;
+  mergeCandidates = candidates;
+  mergeForm.reset();
+  mergeOther.replaceChildren();
+  $('merge-current').textContent = t('Открытая карточка: {0}',contactLabel(source));
+  $('merge-search').closest('label').hidden = mergeOther.closest('label').hidden = !!match;
+  $('merge-match').hidden = !match;
+  if (match) {
+    $('merge-match').textContent = matchedChannel === 'email'
+      ? t('Эта почта уже указана в другой карточке: {0}',contactLabel(match))
+      : t('Этот номер WhatsApp уже указан в другой карточке: {0}',contactLabel(match));
+    mergeOther.add(new Option(contactLabel(match),match.id,true,true));
+    refreshMergeChoice();
+  } else searchMergeCards();
+  mergeDialog.showModal();
+  if (match) $('merge-title').focus();
+}
 $('contact-merge').onclick = e => {
   const id = active;
   if (!id || activeContact?.closed) return;
   void execute(e.currentTarget, async () => {
     const candidates = await api(`/contacts/${id}/merge-candidates`);
     if (!chat.open || active !== id) return;
-    mergeSource = candidates.find(c => c.id === id);
-    mergeCandidates = candidates;
-    mergeForm.reset();
-    searchMergeCards();
-    mergeDialog.showModal();
+    showMerge(id,candidates);
   });
 };
 mergeOther.onchange = refreshMergeChoice;
@@ -1918,7 +1935,7 @@ mergeDialog.addEventListener('cancel', e => { if (mergeBusy) e.preventDefault();
 mergeForm.onsubmit = e => {
   e.preventDefault();
   const other = mergeChoice();
-  if (!other || mergeBusy) return;
+  if (!other || mergeBusy || $('merge-submit').disabled) return;
   const error = formError(mergeForm);
   if ([mergeSource.id, other.id].some(id => {
     const state = compositions.get(id);
@@ -1934,6 +1951,7 @@ mergeForm.onsubmit = e => {
       const { id, removed } = await api(`/contacts/${mergeSource.id}/merge`, { other:other.id, nameFrom, confirmed:true });
       compositions.delete(removed);
       mergeDialog.close();
+      if ($('address-dialog').open) $('address-dialog').close();
       if (active === id) {
         reading = { contact:id, opening:true };
         await refreshChat(true);
@@ -1957,9 +1975,18 @@ for (const [id, key, title] of [['add-email','email','Адрес почты'], [
 }
 addressForm.onsubmit = e => {
   e.preventDefault();
+  const id = active, kind = addressKind, value = addressForm.elements.address.value;
+  const dialog = $('address-dialog');
   void execute(e.submitter, async () => {
-    await api(`/contacts/${active}`, { [addressKind]:addressForm.elements.address.value });
-    $('address-dialog').close();
+    try {
+      await api(`/contacts/${id}`, { [kind]:value });
+    } catch (error) {
+      if (!dialog.open || active !== id || addressKind !== kind || addressForm.elements.address.value !== value) return;
+      if (!error.mergePair) throw error;
+      return showMerge(id,error.mergePair,kind);
+    }
+    if (active !== id) return;
+    dialog.close();
     await refreshChat();
   }, formError(addressForm));
 };

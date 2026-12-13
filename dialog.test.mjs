@@ -4217,6 +4217,12 @@ test('manual merge keeps the earlier card, chosen name, both channels, unread st
   const conflict = await f.call('/contacts', { email:'another@example.com', name:'Other' });
   const path = id => '/contacts/' + id, chats = id => '/chats/' + id;
   await f.call(path(wa.id), { lane:'active', channel_pin:'whatsapp' });
+  for (const [id,changes] of [[em.id,{number:'+1 (202) 555-0101'}],[wa.id,{email:'ANA@example.com'}]]) {
+    const { mergePair } = await f.call(path(id),changes,409);
+    assert.deepEqual(mergePair.map(c => c.id),[wa.id,em.id]);
+  }
+  assert.equal((await f.call(chats(wa.id))).contact.email,null);
+  assert.equal((await f.call(chats(em.id))).contact.number,null);
   f.hooks.onMessage({ ...inbound, body:'First WA message' });
   f.emailHooks.onMessage({ email:em.email, body:'Mail with file', providerId:'email-first',
     files:[{ name:'order.pdf', content:pdf }] });
@@ -5543,6 +5549,60 @@ test('Chrome: language settings, direct English reply, manual translation, and a
   assert.equal(f.requests.at(-1).to,'English');
   assert.equal(f.mailed.length,1);
   assert.equal(f.sent.length,0);
+});
+
+test('Chrome: a duplicate WhatsApp number or email offers an exact, cancellable merge', { skip:!process.env.BROWSER_DRIVER }, async t => {
+  const { chromium } = await import(process.env.BROWSER_DRIVER);
+  const f = await fixture(t);
+  const wa = await f.call('/contacts',{number:inbound.number,name:'Ana WA'});
+  const em = await f.call('/contacts',{email:'ana@example.com',name:'Ana Email'});
+  const other = await f.call('/contacts',{number:'+12025550102',email:'other@example.com',name:'Other'});
+  const browser = await chromium.launch({channel:'chrome',headless:true});
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  page.setDefaultTimeout(5000);
+  await page.goto(f.url);
+  const input = page.locator('#address-form input'), confirm = page.locator('#merge-submit');
+  const open = name => page.locator('#chat-list').getByText(name,{exact:true}).click();
+  async function preview(value,match) {
+    await input.fill(value);
+    await input.press('Enter');
+    await page.locator('#merge-dialog[open] #merge-match').waitFor();
+    assert.ok((await page.locator('#merge-match').textContent()).includes(match.name));
+    assert.equal(await page.locator('#merge-search').isVisible(),false);
+    assert.equal(await page.locator('#merge-other').inputValue(),match.id);
+  }
+  await open(wa.name);
+  await page.locator('#add-email').click();
+  await preview('ANA@example.com',em);
+  await page.keyboard.press('Escape');
+  await input.waitFor();
+  assert.equal(await input.inputValue(),'ANA@example.com');
+  await page.locator('#address-form [data-close]').click();
+  await page.locator('#contact-merge').click();
+  await page.locator('#merge-search').waitFor();
+  assert.equal(await page.locator('#merge-other').inputValue(),'');
+  assert.ok(await confirm.isDisabled());
+  await page.locator('#merge-cancel').click();
+
+  await open(em.name);
+  await page.locator('#add-whatsapp').click();
+  await preview(other.number,other);
+  assert.ok(await confirm.isDisabled());
+  await page.locator('#merge-cancel').click();
+  await preview('+1 (202) 555-0101',wa);
+  assert.ok((await page.locator('#merge-current').textContent()).includes(em.email));
+  assert.equal((await f.call('/board')).contacts.length,3);
+  await page.getByRole('radio',{name:em.name}).check();
+  await confirm.click();
+  await page.locator('#chat-channel').waitFor();
+  assert.equal(await page.locator('#address-dialog, #merge-dialog').evaluateAll(ds => ds.some(d => d.open)),false);
+  const cards = (await f.call('/board')).contacts;
+  assert.equal(cards.length,2);
+  const merged = cards.find(c => c.id === wa.id);
+  assert.deepEqual([merged.name,merged.number,merged.email],[em.name,wa.number,em.email]);
+  assert.ok(cards.some(c => c.id === other.id));
+  assert.equal(f.sent.length + f.mailed.length,0);
 });
 
 test('Chrome: add WhatsApp to an email card and switch the outgoing channel', { skip:!process.env.BROWSER_DRIVER }, async t => {

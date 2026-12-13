@@ -653,7 +653,9 @@ export function createApp(options) {
   app.use(express.static(publicDir, { etag: false, lastModified: false, cacheControl: false }));
   app.use((error, _req, res, _next) => {
     if (error.status >= 400 && error.status <= 599) {
-      return res.status(error.status).json({ error: error.type ? 'Запрос не распознан или слишком большой.' : error.message });
+      const body = { error: error.type ? 'Запрос не распознан или слишком большой.' : error.message };
+      if (error.status === 409 && error.mergePair) body.mergePair = error.mergePair;
+      return res.status(error.status).json(body);
     }
     console.error('Local request failed.');
     res.status(500).json({ error: 'Не удалось выполнить действие. Проверь состояние проекта.' });

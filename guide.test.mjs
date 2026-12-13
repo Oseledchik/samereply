@@ -722,6 +722,19 @@ for (const locale of Object.keys(interfaceLanguages)) {
               await cue('.chat-list-row','linkBoard');
               await board.locator('.chat-list-row').first().click();
               await cue('#add-email','link');
+              const email = 'second@example.invalid';
+              assert.ok(await board.evaluate(async email => (await fetch('/api/contacts',{
+                method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email}),
+              })).ok,email));
+              await click('add-email');
+              await cue('#address-form input','address');
+              await board.locator('#address-form input').fill(email);
+              await click('address-form .primary');
+              await cue('#merge-match','merge');
+              assert.ok((await board.locator('#merge-match').textContent()).includes(email));
+              await click('merge-cancel');
+              await cue('#address-form input','address');
+              await click('address-form [data-close]');
               await click('chat .chat-close');
             } else await cue('#pipeline-open','linkEmpty');
             break;
