@@ -67,7 +67,8 @@ export function openStore(file, initialPrimaryLanguage) {
     );
     CREATE TABLE IF NOT EXISTS binding (slot INTEGER PRIMARY KEY CHECK(slot = 1), account TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS settings (name TEXT PRIMARY KEY, value TEXT NOT NULL);
-    INSERT OR IGNORE INTO lanes VALUES ('new', 'Новые', 0), ('active', 'В работе', 1), ('done', 'На проверке', 2);
+    INSERT INTO lanes SELECT * FROM (VALUES ('new', 'Новые', 0), ('active', 'В работе', 1), ('done', 'На проверке', 2))
+      WHERE NOT EXISTS (SELECT 1 FROM lanes);
     UPDATE messages SET state = 'uncertain' WHERE state = 'sending';
     UPDATE messages SET state = 'translate_error' WHERE state = 'translating';
   `);
@@ -159,7 +160,9 @@ export function openStore(file, initialPrimaryLanguage) {
   const contact = id => one('SELECT * FROM contacts WHERE id=?', id) ?? (() => { throw fail(404, 'Контакт не найден.'); })();
   const message = id => one('SELECT * FROM messages WHERE id=?', id) ?? (() => { throw fail(404, 'Сообщение не найдено.'); })();
   const lane = id => {
-    if (!one('SELECT id FROM lanes WHERE id=?', id)) throw fail(404, 'Колонка не найдена.');
+    const row = one('SELECT id,pos FROM lanes WHERE id=?', id);
+    if (!row) throw fail(404, 'Колонка не найдена.');
+    return row;
   };
   const routeFor = c => c.group_jid ? 'whatsapp' : c.channel_pin || one("SELECT channel FROM messages WHERE contact=? AND direction='in' ORDER BY created DESC LIMIT 1", c.id)?.channel || (c.number ? 'whatsapp' : 'email');
   const addressFor = (c, channel) => channel === 'email' ? c.email : c.group_jid || c.number;
@@ -374,7 +377,9 @@ export function openStore(file, initialPrimaryLanguage) {
         completed:"c.closed='completed'", cancelled:"c.closed='cancelled'" };
       const filter = view === 'groups' ? 'c.group_jid IS NOT NULL' : `c.group_jid IS NULL AND (${view === 'archive' ? (Object.hasOwn(archiveFilters,status) ? archiveFilters[status] : '1') : archiveFilters.active})`;
       return {
-        lanes: all('SELECT * FROM lanes ORDER BY pos'),
+        lanes: all(`SELECT l.*, coalesce(c.total,0) AS total FROM lanes l LEFT JOIN (
+          SELECT lane,count(*) AS total FROM contacts WHERE closed IS NULL AND group_jid IS NULL GROUP BY lane
+        ) c ON c.lane=l.id ORDER BY l.pos`),
         contacts: all(`SELECT c.id,c.number,c.email,c.name,c.lane,c.closed,c.closed_at,c.created,c.group_jid,c.group_since,
           m.channel,m.direction,substr(m.left_text,1,240) AS left_text,substr(m.right_text,1,240) AS right_text,
           m.voice_state,m.mail_notice,m.created AS last_at,
@@ -411,10 +416,32 @@ export function openStore(file, initialPrimaryLanguage) {
       if (one("SELECT id FROM messages WHERE contact=? AND state='sending'",id)) throw fail(409,'Дождись окончания отправки.');
       run('UPDATE contacts SET group_since=NULL WHERE id=?',id);
     },
-    addLane(name) {
-      const id = randomUUID();
-      run('INSERT INTO lanes SELECT ?, ?, max(pos)+1 FROM lanes', id, required(name, 48, 'Название'));
-      return id;
+    addLane(name, after) {
+      const title = required(name, 48, 'Название');
+      return transaction(() => {
+        const pos = after === undefined ? one('SELECT max(pos)+1 AS pos FROM lanes').pos : lane(after).pos+1;
+        // Move from the right edge so the unique position is always vacant.
+        for (const row of all('SELECT id FROM lanes WHERE pos>=? ORDER BY pos DESC',pos)) {
+          run('UPDATE lanes SET pos=pos+1 WHERE id=?',row.id);
+        }
+        const id = randomUUID();
+        run('INSERT INTO lanes VALUES (?,?,?)',id,title,pos);
+        return id;
+      });
+    },
+    removeLane(id, destination, expected) {
+      return transaction(() => {
+        lane(id);
+        const first = one('SELECT id FROM lanes WHERE id<>? ORDER BY pos LIMIT 1',id);
+        if (!first) throw fail(409,'Последнюю колонку удалить нельзя.');
+        const {total} = one('SELECT count(*) AS total FROM contacts WHERE lane=? AND closed IS NULL AND group_jid IS NULL',id);
+        if (total !== expected) throw fail(409,'Количество карточек изменилось. Открой удаление заново.');
+        if (total && (!destination || destination === id)) throw fail(400,'Выбери другую колонку.');
+        const target = total ? lane(destination).id : first.id;
+        // Archived chats and groups also reference a lane; leave their status and history intact.
+        run('UPDATE contacts SET lane=? WHERE lane=?',target,id);
+        run('DELETE FROM lanes WHERE id=?',id);
+      });
     },
     renameLane(id, name) {
       lane(id);

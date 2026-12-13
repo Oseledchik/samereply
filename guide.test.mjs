@@ -173,7 +173,8 @@ test('Mac board starts in List with icons and remembers Columns with the add but
     assert.equal(await button.locator('svg').isVisible(),true);
     assert.equal((await button.textContent()).trim(),'');
   }
-  const add = () => page.locator('#lane-open');
+  assert.equal(await page.locator('#lane-open').count(),0);
+  const add = () => page.locator('.lane-add').first();
   assert.equal(await page.locator('.section-bar').isVisible(),false);
   await page.locator('.toolbar #pipeline-layout').waitFor();
   const filter = page.locator('.toolbar #needs-reply');
@@ -187,7 +188,8 @@ test('Mac board starts in List with icons and remembers Columns with the add but
     page.getByRole('button',{ name:'Columns',exact:true }).click(),
   ]);
   await add().waitFor();
-  assert.equal(await add().getAttribute('title'),'Add column');
+  assert.equal(await add().getAttribute('title'),'Add column to the right');
+  assert.deepEqual(await page.locator('.lane-tools').first().locator('button').allTextContents(),['−','✎','+']);
   await add().click();
   const dialog = page.locator('#lane-dialog');
   await dialog.getByText('New column',{ exact:true }).waitFor();

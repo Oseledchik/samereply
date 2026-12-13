@@ -27,11 +27,6 @@
       </button>
     </div>
     <button class="button quiet" type="button" id="needs-reply" aria-pressed="false">Требуют ответа</button>
-    <button type="button" class="button quiet icon" id="lane-open" aria-label="Добавить колонку" title="Добавить колонку" hidden>
-      <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true">
-        <path d="M4 10h12M10 4v12"/>
-      </svg>
-    </button>
   </div>
   <button id="translator-indicator" type="button" class="button translator-indicator" hidden><span class="dot" aria-hidden="true"></span><span id="translator-badge" aria-live="polite"></span></button>
   <button id="review-open" type="button" class="button" aria-haspopup="dialog" hidden>Демочат</button>
@@ -218,6 +213,15 @@
     <label>Название <input name="name" maxlength="48" required autofocus></label>
     <p class="form-error" role="alert" hidden></p>
     <div class="actions"><button type="button" data-close class="button">Отмена</button><button class="button primary">Сохранить</button></div>
+  </form>
+</dialog>
+<dialog id="lane-remove-dialog" aria-labelledby="lane-remove-title" aria-describedby="lane-remove-note">
+  <form class="simple-form" id="lane-remove-form">
+    <h1 id="lane-remove-title"></h1>
+    <p id="lane-remove-note"></p>
+    <label>Переместить карточки в <select name="destination" required></select></label>
+    <p class="form-error" role="alert" hidden></p>
+    <div class="actions"><button type="button" data-close class="button" autofocus>Отмена</button><button type="submit" class="button danger">Удалить колонку</button></div>
   </form>
 </dialog>
 <dialog id="send-delay" aria-labelledby="delay-title" aria-describedby="delay-detail">

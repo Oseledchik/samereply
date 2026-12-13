@@ -34,7 +34,7 @@ const previewIntervalMs = 2500;
 const draftSaveDelay = 300;
 const staleAfter = 2 * 24 * 60 * 60 * 1000;
 let previewTimer, composingText = false, composingTranslation = false;
-let lanes = [], active, dragged, boardVersion = 0, chatVersion = 0, searchTimer, laneId, noticeTimer;
+let lanes = [], active, dragged, boardVersion = 0, chatVersion = 0, searchTimer, noticeTimer;
 let view = 'pipeline', activeContact, deleteTarget, addressKind, onlyNeedsReply = false;
 let tourActive = false, tourStep = 'translator', translatorReady = false;
 const layoutKey = 'dialog.pipeline-layout';
@@ -194,9 +194,18 @@ function renderBoard(contacts) {
     const holder = el('div', null, 'lane-body');
     const heading = el('div', null, 'lane-header');
     const list = contacts.filter(c => c.lane === lane.id);
+    column.dataset.lane = lane.id;
+    const tools = el('div', null, 'lane-tools');
+    const remove = button('−', () => removeLane(lane), 'button icon quiet lane-remove');
     const rename = button('✎', () => openLane(lane), 'button icon quiet');
-    rename.setAttribute('aria-label', t("Переименовать колонку «{0}»", laneLabel(lane)));
-    heading.append(el('h2', laneLabel(lane)), el('span', list.length, 'count'), rename);
+    const add = button('+', () => openLane(null,lane.id), 'button icon quiet lane-add');
+    remove.disabled = lanes.length === 1;
+    remove.title = remove.disabled ? t('Последнюю колонку удалить нельзя.') : t('Удалить колонку');
+    rename.title = t("Переименовать колонку «{0}»", laneLabel(lane));
+    add.title = t('Добавить колонку справа');
+    for (const control of [remove,rename,add]) control.setAttribute('aria-label',control.title);
+    tools.append(remove,rename,add);
+    heading.append(el('h2', laneLabel(lane)), el('span', list.length, 'count'), tools);
     column.append(heading, holder);
     column.ondragover = event => {
       if (!dragged) return;
@@ -398,7 +407,7 @@ function updateView() {
   $('layout-list').setAttribute('aria-pressed', list);
   $('pipeline-actions').hidden = !pipeline;
   $('section-bar').hidden = pipeline;
-  board.hidden = $('lane-open').hidden = !pipeline || list;
+  board.hidden = !pipeline || list;
   $('list-view').hidden = !groups && (!pipeline || !list);
   $('archive').hidden = !archived;
   $('address-book').hidden = !contacts;
@@ -446,22 +455,44 @@ $('needs-reply').onclick = e => {
   void refreshBoard();
 };
 $('archive-status').onchange = refreshBoard;
-function openLane(lane) {
-  laneId = lane?.id;
+function openLane(lane,after) {
+  const form = $('lane-form');
   $('lane-title').textContent = lane ? t('Переименовать колонку') : t('Новая колонка');
-  $('lane-form').elements.name.value = lane?.name ?? '';
-  formError($('lane-form'));
+  form.elements.name.value = lane?.name ?? '';
+  formError(form);
+  form.onsubmit = e => {
+    e.preventDefault();
+    void execute(e.submitter, async () => {
+      const result = await api(lane ? `/lanes/${lane.id}` : '/lanes', { name:form.elements.name.value, after });
+      $('lane-dialog').close();
+      if (!lane) {
+        await refreshBoard();
+        board.querySelector(`[data-lane="${CSS.escape(result.id)}"]`)?.scrollIntoView({block:'nearest',inline:'nearest'});
+      }
+    }, formError(form));
+  };
   $('lane-dialog').showModal();
 }
-$('lane-open').onclick = () => openLane();
-$('lane-form').onsubmit = e => {
-  e.preventDefault();
-  const form = e.currentTarget;
-  void execute(form.querySelector('[type=submit],button:not([type])'), async () => {
-    await api(laneId ? `/lanes/${laneId}` : '/lanes', { name: form.elements.name.value });
-    $('lane-dialog').close();
-  }, formError(form));
-};
+function removeLane(lane) {
+  const form = $('lane-remove-form');
+  const select = form.elements.destination;
+  $('lane-remove-title').textContent = t('Удалить колонку «{0}»?',laneLabel(lane));
+  $('lane-remove-note').textContent = lane.total
+    ? t('Карточек для переноса: {0}, включая скрытые фильтрами. Переписки сохранятся.',lane.total)
+    : t('Переписки и архив сохранятся.');
+  select.disabled = select.parentElement.hidden = !lane.total;
+  select.replaceChildren(new Option(t('Выбери колонку'),''),...lanes.filter(l => l.id !== lane.id).map(l => new Option(laneLabel(l),l.id)));
+  formError(form);
+  form.onsubmit = e => {
+    e.preventDefault();
+    void execute(e.submitter, async () => {
+      await api(`/lanes/${lane.id}/remove`,{total:lane.total,destination:select.value});
+      $('lane-remove-dialog').close();
+      await refreshBoard();
+    }, formError(form));
+  };
+  $('lane-remove-dialog').showModal();
+}
 dialogButton('contact-open', 'contact-dialog', () => { $('contact-form').reset(); formError($('contact-form')); });
 $('contact-form').onsubmit = e => {
   e.preventDefault();
@@ -600,7 +631,7 @@ let reviewDemo, reviewSent = false, reviewHadPreview = false, guideBusy = false;
 let reviewCoachHidden = false, tourSave = Promise.resolve(), reviewTranslatorSteps = false;
 const coach = createCoach();
 const tourDialogs = new Set(['settings','language-dialog','contact-dialog','email-dialog','group-dialog',
-  'book-file-dialog','wa-import-dialog','address-dialog','merge-dialog','lane-dialog','chat']);
+  'book-file-dialog','wa-import-dialog','address-dialog','merge-dialog','lane-dialog','lane-remove-dialog','chat']);
 const editedTourDialogs = new WeakSet();
 let pendingTour;
 let waState, mailState;
@@ -671,7 +702,7 @@ function tourCues(step) {
       ['#add-email, #add-whatsapp',tip('link')],['#chat-channel',tip('linked')],
       ...(view === 'pipeline' ? [['.chat-list-row, .contact-card',tip('linkBoard')]] : []),
       ['#pipeline-open',tip(view === 'pipeline' ? 'linkEmpty' : 'linkBoard')]];
-    case 'board': return [['#pipeline-layout',tip('board')],['#pipeline-open',tip('openBoard')]];
+    case 'board': return [['.lane-tools',tip('columns')],['#pipeline-layout',tip('board')],['#pipeline-open',tip('openBoard')]];
     case 'backup': return [['#settings #workspace-save',tip('saveBackup')],settingsCue('backup')];
     case 'problems': return [['#help-open',tip('help')]];
   }

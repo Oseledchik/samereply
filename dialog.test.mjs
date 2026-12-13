@@ -2831,6 +2831,35 @@ test('SQLite restart retains names, lanes, two languages, drafts and first accou
   } finally { rmSync(dir, { recursive:true,force:true }); }
 });
 
+test('lanes: removal preserves drafts and archived chats, rejects stale counts and survives restart', t => {
+  const dir = mkdtempSync(join(tmpdir(),'samereply-lanes-'));
+  const file = join(dir,'db');
+  let store = openStore(file);
+  t.after(() => { store.close(); rmSync(dir,{recursive:true,force:true}); });
+  const later = store.addLane('Позже','new');
+  const ids = () => store.board().lanes.map(l => l.id);
+  assert.deepEqual(ids(),['new',later,'active','done']);
+  const card = store.createContact(inbound.number,'Ana');
+  store.draft(card.id,'Hello');
+  const archived = store.createContact('+12025550197','Tom');
+  store.exit(archived.id,'completed');
+  assert.throws(() => store.removeLane('new','active',0),/Количество карточек/);
+  assert.throws(() => store.removeLane('new','new',1),/другую колонку/);
+  assert.throws(() => store.removeLane('new',null,1),/другую колонку/);
+  assert.equal(store.chat(card.id).contact.lane,'new');
+  store.removeLane('new',later,1);
+  store.removeLane('active',null,0);
+  store.removeLane('done',null,0);
+  assert.throws(() => store.removeLane(later,null,1),/Последнюю колонку/);
+  store.close();
+  store = openStore(file);
+  assert.deepEqual(ids(),[later]);
+  assert.equal(store.chat(card.id).messages[0].left_text,'Hello');
+  assert.equal(store.chat(card.id).contact.lane,later);
+  assert.equal(store.chat(archived.id).contact.closed,'completed');
+  assert.equal(store.createContact('+12025550196','Maria').lane,later);
+});
+
 test('legacy WhatsApp database keeps cards, messages, lanes, binding and Codex preference', () => {
   const dir = mkdtempSync(join(tmpdir(), 'dialog-legacy-'));
   try {
@@ -3570,7 +3599,7 @@ test('Chrome: list is the default, shows unread, and preserves the chosen layout
   assert.deepEqual(await names(), ['Bia','Ana','No messages']);
   assert.equal(await cards.filter({ hasText:'No messages' }).locator('.chat-list-preview').count(),0);
   assert.equal(await page.locator('#board').isVisible(),false);
-  assert.equal(await page.locator('#lane-open').isVisible(),false);
+  assert.equal(await page.locator('.lane-add').first().isVisible(),false);
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth),390);
   await f.call('/contacts/'+older.id+'/draft', { text:'Unsent draft' });
   await f.call('/contacts/'+older.id, { lane:'active' });
@@ -3611,12 +3640,12 @@ test('Chrome: list is the default, shows unread, and preserves the chosen layout
   await page.reload();
   await page.locator('#board').getByText('В работе',{ exact:true }).waitFor();
   assert.equal(await columns.getAttribute('aria-pressed'),'true');
-  assert.equal(await page.locator('#lane-open').isVisible(),true);
+  await page.locator('.lane-add').first().waitFor();
   await list.click();
   await page.reload();
   await phone.waitFor();
   assert.equal(await list.getAttribute('aria-pressed'),'true');
-  assert.equal(await page.locator('#lane-open').isVisible(),false);
+  assert.equal(await page.locator('.lane-add').first().isVisible(),false);
 });
 
 test('Chrome: keep read-but-unanswered chats, merge explicitly, and reply to an older email', { skip:!process.env.BROWSER_DRIVER }, async t => {
@@ -4712,6 +4741,49 @@ test('Chrome: detect email providers, clear obsolete credentials and connect a m
   assert.equal(mailed.length,0);
 });
 
+test('Chrome: lane tools insert on the right and require moving filtered cards', {skip:!process.env.BROWSER_DRIVER}, async t => {
+  const { chromium } = await import(process.env.BROWSER_DRIVER);
+  const { url, call } = await fixture(t);
+  const browser = await chromium.launch({channel:'chrome',headless:true});
+  t.after(() => browser.close());
+  const page = await browser.newPage({viewport:{width:1080,height:680}});
+  page.setDefaultTimeout(5000);
+  const c = await call('/contacts',{number:inbound.number,name:'Ana'});
+  await page.goto(url);
+  await page.locator('#layout-columns').click();
+  await page.locator('.lane-add').first().click();
+  await page.locator('#lane-form input').fill('Позже');
+  await page.locator('#lane-form input').press('Enter');
+  const lane = page.locator('.lane').nth(1);
+  await lane.getByText('Позже',{exact:true}).waitFor();
+  await lane.locator('.lane-tools button').nth(1).click();
+  await page.locator('#lane-form input').fill('Напомнить');
+  await page.locator('#lane-form input').press('Enter');
+  await lane.getByText('Напомнить',{exact:true}).waitFor();
+  await call('/contacts/'+c.id,{lane:await lane.getAttribute('data-lane')});
+  await lane.getByText('Ana',{exact:true}).waitFor();
+  await page.locator('#needs-reply').click();
+  await lane.getByText('Ana',{exact:true}).waitFor({state:'hidden'});
+  const dialog = page.locator('#lane-remove-dialog');
+  await lane.locator('.lane-remove').click();
+  assert.match(await dialog.innerText(),/переноса: 1/);
+  assert.equal(await dialog.locator('select').evaluate(el => el.checkValidity()),false);
+  await dialog.locator('[data-close]').click();
+  await lane.locator('.lane-remove').click();
+  await dialog.locator('select').selectOption('active');
+  await dialog.locator('[type=submit]').click();
+  await dialog.waitFor({state:'hidden'});
+  await page.locator('#needs-reply').click();
+  await lane.getByText('Ana',{exact:true}).waitFor();
+  await page.locator('.lane-remove').last().click();
+  assert.equal(await dialog.locator('select').isVisible(),false);
+  await dialog.locator('[type=submit]').click();
+  await dialog.waitFor({state:'hidden'});
+  await page.reload();
+  await lane.getByText('Ana',{exact:true}).waitFor();
+  assert.deepEqual(await page.locator('.lane-header h2').allTextContents(),['Новые','В работе']);
+});
+
 test('Chrome: add column, configure email, switch channels, drag to archive, and confirm trash', { skip:!process.env.BROWSER_DRIVER }, async t => {
   const { chromium } = await import(process.env.BROWSER_DRIVER);
   const { url, call, mailed } = await fixture(t);
@@ -4721,8 +4793,8 @@ test('Chrome: add column, configure email, switch channels, drag to archive, and
   page.setDefaultTimeout(5000);
   await page.goto(url);
   await page.getByRole('button',{ name:'Колонки',exact:true }).click();
-  const add = page.getByRole('button',{ name:'Добавить колонку',exact:true });
-  assert.equal(await add.getAttribute('title'),'Добавить колонку');
+  const add = page.locator('.lane-add').last();
+  assert.equal(await add.getAttribute('title'),'Добавить колонку справа');
   await add.click();
   await page.locator('#lane-form input').fill('Перезвонить');
   await page.getByRole('button',{ name:'Сохранить', exact:true }).click();

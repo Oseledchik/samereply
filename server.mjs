@@ -291,7 +291,8 @@ export function createApp({ store, translation, direct, antigravity, claude, cla
     res.on('close', () => { listeners.delete(res); clearInterval(heartbeat); });
   });
 
-  action('/lanes', b => ({ id: store.addLane(b.name) }));
+  action('/lanes', b => ({ id: store.addLane(b.name,b.after) }));
+  action('/lanes/:id/remove', (b, { id }) => store.removeLane(id,b.destination,b.total));
   action('/lanes/:id', (b, { id }) => store.renameLane(id, b.name));
   app.get('/api/languages', (_req, res) => res.json(store.languagePreferences()));
   action('/languages', b => store.setLanguagePreferences(b));

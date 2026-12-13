@@ -368,6 +368,12 @@ export const tips = {
     'Alterná entre lista y columnas. Buscá contactos y mensajes. Los chats finalizados están en Archivo.',
     'Alterne entre lista e colunas. Busque contatos e mensagens. Conversas concluídas ficam no arquivo.',
     'Alternez entre liste et colonnes. Recherchez contacts et messages. Les discussions terminées sont dans les archives.']),
+  columns: localized([
+    '«+» добавит колонку справа. Карандаш меняет название, а «−» убирает колонку. Переписки сохранятся.',
+    'Use “+” to add a column on the right, the pencil to rename it, and “−” to remove it. Your chats are kept.',
+    'Con «+» agregás una columna a la derecha. El lápiz cambia el nombre y «−» elimina la columna. Se conservan tus chats.',
+    'Use “+” para adicionar uma coluna à direita, o lápis para renomear e “−” para excluir. As conversas são mantidas.',
+    '« + » ajoute une colonne à droite. Le crayon la renomme et « − » la supprime. Vos discussions sont conservées.']),
   openBoard: localized([
     'Вернись на доску, чтобы переключаться между списком и колонками.',
     'Go back to the board to switch between list and columns.',
