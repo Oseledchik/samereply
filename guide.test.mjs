@@ -179,12 +179,33 @@ test('Mac board starts in List with icons and remembers Columns with the add but
   await page.locator('.toolbar #pipeline-layout').waitFor();
   assert.equal(await page.locator('#needs-reply,#groups-open,.toolbar select').count(),0);
   assert.equal(await page.locator('#pipeline-open').innerText(),'Chats');
+  for (const label of ['Help','Settings','New chat']) {
+    const button = page.getByRole('button',{name:label,exact:true});
+    assert.equal(await button.locator('svg').isVisible(),true);
+    assert.equal((await button.textContent()).trim(),'');
+    assert.ok((await button.getAttribute('title')).startsWith(label));
+  }
+  const search = page.getByRole('searchbox',{name:'Find a contact or message'});
+  assert.equal(await page.locator('#list-tools #contact-open').isVisible(),true);
+  assert.equal(await page.locator('#list-tools #search').isVisible(),true);
+  await search.fill('Lucia');
   assert.equal(await add().isVisible(),false);
   await Promise.all([
     page.waitForResponse(response => response.url().endsWith('/api/layout')
       && response.request().method() === 'POST' && response.ok()),
     page.getByRole('button',{ name:'Columns',exact:true }).click(),
   ]);
+  await add().waitFor();
+  assert.equal(await search.inputValue(),'Lucia');
+  assert.equal(await page.locator('.toolbar #search').isVisible(),true);
+  assert.equal(await page.locator('.toolbar #contact-open').isVisible(),true);
+  await page.locator('#contact-open').click();
+  await page.locator('#contact-dialog[open] #group-add').waitFor();
+  await page.keyboard.press('Escape');
+  await page.locator('#layout-list').click();
+  assert.equal(await page.locator('#list-tools #search').inputValue(),'Lucia');
+  await search.clear();
+  await page.locator('#layout-columns').click();
   await add().waitFor();
   assert.equal(await add().getAttribute('title'),'Add column to the right');
   assert.deepEqual(await page.locator('.lane-tools').first().locator('button').allTextContents(),['−','✎','+']);
@@ -329,7 +350,8 @@ test('Mac tour walks through every step, dismisses unused windows and preserves 
   await wizard.getByText('✓ Test passed',{exact:true}).waitFor();
   await next('Done');
   await wizard.waitFor({state:'hidden'});
-  await board.locator('#translator-badge').getByText(/Antigravity · Gemini Test/).waitFor();
+  await board.locator('#translator-badge').getByText('Gemini Test · High').waitFor();
+  assert.equal(await board.locator('#translator-indicator').getAttribute('title'),'Antigravity · Gemini Test · High');
   await board.locator('#coach-count').getByText('Step 5',{exact:true}).waitFor();
   await board.locator('#settings-open[data-coach-focus]').waitFor();
   await board.waitForFunction(async () => (await (await fetch('/api/guide')).json()).tour === 'languages');

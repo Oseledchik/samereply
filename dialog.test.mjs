@@ -985,6 +985,8 @@ test('Chrome: switch all five interface languages without losing the current cha
     await select.selectOption(locale);
     await page.locator(`html[lang="${displayed}"]`).waitFor();
     assert.equal(await page.locator('#settings-title').textContent(),title);
+    assert.equal(await page.locator('#settings-open').getAttribute('title'),title);
+    assert.equal(await page.locator('#settings-open').getAttribute('aria-label'),title);
     assert.equal(await page.locator('label[for="interface-language"]').textContent(),formLabel);
     await page.locator('#chat-list').getByText(newLane,{ exact:false }).first().waitFor();
     assert.equal(await input.inputValue(),'Unsent text',`after switching to ${locale}`);
@@ -1344,7 +1346,8 @@ test('Chrome: official sign-in returns to model picker; test enables chosen plan
   await dialog.getByRole('button',{ name:'Проверить', exact:true }).click();
   await dialog.getByRole('heading',{ name:'Переводчик настроен' }).waitFor();
   await dialog.getByRole('button',{ name:'Готово' }).click();
-  await page.locator('#translator-indicator').getByText('gpt-6-luna · Низкий (Low)').waitFor();
+  await page.locator('#translator-indicator').getByText('gpt-6-luna · Низкий',{exact:true}).waitFor();
+  assert.equal(await page.locator('#translator-indicator').getAttribute('title'),'ChatGPT · gpt-6-luna · Низкий (Low)');
   assert.equal(model.requests.length,2);
   assert.equal(model.requests[0].body.model,'gpt-6-luna');
   assert.deepEqual(model.requests.map(r => r.body.reasoning.effort),['high','low']);
@@ -1509,9 +1512,10 @@ test('Chrome: start personal Google sign-in, choose thinking, and translate on e
   await dialog.getByRole('button',{name:'Проверить',exact:true}).click();
   await dialog.getByText('✓ Проверка прошла').waitFor();
   await dialog.getByRole('button',{name:'Готово'}).click();
-  await page.locator('#translator-indicator').getByText('Antigravity · Gemini Choice · Высокий (High)').waitFor();
+  await page.locator('#translator-indicator').getByText('Gemini Choice · Высокий',{exact:true}).waitFor();
   await page.reload();
-  await page.locator('#translator-indicator').getByText('Antigravity · Gemini Choice · Высокий (High)').waitFor();
+  await page.locator('#translator-indicator').getByText('Gemini Choice · Высокий',{exact:true}).waitFor();
+  assert.equal(await page.locator('#translator-indicator').getAttribute('title'),'Antigravity · Gemini Choice · Высокий (High)');
   await page.locator('#chat-list').getByRole('button',{name:/Ana/}).click();
   f.hooks.onMessage({...inbound,body:'¿Todo bien?'});
   await page.getByLabel('Сообщения').getByText('Всё хорошо?',{exact:true}).waitFor();
@@ -1655,9 +1659,10 @@ test('Chrome: Claude subscription sign-in is in settings and restores the chosen
   await dialog.getByRole('button',{name:'Проверить',exact:true}).click();
   await dialog.getByRole('button',{name:'Готово'}).click();
   const badge = page.locator('#translator-indicator');
-  await badge.getByText('Claude · Sonnet · Высокий (High)').waitFor();
+  await badge.getByText('Sonnet · Высокий',{exact:true}).waitFor();
   await page.reload();
-  await badge.getByText('Claude · Sonnet · Высокий (High)').waitFor();
+  await badge.getByText('Sonnet · Высокий',{exact:true}).waitFor();
+  assert.equal(await badge.getAttribute('title'),'Claude · Sonnet · Высокий (High)');
   await badge.click();
   assert.equal(await dialog.getByRole('radio',{name:'Моя подписка Claude'}).isChecked(),true);
   await dialog.getByRole('button',{name:'Далее'}).click();
@@ -1798,7 +1803,8 @@ test('Chrome: choose an API provider, model and thinking, then restore them afte
   await dialog.getByRole('button',{name:'Проверить',exact:true}).click();
   await dialog.getByRole('button',{name:'Готово'}).click();
   const badge = page.locator('#translator-indicator');
-  await badge.getByText('Gemini API · Gemini Neon · Очень высокий (Extra High)').waitFor();
+  await badge.getByText('Gemini Neon · Очень высокий',{exact:true}).waitFor();
+  assert.equal(await badge.getAttribute('title'),'Gemini API · Gemini Neon · Очень высокий (Extra High)');
   await page.reload();
   await badge.click();
   await dialog.waitFor();
@@ -4036,7 +4042,7 @@ test('Chrome: Enter acts like the arrow, never sends on repeat, and Shift+Enter 
   await page.getByRole('button', { name:'Подключить WhatsApp' }).click();
   await page.getByText('Подключён · +12025550100').waitFor();
   await page.getByRole('button', { name:'Закрыть настройки' }).click();
-  await page.getByRole('button', { name:'+ Новый чат' }).click();
+  await page.getByRole('button', { name:'Новый чат',exact:true }).click();
   await page.getByRole('textbox', { name:'Имя' }).fill('Ana');
   await page.getByRole('textbox', { name:'Номер WhatsApp' }).fill(inbound.number);
   await page.locator('#contact-language').selectOption('es');

@@ -8,11 +8,16 @@
 <script type="module" src="/app.js"></script>
 <header class="toolbar">
   <button type="button" class="brand" id="about-open" aria-haspopup="dialog" aria-label="О SameReply" title="О SameReply">
-    <img class="brand-mark" src="/samereply.svg" width="36" height="36" alt="">
-    <span><b class="brand-name">Same<span>Reply</span></b><small>WHATSAPP · ПОЧТА</small></span>
+    <img class="brand-mark" src="/samereply.svg" width="32" height="32" alt="">
+    <b class="brand-name">Same<span>Reply</span></b>
   </button>
   <nav class="board-nav" aria-label="Переписки"><button id="pipeline-open" aria-pressed="true">Чаты</button><button id="archive-open" aria-pressed="false">Архив</button><button id="address-book-open" aria-pressed="false">Контакты</button></nav>
-  <label class="search"><span aria-hidden="true">⌕</span><input id="search" type="search" placeholder="Найти контакт или сообщение" aria-label="Найти контакт или сообщение"></label>
+  <label class="search">
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+      <circle cx="10.5" cy="10.5" r="7.5"/><path d="m16 16 5 5"/>
+    </svg>
+    <input id="search" type="search" placeholder="Поиск" aria-label="Найти контакт или сообщение">
+  </label>
   <div class="section-actions" id="pipeline-actions">
     <div id="pipeline-layout" class="pipeline-layout" role="group" aria-label="Вид переписок">
       <button type="button" id="layout-columns" aria-pressed="false" aria-label="Колонки" title="Колонки">
@@ -27,12 +32,28 @@
       </button>
     </div>
   </div>
-  <button id="translator-indicator" type="button" class="button translator-indicator" hidden><span class="dot" aria-hidden="true"></span><span id="translator-badge" aria-live="polite"></span></button>
-  <button id="review-open" type="button" class="button" aria-haspopup="dialog" hidden>Демочат</button>
-  <button id="tour-demo-open" type="button" class="button" hidden>Демочат</button>
-  <button id="help-open" type="button" class="button icon" aria-haspopup="dialog" aria-label="Помощь" title="Помощь" hidden>?</button>
-  <button id="settings-open" class="button"><span class="dot" id="connection-dot"></span>Настройки</button>
-  <button id="contact-open" class="button primary" aria-haspopup="dialog">+ Новый чат</button>
+  <div class="toolbar-tools">
+    <button id="translator-indicator" type="button" class="button translator-indicator" hidden><span class="dot" aria-hidden="true"></span><span id="translator-badge" aria-live="polite"></span></button>
+    <button id="review-open" type="button" class="button" aria-haspopup="dialog" hidden>Демочат</button>
+    <button id="tour-demo-open" type="button" class="button" hidden>Демочат</button>
+    <button id="help-open" type="button" class="button icon" aria-haspopup="dialog" aria-label="Помощь" title="Помощь" hidden>
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+        <circle cx="12" cy="12" r="9.5"/><path d="M9.3 9a2.8 2.8 0 1 1 4.4 2.45C12.5 12.2 12 12.6 12 14M12 17h.01"/>
+      </svg>
+    </button>
+    <button id="settings-open" type="button" class="button icon" aria-haspopup="dialog" aria-label="Настройки" title="Настройки">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true">
+        <path d="M10 2h4l.55 2.5 2.05.86 2.17-1.37 2.83 2.83-1.37 2.17.82 2.01 2.45.55v3.9l-2.45.55-.82 2.01 1.37 2.17-2.83 2.83-2.17-1.37-2.05.86L14 25h-4l-.55-2.5-2.05-.86-2.17 1.37-2.83-2.83 1.37-2.17L2.95 16 .5 15.45v-3.9L2.95 11l.82-2.01L2.4 6.82l2.83-2.83L7.4 5.36l2.05-.86Z" transform="translate(2 0.75) scale(.8333)"/>
+        <circle cx="12" cy="12" r="3.4"/>
+      </svg>
+      <span class="dot" id="connection-dot" aria-hidden="true"></span>
+    </button>
+  </div>
+  <button id="contact-open" type="button" class="button primary icon" aria-haspopup="dialog" aria-label="Новый чат" title="Новый чат: контакт или группа">
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path d="M5 3h14a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H8l-5 3V5a2 2 0 0 1 2-2Z"/><path d="M9 10.5h6m-3-3v6"/>
+    </svg>
+  </button>
 </header>
 <main class="workspace">
   <div id="section-bar" class="section-bar" hidden>
@@ -41,6 +62,7 @@
   <div class="board" id="board" aria-label="Колонки переписок" hidden></div>
   <section id="list-view" class="chat-list-view" hidden aria-label="Переписки">
     <div class="chat-list-sidebar">
+      <div id="list-tools"></div>
       <ul id="chat-list" class="chat-list" role="list" aria-label="Свежие переписки сверху"></ul>
       <p id="chat-list-empty" class="lane-empty" hidden></p>
     </div>

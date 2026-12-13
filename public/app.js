@@ -421,10 +421,20 @@ function updateView() {
   $('list-view').hidden = !pipeline || !list;
   $('archive').hidden = !archived;
   $('address-book').hidden = !contacts;
-  $('contact-open').hidden = contacts;
+  const newChat = $('contact-open');
+  const search = $('search');
+  const listTools = $('list-tools');
+  if (pipeline && list) {
+    if (!listTools.contains(search)) listTools.append(search.parentElement,newChat);
+  } else if (listTools.contains(search)) {
+    $('pipeline-actions').before(search.parentElement);
+    $('pipeline-actions').parentElement.append(newChat);
+  }
+  newChat.hidden = contacts;
   const searchLabel = contacts ? t('Поиск по имени, номеру или почте') : t('Найти контакт или сообщение');
-  $('search').placeholder = searchLabel;
-  $('search').setAttribute('aria-label',searchLabel);
+  search.placeholder = pipeline ? t('Поиск') : searchLabel;
+  search.setAttribute('aria-label',searchLabel);
+  search.title = searchLabel;
   $('view-heading').textContent = contacts ? t('Контакты') : archived ? t('Архив') : '';
 }
 function showView(selected) {
@@ -1016,10 +1026,13 @@ async function refreshStatus() {
     $('translator-indicator').hidden = !ready && !codexIsActive;
     $('translator-indicator').toggleAttribute('data-reconnect',!!reconnect);
     $('chatgpt-reconnect').hidden = !reconnect;
-    $('translator-badge').textContent = reconnect ? t('Войти в ChatGPT снова') : usesManualAgent() ? `${manualName()} · ${currentModel}` : isKeyMode(aiState?.mode)
-      ? `${keyNames[aiState.mode]} API · ${currentModel}` : ready ? currentModel : codexIsActive ? t('Переводчик · Codex') : '';
-    $('translator-indicator').title = reconnect ? localizedError(reconnect) :
-      ready ? t('Настроить модель и уровень размышления') : t('Настройки переводчика');
+    const provider = usesManualAgent() ? manualName() : isKeyMode(aiState?.mode) ? `${keyNames[aiState.mode]} API` : 'ChatGPT';
+    const model = (aiState?.name || aiState?.model || '').replace(/^Gemini 4 (Hydrogen|Neon|Carbon)$/i,'$1');
+    const effort = effortLabel(aiState?.effort || '').replace(/ \([^)]+\)$/,'');
+    $('translator-badge').textContent = reconnect ? t('Войти в ChatGPT снова') : ready ? `${model} · ${effort}` : 'Codex';
+    const details = reconnect ? localizedError(reconnect) : ready ? `${provider} · ${currentModel}` : t('Переводчик · Codex');
+    $('translator-indicator').title = details;
+    $('translator-indicator').setAttribute('aria-label',reconnect ? t('Войти в ChatGPT снова') : details);
     $('openai-manage').hidden = !(ready || openai?.chatgptLinked || openai?.api || claudeApi?.key || geminiApi?.key);
     $('openai-off').hidden = !ready;
     $('openai-remove-chatgpt').hidden = !openai?.chatgptLinked;

@@ -249,11 +249,11 @@ export const tips = {
     'Para ouvir um áudio, clique em reproduzir. Não precisa instalar o Whisper.',
     'Pour écouter un message vocal, lancez sa lecture dans la discussion. Pas besoin de Whisper.']),
   groups: localized([
-    'Нажми «+ Новый чат», затем «Добавить группу». Выбранная группа появится рядом с личными чатами.',
-    'Click “+ New chat”, then “Add group”. The group appears alongside your direct chats.',
-    'Tocá «+ Nuevo chat» y después «Agregar grupo». El grupo aparece junto a tus chats privados.',
-    'Clique em “+ Nova conversa” e depois em “Adicionar grupo”. O grupo aparece junto às conversas individuais.',
-    'Cliquez sur « + Nouvelle discussion », puis sur « Ajouter un groupe ». Le groupe apparaîtra avec vos discussions privées.']),
+    'Нажми значок сообщения с плюсом, затем «Добавить группу». Выбранная группа появится рядом с личными чатами.',
+    'Click the chat bubble with a plus sign, then “Add group”. The group appears alongside your direct chats.',
+    'Tocá el ícono de chat con el signo + y después «Agregar grupo». El grupo aparece junto a tus chats privados.',
+    'Clique em o balão de conversa com o sinal de + e depois em “Adicionar grupo”. O grupo aparece junto às conversas individuais.',
+    'Cliquez sur la bulle avec le signe +, puis sur « Ajouter un groupe ». Le groupe apparaîtra avec vos discussions privées.']),
   groupsNeedWA: localized([
     'Чтобы выбрать группы, сначала подключи WhatsApp в настройках. Этот шаг можно пропустить.',
     'To choose groups, connect WhatsApp in Settings first. You can skip this step.',
