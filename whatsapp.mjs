@@ -193,7 +193,9 @@ async function addressBookEntries(mutations, user, lidMapping) {
 }
 
 export async function sendWhatsAppMessage(current, jid, body, files, claim, onReceipt, reply) {
-  const payloads = files.length ? files.map((file, i) => ({
+  const payloads = files.length ? files.map((file, i) => file.voice ? {
+    audio:file.content, ptt:true, mimetype:'audio/ogg; codecs=opus',
+  } : ({
     document:file.content, mimetype:file.mime, fileName:file.name, ...(!i && body ? { caption:body } : {}),
   })) : [{ text:body, linkPreview:null }];
   const receipts = payloads.map(() => generateMessageIDV2(current.user.id));

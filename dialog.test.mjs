@@ -3123,6 +3123,162 @@ test('WhatsApp voice notes use both language pairs and keep the original audio; 
   assert.equal(f.sent.length,0);
 });
 
+test('voice notes in a shared language only transcribe on request, never silently invoke translation', async t => {
+  const audio = readFileSync(new URL('./test-fixtures/voice-sample.ogg',import.meta.url));
+  const hints = [];
+  const f = await fixture(t,{recognizeVoice:async (bytes,language) => {
+    hints.push(language);
+    assert.deepEqual(bytes,audio);
+    return {language:'fr',text:'Bonjour'};
+  }});
+  const c = await f.call('/contacts',{number:inbound.number,right_lang:'fr'});
+  await f.call('/contacts/'+c.id,{left_lang:'fr'});
+  const message = {...inbound,voice:true,body:'',files:[{name:'voix.ogg',content:audio}]};
+  f.hooks.onMessage(message);
+  f.hooks.onExternalMessage({...message,providerId:'from-phone'});
+  await f.waitForIncoming();
+  const rows = async () => (await f.call('/chats/'+c.id)).messages;
+  const original = await rows();
+  assert.deepEqual(original.map(m => m.voice_state),['audio','audio']);
+  assert.deepEqual(hints,[]);
+  await f.call('/messages/'+original[0].id+'/retry-voice',{});
+  await f.waitForIncoming();
+  assert.deepEqual(hints,['fr']);
+  assert.equal((await rows())[0].right_text,'Bonjour');
+  assert.equal(f.requests.length,0);
+  assert.equal(f.sent.length,0);
+  const path = '/contacts/'+c.id+'/draft';
+  const attachment = {name:'attached.ogg',base64:audio.toString('base64')};
+  await f.call(path,{voice:true,attachments:[attachment]},400);
+  await f.call(path,{voice:true,attachments:[]},400);
+  const normal = await f.call(path,{attachments:[attachment]});
+  assert.equal(normal.voice_state,null);
+  await f.call(path,{voice:true,previous:normal,attachments:[{id:normal.files[0].id}]},400);
+});
+
+test('Chrome: record a WhatsApp voice note without Whisper, preview, discard, resume and send once', {skip:!process.env.BROWSER_DRIVER},async t => {
+  const { chromium } = await import(process.env.BROWSER_DRIVER);
+  const f = await fixture(t,{waStatus:{state:'connected',number:'+12025550100'}});
+  const c = await f.call('/contacts',{name:'Marie',number:inbound.number,right_lang:'ru'});
+  const browser = await chromium.launch({channel:'chrome',args:['--use-fake-device-for-media-stream','--use-fake-ui-for-media-stream']});
+  t.after(() => browser.close());
+  const page = await browser.newPage({viewport:{width:1200,height:800}});
+  page.setDefaultTimeout(7000);
+  const problems = [];
+  page.on('pageerror',error => problems.push(error.message));
+  const open = async () => {
+    await page.goto(f.url);
+    await page.locator('#chat-list').getByText('Marie',{exact:true}).click();
+  };
+  await open();
+  const record = async () => {
+    await page.getByRole('button',{name:'Записать голосовое'}).click();
+    await page.waitForFunction(() => [...document.querySelectorAll('#mic-wave i')].some(bar => bar.offsetHeight > 3));
+    assert.ok(await page.locator('#create-draft').isHidden());
+  };
+  await record();
+  await page.locator('#mic-discard').click();
+  assert.ok(await page.locator('#compose-text').isVisible());
+  await record();
+  await page.locator('#mic-stop').click();
+  await page.locator('#voice-preview .voice-play').waitFor();
+  await page.locator('#voice-preview .voice-play').click();
+  await page.waitForFunction(() => document.querySelector('#voice-preview audio').currentTime > 0);
+  assert.equal(f.sent.length,0);
+  await page.locator('#mic-discard').click();
+  await page.waitForFunction(async id => !(await (await fetch('/api/chats/'+id)).json()).messages.length,c.id);
+  await page.locator('#right-lang').selectOption('es');
+  await page.getByRole('button',{name:'Начать диктовку'}).waitFor();
+  await page.locator('#mic-mode').click();
+  await page.locator('#mic-voice').click();
+  await record();
+  await page.waitForTimeout(1050);
+  await page.locator('#mic-stop').click();
+  await page.locator('#create-draft[data-ready]').waitFor();
+  await open();
+  await page.locator('#voice-preview .voice-play').waitFor();
+  assert.equal(f.sent.length,0);
+  const draft = (await f.call('/chats/'+c.id)).messages[0];
+  assert.equal(draft.voice_state,'audio');
+  await f.call('/messages/'+draft.id+'/retry-voice',{},503);
+  await page.locator('#create-draft[data-ready]').click();
+  await page.locator('#messages .voice-play').waitFor();
+  assert.equal(f.sent.length,1);
+  assert.equal(f.sent[0].body,'');
+  assert.equal(f.sent[0].file.voice,true);
+  assert.equal(f.requests.length,0);
+  const wire = [];
+  await sendWhatsAppMessage({user:{id:'12025550100@s.whatsapp.net'},
+    async sendMessage(_jid,payload) { wire.push(payload); }
+  },'12025550101@s.whatsapp.net','',[f.sent[0].file],() => {});
+  assert.equal(wire.length,1);
+  assert.equal(wire[0].ptt,true);
+  assert.equal(wire[0].document,undefined);
+  assert.equal(wire[0].audio.toString('ascii',0,4),'OggS');
+  assert.equal(wire[0].audio.toString('ascii',28,36),'OpusHead');
+  const { generateWAMessageContent } = await import('@whiskeysockets/baileys');
+  const content = await generateWAMessageContent(wire[0],{
+    upload:async () => ({mediaUrl:'https://example.invalid/test',directPath:'/test'}),
+  });
+  assert.equal(content.audioMessage.ptt,true);
+  assert.equal(content.audioMessage.mimetype,'audio/ogg; codecs=opus');
+  assert.ok(content.audioMessage.seconds > 0);
+  assert.deepEqual(problems,[]);
+});
+
+test('Chrome: local microphone check is isolated from chats, distinguishes errors and remembers device', {skip:!process.env.BROWSER_DRIVER},async t => {
+  const { chromium } = await import(process.env.BROWSER_DRIVER);
+  const hints = [];
+  const f = await fixture(t,{recognizeVoice:async (bytes,language) => {
+    assert.ok(bytes.length > 0);
+    hints.push(language);
+    return {language,text:'Тест микрофона'};
+  }});
+  const browser = await chromium.launch({channel:'chrome',args:['--use-fake-device-for-media-stream','--use-fake-ui-for-media-stream']});
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  page.setDefaultTimeout(6000);
+  await page.goto(f.url);
+  await page.locator('#settings-open').click();
+  const start = page.locator('#mic-test');
+  await start.click();
+  await page.locator('#mic-meter [data-lit]').first().waitFor({state:'attached'});
+  await start.click();
+  await page.locator('#mic-result[data-phase=success]').waitFor();
+  assert.equal(await page.locator('#mic-result').textContent(),'Тест микрофона');
+  assert.equal(await page.locator('#mic-input').isEnabled(),true);
+  assert.deepEqual(hints,['ru']);
+  const picker = page.locator('#mic-input');
+  const [chosen] = await picker.selectOption({index:1});
+  await page.reload();
+  await page.locator('#settings-open').click();
+  await page.waitForFunction(id => document.querySelector('#mic-input').value === id,chosen);
+  await page.evaluate(() => { navigator.mediaDevices.getUserMedia = () => Promise.reject(new DOMException('','NotAllowedError')); });
+  await start.click();
+  await page.locator('#mic-result[data-phase=error]').waitFor();
+  assert.match(await page.locator('#mic-result').textContent(),/Нет доступа/);
+  for (const [gain,pattern] of [[0,/Нет звука/],[0.001,/Слишком тихо/]]) {
+    await page.evaluate(gain => {
+      navigator.mediaDevices.getUserMedia = async () => {
+        const ctx = new AudioContext(), output = ctx.createMediaStreamDestination();
+        const tone = ctx.createOscillator(), volume = ctx.createGain();
+        volume.gain.value = gain;
+        tone.connect(volume).connect(output);
+        tone.start();
+        return output.stream;
+      };
+    },gain);
+    await start.click();
+    await page.locator('#mic-test[data-phase=recording]').waitFor();
+    await delay(450);
+    await start.click();
+    await page.locator('#mic-result[data-phase=error]').waitFor();
+    assert.match(await page.locator('#mic-result').textContent(),pattern);
+  }
+  assert.deepEqual(hints,['ru']);
+  assert.equal(f.requests.length + f.sent.length + f.mailed.length,0);
+});
+
 test('Chrome: WhatsApp voice has a player, microphone adds text to the draft in language A', { skip:!process.env.BROWSER_DRIVER }, async t => {
   const { chromium } = await import(process.env.BROWSER_DRIVER);
   const audio = readFileSync(new URL('./test-fixtures/voice-sample.ogg',import.meta.url));
@@ -3188,9 +3344,11 @@ test('Chrome: WhatsApp voice has a player, microphone adds text to the draft in 
   const stop = chat.getByRole('button',{ name:'Остановить диктовку' });
   await stop.waitFor();
   assert.equal(await chat.locator('#create-draft').isDisabled(),true);
-  await delay(300);
+  await page.waitForFunction(() => [...document.querySelectorAll('#mic-wave i')].some(bar => bar.offsetHeight > 3));
   await stop.click();
-  await page.waitForFunction(() => document.querySelector('#compose-text').value === 'Hola. Muchas gracias.');
+  await page.waitForFunction(() => document.querySelector('#compose-text').value === 'Hola. Muchas gracias.' ||
+    !document.querySelector('#mic-error').hidden);
+  assert.equal(await page.locator('#mic-error p').textContent(),'');
   assert.deepEqual(hints,['ru','es']);
   assert.equal(f.sent.length + f.mailed.length,0);
   await play.click();

@@ -684,7 +684,7 @@ for (const locale of Object.keys(interfaceLanguages)) {
             }
             break;
           case 'voice':
-            if (connected) await cue('#voice-install-status','voiceReady');
+            if (connected) await cue('#mic-test','voiceReady');
             else if (locale === 'fr') await cue('#pipeline-open','listen');
             else await cue('#voice-install','voice');
             break;

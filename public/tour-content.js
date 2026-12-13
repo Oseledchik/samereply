@@ -27,11 +27,23 @@ export const tips = {
     'Volte à lista de conversas para ver a próxima opção.',
     'Revenez à la liste des discussions pour voir la commande suivante.']),
   voiceReady: localized([
-    'Распознавание установлено. Микрофон рядом со скрепкой позволяет надиктовать ответ.',
-    'Speech recognition is installed. Use the microphone beside the paperclip to dictate a reply.',
-    'El reconocimiento ya está instalado. Dictá tu respuesta con el micrófono junto al clip.',
-    'O reconhecimento já está instalado. Use o microfone ao lado do clipe para ditar a resposta.',
-    'La reconnaissance est installée. Dictez une réponse avec le micro à côté du trombone.']),
+    'Проверим, как тебя слышно? Выбери микрофон и нажми «Проверить микрофон». Пробная фраза останется на компьютере.',
+    'Want to check your sound? Choose an input and select Test microphone. Your test stays on this computer.',
+    '¿Probamos cómo se te escucha? Elegí una entrada y pulsá Probar micrófono. La prueba queda en tu computadora.',
+    'Vamos testar o som? Selecione uma entrada e clique em Testar microfone. O teste fica no computador.',
+    'On vérifie le son ? Choisissez une entrée et cliquez sur Tester le micro. Le test reste sur cet ordinateur.']),
+  voiceTest: localized([
+    'Скажи пару слов. Шкала показывает громкость. Нажми «Завершить проверку», чтобы увидеть текст.',
+    'Say a few words. Watch the input level, then select Finish test to see the text.',
+    'Decí unas palabras. Mirá el nivel de entrada y pulsá Terminar prueba para ver el texto.',
+    'Diga algumas palavras. Veja o nível de entrada e clique em Concluir teste para ver o texto.',
+    'Dites quelques mots. Observez le niveau puis cliquez sur Terminer le test pour voir le texte.']),
+  voiceSuccess: localized([
+    'Вот что услышал Whisper. В WhatsApp при одинаковых языках микрофон записывает голосовое, при разных диктует текст. Стрелка рядом с ним меняет режим.',
+    'Here’s what Whisper heard. In WhatsApp, matching languages default to a voice message, different ones to dictation. Switch with the arrow by the mic.',
+    'Esto escuchó Whisper. En WhatsApp, si los idiomas coinciden, grabás un audio. Si no, dictás texto. Cambiá de modo con la flecha junto al micrófono.',
+    'Veja o que o Whisper ouviu. No WhatsApp, idiomas iguais usam áudio e idiomas diferentes usam ditado. Troque pela seta ao lado do microfone.',
+    'Voici ce que Whisper a entendu. Sur WhatsApp, même langue : message vocal. Langues différentes : dictée. Changez de mode avec la flèche près du micro.']),
   voiceOpen: localized([
     'Открой настройки распознавания речи для голосовых и диктовки.',
     'Open Settings for voice messages and dictation.',

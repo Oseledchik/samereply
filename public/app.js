@@ -1,4 +1,5 @@
 import { messageLinks } from './links.js';
+import { microphonePicker, recordInput, transcribe } from './microphone.js';
 import { providers, externalMethods } from './providers.js';
 import { maxBatchBytes, maxBatchFiles, maxFileBytes } from './attachment-limits.js';
 import { dayTitle, exactMessageTime, localDay, messageAge, messageClock } from './chat-time.js';
@@ -719,7 +720,7 @@ let pendingTour;
 let waState, mailState;
 const tip = key => tips[key][getLanguage()];
 document.addEventListener('input', ({ target }) => {
-  if (!target.form) return;
+  if (!target.form || target.id === 'mic-input') return;
   const modal = target.closest('dialog:modal');
   if (modal !== chat && tourDialogs.has(modal?.id)) editedTourDialogs.add(modal);
 });
@@ -760,11 +761,15 @@ function tourCues(step) {
     case 'files': return translatorReady ? [['#tour-demo-open',tip('filesOpen')]] : translator('filesInfo');
     case 'voice': {
       const ready = voiceReady || $('voice-install-status').dataset.state === 'ready';
-      if ($('voice-settings').hidden) return ready
+      if ($('voice-settings').hidden || !$('voice-install-status').dataset.state) return ready
         ? [['#compose-mic',tip('voiceReady')],['#pipeline-open',tip('voiceReady')]]
         : [['#messages .voice-play',tip('listen')],['#pipeline-open',tip('listen')]];
+      if (ready) {
+        const key = {recording:'voiceTest',success:'voiceSuccess'}[micTest.dataset.phase] || 'voiceReady';
+        return [[key === 'voiceSuccess' ? '#mic-result' : '#mic-test',tip(key)],settingsCue('voiceOpen')];
+      }
       return [['#voice-install',tip('voice')],
-        ['#voice-install-status',ready ? tip('voiceReady') : $('voice-install-status').textContent],settingsCue('voiceOpen')];
+        ['#voice-install-status',$('voice-install-status').textContent],settingsCue('voiceOpen')];
     }
     case 'groups': return wa
       ? [['#group-form .form-error',groupForm.querySelector('.form-error').textContent],['#group-choice',tip('groupChoose')],
@@ -800,7 +805,7 @@ function revealTourStep(step) {
     }
     modal.close();
   }
-  if (step?.id === 'voice' && !$('voice-settings').hidden) settings.showModal();
+  if (step?.id === 'voice' && $('voice-install-status').dataset.state) settings.showModal();
 }
 function presentTour() {
   const index = tourSteps.findIndex(step => step.id === tourStep);
@@ -1000,7 +1005,8 @@ function showWhatsAppStatus(wa) {
   }
 }
 function showVoiceInstall(state) {
-  $('voice-settings').hidden = !state;
+  $('voice-settings').hidden = !state && (!canRecord || !!reviewDemo);
+  $('voice-install-status').hidden = !state && !voiceReady;
   $('voice-install').hidden = state !== 'idle' && state !== 'error';
   const labels = {
     idle:'Whisper скачивается по кнопке. После установки распознавание работает без интернета.',
@@ -1013,7 +1019,7 @@ function showVoiceInstall(state) {
   };
   const status = $('voice-install-status');
   status.dataset.state = state || '';
-  const message = state ? t(labels[state]) : '';
+  const message = state ? t(labels[state]) : voiceReady ? t(labels.ready) : '';
   if (status.textContent !== message) status.textContent = message;
 }
 async function refreshStatus() {
@@ -1046,6 +1052,7 @@ async function refreshStatus() {
     voiceReady = readyForVoice;
     showVoiceInstall(voiceInstall);
     if (voiceChanged && chat.open) void refreshChat();
+    if (voiceChanged && tourActive && tourStep === 'voice') presentTour();
     showDictation();
     $('connection-dot').dataset.online = wa.state === 'connected' || email.state === 'connected';
     showWhatsAppStatus(wa);
@@ -1779,7 +1786,11 @@ textBox.oninput = () => {
 for (const [id, prop] of [['chat-name','name'], ['move','lane'], ['left-lang','left_lang'], ['right-lang','right_lang'], ['chat-channel','channel_pin']]) {
   $(id).onchange = async event => {
     const ctrl = event.currentTarget, value = ctrl.value, opened = active;
-    if (prop === 'left_lang') cancelDictation();
+    if (prop.endsWith('_lang') || prop === 'channel_pin') {
+      cancelDictation();
+      delete composition().voiceMode;
+      micError();
+    }
     const changes = { [prop]: prop === 'channel_pin' ? value || null : value };
     if (prop.endsWith('_lang') || prop === 'channel_pin') changedComposition(composition(),prop === 'channel_pin');
     await execute(ctrl, () => id === 'move' && Object.hasOwn(outcomes,value) ? moveOut(activeContact, value) : api(`/contacts/${opened}`, changes));
@@ -1956,9 +1967,10 @@ function updateReplyPanel(state) {
   $('compose-reply-text').textContent = reply ? replyText(reply) : '';
   const select = $('chat-channel');
   if (activeContact) {
-    select.disabled = !!activeContact.closed || !!reply;
+    select.disabled = !!activeContact.closed || !!reply || !!dictation || !!state?.voice && micRoute() === 'whatsapp';
     select.value = reply?.channel || activeContact.channel_pin || '';
     const route = reply?.channel || activeContact.channel;
+    if (state?.voice && route !== 'whatsapp') micError(t('Голосовое можно отправить только отдельно в WhatsApp.'));
     const selected = select.selectedOptions[0];
     select.title = `${t('Канал')}: ${selected?.textContent || channels[route]}`;
     $('chat-number').dataset.route = select.parentElement.hidden ? '' : route;
@@ -1966,7 +1978,8 @@ function updateReplyPanel(state) {
 }
 function selectReply(row) {
   const state = composition();
-  if (!state || activeContact?.closed || inactiveGroup(activeContact) || state.pending === 'send' || (row && row.contact !== active)) return;
+  if (!state || activeContact?.closed || inactiveGroup(activeContact) || state.pending === 'send' || dictation ||
+      (row && row.contact !== active) || (state.voice && (row?.channel || activeContact.channel) !== 'whatsapp')) return;
   state.reply = row;
   changedComposition(state);
   textBox.focus();
@@ -1976,13 +1989,13 @@ const hasComposeContent = state => !!(state?.text.trim() || state?.files.length)
 const directCompose = contact => !!contact?.ai_locked || !!contact?.right_lang && contact.left_lang === contact.right_lang;
 const needsReplyLanguage = (state, contact) => !contact?.ai_locked && !contact?.right_lang && !!state?.text.trim();
 const readyToSend = state => !composingText && !dictation && !state?.pending &&
-  hasComposeContent(state) && (directCompose(activeContact) ||
+  hasComposeContent(state) && (state.voice ? micRoute() === 'whatsapp' && !!state.files[0]?.id : directCompose(activeContact) ||
     !!confirmedPreview(state) && (state.previewProvider === undefined || state.previewProvider === translatorFingerprint));
 function schedulePreview() {
   clearTimeout(previewTimer);
   const state = composition();
   if (!chat.open || !activeContact || activeContact.closed || inactiveGroup(activeContact) || document.hidden || composingText || dictation ||
-      !hasComposeContent(state) || directCompose(activeContact) || needsReplyLanguage(state, activeContact) ||
+      !hasComposeContent(state) || state.voice || directCompose(activeContact) || needsReplyLanguage(state, activeContact) ||
       state.pending || state.switchingAI || state.attemptedVersion === state.version || !state.previewDue) return;
   previewTimer = setTimeout(() => {
     if (Date.now() < state.previewDue) schedulePreview();
@@ -2018,7 +2031,7 @@ function showComposePreview() {
   draftStatus.toggleAttribute('data-error',!!state?.saveFailed);
   draftStatus.hidden = !saveStatus;
   updateReplyPanel(state);
-  const direct = directCompose(activeContact);
+  const direct = state?.voice || directCompose(activeContact);
   const locked = !!activeContact?.ai_locked;
   chatLock.hidden = !!reviewDemo || !!activeContact?.closed;
   chatLock.disabled = !activeContact || !!state?.switchingAI || state?.pending === 'send';
@@ -2035,7 +2048,7 @@ function showComposePreview() {
   updateReviewTip(ready);
   const arrow = $('create-draft');
   arrow.disabled = !activeContact || !!activeContact.closed || !!state?.pending || !!state?.switchingAI || !!dictation ||
-    composingText || composingTranslation || blankEdit;
+    composingText || composingTranslation || blankEdit || (state?.voice && !ready);
   arrow.toggleAttribute('data-ready', ready);
   const translating = state?.pending === 'preview';
   arrow.setAttribute('aria-busy',String(translating));
@@ -2046,8 +2059,8 @@ function showComposePreview() {
   $('create-draft-hint').textContent = translating ? title : needsLanguage ? t('Сначала выбери язык собеседника') :
     direct ? t('Отправить без перевода') : ready ? t('Отправить сообщение') :
     state?.preview ? t('Обновить перевод без отправки') : t('Подготовить перевод без отправки');
-  $('compose-attach').disabled = !activeContact || !!activeContact.closed || inactiveGroup(activeContact) || !!dictation || state?.pending === 'send';
-  emojiToggle.disabled = !activeContact || !!activeContact.closed || state?.pending === 'send';
+  $('compose-attach').disabled = !activeContact || !!activeContact.closed || inactiveGroup(activeContact) || !!dictation || !!state?.voice || state?.pending === 'send';
+  emojiToggle.disabled = !activeContact || !!activeContact.closed || !!dictation || !!state?.voice || state?.pending === 'send';
   if (emojiToggle.disabled) emojiPicker.hidePopover?.();
   showDictation();
   textBox.disabled = !activeContact;
@@ -2084,7 +2097,7 @@ translationBox.oncompositionstart = () => { composingTranslation = true; showCom
 translationBox.oncompositionend = () => { composingTranslation = false; editComposeTranslation(); showComposePreview(); };
 function showComposeFiles() {
   const state = composition();
-  const files = state?.files || [];
+  const files = !state?.voice && state?.files || [];
   const list = $('compose-files');
   list.hidden = !files.length;
   list.replaceChildren(...files.map((file, index) => {
@@ -2141,86 +2154,230 @@ function readAttachment(file) {
   });
 }
 $('compose-attach').onclick = () => { if (canAttach()) $('files-input').click(); };
-function showDictation() {
-  const phase = dictation?.phase;
-  const recording = phase === 'recording';
-  const label = recording ? t('Остановить диктовку') : t('Начать диктовку');
-  mic.disabled = !canRecord || !voiceReady || !activeContact || !!activeContact.closed ||
-    composition()?.pending === 'send' || !!(phase && !recording);
-  mic.setAttribute('aria-label', label);
-  mic.toggleAttribute('data-recording', recording);
-  mic.title = !canRecord ? t('Этот браузер не даёт записать звук') :
-    !voiceReady ? t('Локальное распознавание не установлено') : label;
-  const status = ({ requesting:t('Открываем микрофон…'), recording:t('Идёт запись'), recognizing:t('Распознаём…') })[phase] || '';
-  if (dictationStatus.textContent !== status) dictationStatus.textContent = status;
+const picker = microphonePicker($('mic-input'));
+const meter = $('mic-meter'), wave = $('mic-wave'), micTest = $('mic-test'), micResult = $('mic-result');
+const trialHint = () => t('Проверка проходит на этом компьютере. В чат ничего не попадёт.');
+let micTrial;
+for (const [node,n] of [[meter,32],[wave,48]]) node.replaceChildren(...Array.from({length:n},() => el('i')));
+
+function trialState(phase, text) {
+  micTest.dataset.phase = phase;
+  micTest.disabled = ['requesting','recognizing'].includes(phase) || !canRecord || !!dictation;
+  micTest.textContent = phase === 'recording' ? t('Завершить проверку') :
+    phase === 'success' || phase === 'error' ? t('Ещё раз') : t('Проверить микрофон');
+  $('mic-input').disabled = !!micTrial;
+  $('mic-done').hidden = phase !== 'success';
+  micResult.dataset.phase = phase;
+  micResult.textContent = text;
+  if (tourActive && tourStep === 'voice') presentTour();
 }
-function releaseMic(session) {
-  clearTimeout(session.timer);
-  session.stream?.getTracks().forEach(track => track.stop());
+function resetTrial() {
+  micTrial?.abort.abort();
+  micTrial = undefined;
+  for (const bar of meter.children) bar.removeAttribute('data-lit');
+  $('mic-level-text').textContent = '';
+  trialState('idle',trialHint());
+}
+settings.addEventListener('toggle',() => {
+  if (settings.open) {
+    void picker.refresh();
+    if (!micTrial) resetTrial();
+  }
+});
+settings.addEventListener('close',resetTrial);
+$('mic-input').addEventListener('change',resetTrial);
+$('mic-done').onclick = () => {
+  if (tourActive && tourStep === 'voice') navigateTour(tourSteps.findIndex(step => step.id === 'voice') + 1);
+  else settings.close();
+};
+micTest.onclick = async () => {
+  if (micTrial) { micTrial.stop?.(); return; }
+  if (dictation) return;
+  stopVoice();
+  resetTrial();
+  const trial = micTrial = {abort:new AbortController()};
+  trialState('requesting',t('Открываем микрофон…'));
+  try {
+    const audio = await recordInput(picker.selected(),trial.abort.signal, stop => {
+      trial.stop = stop;
+      void picker.refresh();
+      trialState('recording',t('Скажи пару слов и заверши проверку.'));
+    }, level => {
+      for (const [i,bar] of [...meter.children].entries()) bar.toggleAttribute('data-lit',i < Math.round(level * meter.childElementCount));
+      $('mic-level-text').textContent = Math.round(100 * level) + '%';
+    });
+    if (trial !== micTrial) return;
+    let result = t('Звук есть. Для расшифровки установи распознавание.');
+    if (voiceReady) {
+      trialState('recognizing',t('Распознаём…'));
+      result = (await transcribe(audio,trial.abort.signal)).text;
+    }
+    if (trial !== micTrial) return;
+    micTrial = undefined;
+    trialState('success',result);
+  } catch (error) {
+    if (trial !== micTrial) return;
+    micTrial = undefined;
+    trialState('error',error.message);
+  }
+};
+function micRoute() { return composition()?.reply?.channel || activeContact?.channel; }
+function voiceMode() {
+  if (micRoute() !== 'whatsapp' || !activeContact) return false;
+  return composition()?.voiceMode ?? (activeContact.left_lang === activeContact.right_lang);
+}
+function micError(text) {
+  $('mic-error').hidden = !text;
+  $('mic-error').querySelector('p').textContent = text || '';
+}
+function showDictation() {
+  const state = composition(), phase = dictation?.phase;
+  const recording = phase === 'recording', voice = voiceMode(), playback = !!state?.voice;
+  const label = voice ? t('Записать голосовое') : t('Начать диктовку');
+  const blocked = !activeContact || !!activeContact.closed || inactiveGroup(activeContact) || !!reviewDemo || state?.pending === 'send';
+  mic.disabled = !canRecord || blocked || !!phase;
+  mic.setAttribute('aria-label',label);
+  mic.title = !canRecord ? t('Этот браузер не даёт записать звук') : label;
+  $('mic-mode').hidden = micRoute() !== 'whatsapp' || !!reviewDemo;
+  $('mic-mode').disabled = mic.disabled;
+  $('mic-mode').title = voice ? t('Голосовое сообщение') : t('Диктовка текста');
+  $('mic-voice').setAttribute('aria-pressed',String(voice));
+  $('mic-dictate').setAttribute('aria-pressed',String(!voice));
+  $('mic-live').hidden = !recording;
+  $('mic-stop').hidden = !recording;
+  const stop = voice ? t('Остановить запись') : t('Остановить диктовку');
+  $('mic-stop').setAttribute('aria-label',stop);
+  $('mic-stop').title = stop;
+  $('mic-discard').hidden = !phase && !playback;
+  $('mic-discard').disabled = state?.pending === 'send';
+  $('create-draft').hidden = !!phase;
+  textBox.hidden = !!phase || playback;
+  $('composer').toggleAttribute('data-recording',!!phase || playback);
+  const preview = $('voice-preview');
+  const file = playback && state.files[0];
+  preview.hidden = !file?.id;
+  if (file?.id) {
+    const url = fileUrl(active,file);
+    if (preview.firstChild?.dataset.source !== url) {
+      preview.replaceChildren(voicePlayer(url));
+      preview.querySelector('audio').preload = 'metadata';
+    }
+  } else if (preview.firstChild) {
+    preview.querySelector('audio').pause();
+    preview.replaceChildren();
+  }
+  dictationStatus.textContent = ({ requesting:t('Открываем микрофон…'),recognizing:t('Распознаём…') })[phase] ||
+    (playback && !file?.id && !state?.saveFailed ? t('Сохраняем черновик…') : '');
+  if (playback && state.saveFailed) micError(t('Черновик не сохранён. Попробуй ещё раз.'));
 }
 function cancelDictation() {
-  const session = dictation;
-  if (!session) return;
+  dictation?.abort.abort();
   dictation = undefined;
-  session.abort.abort();
-  if (session.recorder?.state === 'recording') session.recorder.stop();
-  releaseMic(session);
+  micError();
+  $('mic-options').hidePopover?.();
 }
-window.addEventListener('pagehide', cancelDictation);
-mic.onclick = async () => {
-  if (dictation?.recorder?.state === 'recording') { dictation.recorder.stop(); return; }
-  if (mic.disabled || dictation) return;
-  const opened = active, language = activeContact.left_lang;
-  const session = dictation = { phase:'requesting', abort:new AbortController() };
-  const current = () => dictation === session && active === opened && chat.open && !activeContact?.closed;
-  const finish = error => {
-    if (!current()) return;
-    cancelDictation();
-    if (error) showError(error);
+window.addEventListener('pagehide',() => { cancelDictation(); micTrial?.abort.abort(); });
+$('mic-stop').onclick = () => dictation?.stop?.();
+$('mic-discard').onclick = () => {
+  const state = composition();
+  cancelDictation();
+  if (state?.voice && state.pending !== 'send') {
+    stopVoice();
+    state.voice = false;
+    state.files = [];
+    showComposeFiles();
+    changedComposition(state);
+  } else {
     showComposePreview();
     schedulePreview();
+  }
+  textBox.focus();
+};
+$('mic-settings').onclick = () => {
+  if (!settings.open) $('settings-open').click();
+  $('voice-settings').scrollIntoView({block:'center'});
+  $('mic-input').focus({preventScroll:true});
+};
+$('mic-dismiss').onclick = () => micError();
+$('mic-retry').onclick = () => {
+  micError();
+  const state = composition();
+  if (state?.voice) void autosaveDraft(state,active);
+  else mic.click();
+};
+for (const [id,voice] of [['mic-voice',true],['mic-dictate',false]]) {
+  $(id).onclick = () => {
+    $('mic-options').hidePopover();
+    if (mic.disabled) return;
+    composition().voiceMode = voice;
+    micError();
+    showDictation();
+    mic.focus();
   };
+}
+mic.onclick = async () => {
+  const state = composition();
+  if (mic.disabled || dictation || micTrial || state?.voice || !state?.hydrated) return;
+  const voice = voiceMode();
+  if (voice && (state.text || state.files.length)) {
+    micError(t('Сначала отправь или удали черновик. Для добавления текста выбери диктовку.'));
+    return;
+  }
+  if (!voice && !voiceReady) { micError(t('Локальное распознавание не установлено')); return; }
+  const opened = active, language = activeContact.left_lang;
+  $('mic-options').hidePopover?.();
+  const session = dictation = { phase:'requesting', abort:new AbortController() };
+  const current = () => dictation === session && active === opened && chat.open && !activeContact?.closed;
+  micError();
+  stopVoice();
   $('chat-error').hidden = true;
   clearTimeout(previewTimer);
   showComposePreview();
   try {
-    session.stream = await navigator.mediaDevices.getUserMedia({ audio:true });
-    if (!current()) { releaseMic(session); return; }
-    const recorder = session.recorder = new MediaRecorder(session.stream);
-    const chunks = [];
-    recorder.ondataavailable = e => { if (e.data.size) chunks.push(e.data); };
-    recorder.onerror = () => finish(new Error(t('Не удалось записать звук.')));
-    recorder.onstop = async () => {
-      releaseMic(session);
-      if (!current()) return;
+    for (const bar of wave.children) bar.style.height = '2px';
+    const blob = await recordInput(picker.selected(),session.abort.signal,stop => {
+      session.phase = 'recording';
+      session.stop = stop;
+      showComposePreview();
+      $('mic-stop').focus();
+    },(level,elapsed) => {
+      $('mic-time').textContent = new Date(elapsed).toISOString().slice(14,19);
+      const bar = wave.firstChild;
+      bar.style.height = Math.max(2,Math.round(level*26)) + 'px';
+      wave.append(bar);
+    });
+    if (!current()) return;
+    if (voice) {
+      if (micRoute() !== 'whatsapp' || hasComposeContent(state)) throw new Error(t('Голосовое можно отправить только отдельно в WhatsApp.'));
+      state.voice = true;
+      state.files = [new File([blob],'Voice.webm',{type:blob.type})];
+      state.text = textBox.value = '';
+      changedComposition(state);
+      await autosaveDraft(state,opened);
+    } else {
       session.phase = 'recognizing';
       showComposePreview();
-      try {
-        const res = await fetch(`/api/chats/${opened}/dictation`, {
-          method:'POST', signal:session.abort.signal, headers:{ 'Content-Type':'application/octet-stream' }, body:new Blob(chunks),
-        });
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.error);
-        if (!current()) return;
-        if (activeContact.left_lang !== language || data.language !== language) {
-          throw new Error(t('Язык изменился. Запиши диктовку ещё раз.'));
-        }
-        const value = textBox.value + (textBox.value && !/\s$/.test(textBox.value) ? ' ' : '') + data.text;
-        if (value.length > textBox.maxLength) throw new Error(t('В черновике не хватает места для диктовки.'));
-        textBox.value = value;
-        textBox.dispatchEvent(new Event('input', { bubbles:true }));
-        textBox.focus();
-        textBox.setSelectionRange(value.length,value.length);
-        finish();
-      } catch (error) { finish(error); }
-    };
-    recorder.start();
-    session.phase = 'recording';
-    session.timer = setTimeout(() => {
-      if (recorder.state === 'recording') recorder.stop();
-    }, 119_000);
-    showComposePreview();
-  } catch { finish(new Error(t('Не удалось открыть микрофон. Проверь разрешение браузера.'))); }
+      const data = await transcribe(blob,session.abort.signal,opened);
+      if (!current()) return;
+      if (activeContact.left_lang !== language || data.language !== language) {
+        throw new Error(t('Язык изменился. Запиши диктовку ещё раз.'));
+      }
+      const value = textBox.value + (textBox.value && !/\s$/.test(textBox.value) ? ' ' : '') + data.text;
+      if (value.length > textBox.maxLength) throw new Error(t('В черновике не хватает места для диктовки.'));
+      textBox.value = value;
+      textBox.dispatchEvent(new Event('input', { bubbles:true }));
+      textBox.setSelectionRange(value.length,value.length);
+    }
+  } catch (error) {
+    if (current()) micError(error.message);
+  } finally {
+    if (dictation === session) {
+      dictation = undefined;
+      showComposePreview();
+      schedulePreview();
+      if (!voice) textBox.focus();
+    }
+  }
 };
 for (const [emoji, label] of [
   ['😀','Улыбка'], ['😄','Радость'], ['😂','Смех'], ['🙂','Лёгкая улыбка'], ['😉','Подмигивание'], ['😊','Довольная улыбка'],
@@ -2437,6 +2594,13 @@ function messageRow(row, reply, previous) {
     const translationText = translatedText || (translateError ? t('Не удалось перевести') :
       row.voice_state === 'translating' ? t('Переводим…') : '');
     const translated = translationText ? bubble(outgoing ? right : left, translationText) : null;
+    if (row.voice_state === 'audio' && !activeContact.closed && !inactiveGroup(activeContact) &&
+        (row.direction === 'in' || acceptedMessage(row.state)) && (voiceReady || !$('voice-install').hidden)) {
+      original.append(button(t('Расшифровать'), e => {
+        if (!voiceReady) { $('mic-settings').click(); return; }
+        void execute(e.currentTarget, () => api(`/messages/${row.id}/retry-voice`, {}));
+      },'reply-link'));
+    }
     if ((voiceError && voiceReady || translateError) && !activeContact?.closed && !inactiveGroup(activeContact)) {
       (translateError ? translated : original).append(button(translateError ?
         t('Повторить перевод') : t('Повторить распознавание'),
@@ -2543,7 +2707,7 @@ window.addEventListener('resize', queueVisibleRead);
 document.addEventListener('visibilitychange', queueVisibleRead);
 function clearComposition(state) {
   clearTimeout(state.saveTimer);
-  Object.assign(state, { text:'', files:[], reply:null, draft:null, preview:null, previewEdit:undefined, readyAt:null, previewDue:null,
+  Object.assign(state, { text:'', files:[], voice:false, reply:null, draft:null, preview:null, previewEdit:undefined, readyAt:null, previewDue:null,
     saveFailed:false, savedVersion:state.version });
   if (state === composition()) { textBox.value = ''; showComposeFiles(); }
 }
@@ -2573,7 +2737,7 @@ async function saveComposition(state, opened, version, contact) {
       if (!text.trim() && !files.length) {
         return previous ? api(`/drafts/${previous.id}/delete`,{revision:previous.revision},undefined,true).then(() => null) : null;
       }
-      return api(`/contacts/${opened}/draft`,{text,attachments,replyTo:reply?.id ?? null,
+      return api(`/contacts/${opened}/draft`,{text,attachments,voice:state.voice,replyTo:reply?.id ?? null,
         previous:previous ? {id:previous.id,revision:previous.revision,rightText:state.previewEdit} : undefined},undefined,keepalive);
     };
     let saved;
@@ -2634,6 +2798,7 @@ function restoreComposition(rows, listedFiles) {
       if (!state.version) {
         state.text = textBox.value = draft.left_text;
         state.files = draft.files || [];
+        state.voice = draft.voice_state === 'audio';
         state.reply = rows.find(row => row.id === draft.reply_to) ?? null;
         if (draft.right_text || !draft.left_text.trim()) {
           state.preview = draft;
@@ -2815,7 +2980,7 @@ async function runComposition(userAction) {
     state.attemptedVersion !== state.version));
   if (!chat.open || !activeContact || activeContact.closed || inactiveGroup(activeContact) || state?.pending || state?.closing || state?.switchingAI || dictation || !hasComposeContent(state) || !canPreview()) return;
   const contact = activeContact;
-  const direct = directCompose(contact);
+  const direct = state.voice || directCompose(contact);
   if (needsReplyLanguage(state, activeContact)) {
     if (userAction) {
       const language = $('right-lang');

@@ -394,6 +394,17 @@
       <h2>Распознавание речи</h2>
       <p id="voice-install-status" role="status"></p>
       <button id="voice-install" type="button" class="button primary">Установить распознавание</button>
+      <div class="mic-check" id="mic-check">
+        <label for="mic-input">Микрофон</label>
+        <select id="mic-input"></select>
+        <div class="mic-level-label"><span>Уровень сигнала</span><small id="mic-level-text"></small></div>
+        <div id="mic-meter" aria-hidden="true"></div>
+        <p id="mic-result" role="status">Проверка проходит на этом компьютере. В чат ничего не попадёт.</p>
+        <div class="setting-actions">
+          <button type="button" class="button primary" id="mic-test">Проверить микрофон</button>
+          <button type="button" class="button" id="mic-done" hidden>Готово</button>
+        </div>
+      </div>
     </section>
     <section class="setting" id="workspace-settings" hidden>
       <h2>Рабочая папка</h2>
@@ -667,6 +678,16 @@
     <form id="composer">
       <input id="files-input" type="file" multiple hidden>
       <label for="compose-text" class="sr-only">Текст на моём языке</label>
+      <div id="mic-live" hidden>
+        <span class="record-dot"></span><time id="mic-time">00:00</time><div id="mic-wave" aria-hidden="true"></div>
+      </div>
+      <div id="voice-preview" hidden></div>
+      <div id="mic-error" hidden>
+        <p role="alert"></p>
+        <button type="button" id="mic-settings" class="button">Микрофон</button>
+        <button type="button" id="mic-retry" class="button">Повторить</button>
+        <button type="button" id="mic-dismiss" class="button icon" aria-label="Закрыть">×</button>
+      </div>
       <textarea id="compose-text" dir="auto" maxlength="4000" rows="1" placeholder="Написать на своём языке…"></textarea>
       <div id="compose-reply" class="compose-reply" hidden>
         <p><b id="compose-reply-channel"></b><span id="compose-reply-text"></span></p>
@@ -674,6 +695,7 @@
       </div>
       <ul id="compose-files" class="compose-files" aria-label="Вложения к сообщению" hidden></ul>
       <p id="compose-save-status" class="sr-only" role="status" hidden></p>
+      <span id="dictation-status" role="status"></span>
       <div class="compose-toolbar">
         <div class="compose-tools">
           <button id="compose-attach" type="button" class="button icon" aria-label="Прикрепить файл" title="Прикрепить файл">
@@ -686,13 +708,23 @@
           <button id="compose-mic" type="button" class="button icon" aria-label="Начать диктовку" aria-describedby="dictation-status">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3"/></svg>
           </button>
-          <span id="dictation-status" role="status"></span>
+          <button type="button" id="mic-mode" class="button icon" aria-label="Режим микрофона" popovertarget="mic-options">
+            <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="m2 4 4 4 4-4" stroke="currentColor" stroke-width="1.6" fill="none"/></svg>
+          </button>
+          <div id="mic-options" popover="auto">
+            <button type="button" id="mic-voice" class="button">Голосовое сообщение</button>
+            <button type="button" id="mic-dictate" class="button">Диктовка текста</button>
+          </div>
+          <button type="button" id="mic-discard" class="button icon" title="Удалить запись" aria-label="Удалить запись" hidden>
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7"/></svg>
+          </button>
         </div>
         <label class="chat-language chat-language-mine"><span class="sr-only">Язык А · мой</span><select id="left-lang"></select></label>
         <button id="create-draft" type="submit" class="button icon" aria-label="Подготовить предпросмотр" aria-describedby="create-draft-hint">
           <svg width="22" height="24" viewBox="0 0 22 24" aria-hidden="true"><path fill="currentColor" d="M4 3 20 12 4 21Z"/></svg>
         </button>
         <span id="create-draft-hint" role="tooltip">Подготовить перевод без отправки</span>
+        <button type="button" id="mic-stop" class="button icon" hidden><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><rect x="4" y="4" width="12" height="12" rx="2" fill="currentColor"/></svg></button>
       </div>
     </form>
     <section id="compose-preview" class="compose-preview" aria-label="Предпросмотр перевода" hidden>

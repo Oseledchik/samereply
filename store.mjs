@@ -255,6 +255,11 @@ export function openStore(file, initialPrimaryLanguage) {
     try { const value = fn(); db.exec('COMMIT'); return value; }
     catch (error) { db.exec('ROLLBACK'); throw error; }
   }
+  function voiceState(voice, files, left, right) {
+    if (!voice) return null;
+    if (!files.length) return 'unavailable';
+    return right && left === right ? 'audio' : 'recognizing';
+  }
   function receivedText(body, hasOtherContent) {
     const text = typeof body === 'string' ? body.trim() : '';
     if (!text && !hasOtherContent) throw fail(400, 'Сообщение пустое.');
@@ -656,7 +661,7 @@ export function openStore(file, initialPrimaryLanguage) {
       if (one('SELECT 1 FROM message_files WHERE file=?', file)) run('UPDATE files SET listed=0 WHERE contact=? AND id=?', id, file);
       else run('DELETE FROM files WHERE contact=? AND id=?', id, file);
     },
-    draft(contactId, body, attachments = [], previous, replyTo = null) {
+    draft(contactId, body, attachments = [], previous, replyTo = null, voice = false) {
       const c = contact(contactId);
       assertOpen(c);
       const channel = replyTarget(c, replyTo)?.channel ?? routeFor(c);
@@ -664,6 +669,10 @@ export function openStore(file, initialPrimaryLanguage) {
       if (existing && existing.contact !== c.id) throw fail(404, 'Черновик не найден в этой карточке.');
       const id = existing?.id || randomUUID();
       const keptFromGroup = existing ? draftFiles(id) : [];
+      if (voice && (channel !== 'whatsapp' || body || attachments.length !== 1 ||
+          (attachments[0].id && (existing?.voice_state !== 'audio' || !keptFromGroup.includes(attachments[0].id))))) {
+        throw fail(400, 'Голосовое можно отправить только отдельно в WhatsApp.');
+      }
       if (attachments.length > maxBatchFiles) throw fail(400, 'Можно прикрепить до 10 файлов к одному сообщению.');
       let total = 0;
       const saved = new Set();
@@ -699,12 +708,13 @@ export function openStore(file, initialPrimaryLanguage) {
         for (const file of attachments) {
           run('INSERT INTO message_files(message,file) VALUES (?,?)', id, file.id || saveFile(c.id, file, 0).id);
         }
+        if (voice || existing?.voice_state) run('UPDATE messages SET voice_state=? WHERE id=?',voice ? 'audio' : null,id);
         pruneUnlinked(keptFromGroup);
       });
       return { ...message(id), files:attachmentInfo(id) };
     },
     editDraft(id, revision, body) {
-      draftAt(id, revision);
+      if (draftAt(id, revision).voice_state) throw fail(400, 'Голосовое можно отправить только отдельно в WhatsApp.');
       run("UPDATE messages SET left_text=?, right_text='', revision=revision+1 WHERE id=?", draftText(body, !!draftFiles(id).length), id);
       return message(id);
     },
@@ -730,7 +740,9 @@ export function openStore(file, initialPrimaryLanguage) {
           ORDER BY created DESC,rowid DESC LIMIT 1`, c.id))
         : target ? { id:target.provider_id, text:target.voice_state ? 'Голосовое сообщение' : target.right_text.slice(0,4000),
           ...(target.group_participant ? { participant:target.group_participant } : {}) } : undefined;
-      return { address, thread, files:draftFiles(row.id).map(file => storedFile(c.id, file)) };
+      const files = draftFiles(row.id).map(file => storedFile(c.id, file));
+      if (row.voice_state === 'audio') files[0].voice = true;
+      return { address, thread, files };
     },
     translationParts(row, fingerprint) {
       const saved = one('SELECT parts FROM draft_translations WHERE draft=? AND left_lang=? AND right_lang=?',
@@ -840,7 +852,7 @@ export function openStore(file, initialPrimaryLanguage) {
           channel,address,subject,mail_id,mail_refs,missing_files,voice_state,mail_notice,group_sender,group_participant,ai_locked,reply_to)
           VALUES (?,?,'in','',?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(contact,provider_id) DO NOTHING`,
         id, c.id, text, left, right, translate ? 'translating' : 'received', providerId, recordTime(c.id),
-          channel, address, subject, mailId, references, missing, voice ? accepted.length ? 'recognizing' : 'unavailable' : null,
+          channel, address, subject, mailId, references, missing, voiceState(voice,accepted,left,right),
         mailNotice || null, selectedGroup ? sender : null, selectedGroup ? participant || null : null,locked,
         localReplyId(c,channel,address,replyProviderId)).changes;
         if (!changed) return null;
@@ -863,7 +875,7 @@ export function openStore(file, initialPrimaryLanguage) {
         run(`INSERT INTO messages(id,contact,direction,left_text,right_text,left_lang,right_lang,state,provider_id,created,channel,address,external,missing_files,voice_state,ai_locked,reply_to)
           VALUES (?,?,'out',?,'',?,?,'sent',?,?,'whatsapp',?,1,?,?,?,?)`,
         id, c.id, text, voice ? c.left_lang : detectLanguage(text.slice(0,4000)), voice ? c.right_lang : '',
-        providerId, recordTime(c.id), address, missing, voice ? accepted.length ? 'recognizing' : 'unavailable' : null,c.ai_locked,
+        providerId, recordTime(c.id), address, missing, voiceState(voice,accepted,c.left_lang,c.right_lang),c.ai_locked,
         localReplyId(c,'whatsapp',address,replyProviderId));
         for (const file of accepted) run('INSERT INTO message_files(message,file) VALUES (?,?)', id, saveFile(c.id, file).id);
         return message(id);
@@ -923,10 +935,12 @@ export function openStore(file, initialPrimaryLanguage) {
       const row = message(id);
       assertOpen(contact(row.contact));
       if (row.voice_state === 'translate_error') requireAI(row);
-      const next = { recognize_error:'recognizing', translate_error:'translating' }[row.voice_state];
+      const localOnly = row.voice_state === 'audio' || row.left_lang === row.right_lang || (row.direction === 'out' && !row.external);
+      const next = (row.direction === 'in' || ['sent','delivered','read'].includes(row.state)) &&
+        { audio:'recognizing', recognize_error:'recognizing', translate_error:'translating' }[row.voice_state];
       if (!next) throw fail(409, 'Повторная обработка голосового сейчас недоступна.');
       run('UPDATE messages SET voice_state=? WHERE id=?', next, id);
-      return { ...row, voice_state:next };
+      return { ...row, voice_state:next, localOnly };
     },
   };
 }

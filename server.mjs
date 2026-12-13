@@ -18,6 +18,7 @@ import { createClaudeTranslation } from './claude-translation.mjs';
 import { createKeyTranslation } from './key-translation.mjs';
 import { maxBatchBytes, maxBatchFiles, maxFileBytes, previewType } from './attachments.mjs';
 import { createVoiceRecognition } from './voice.mjs';
+import { voiceNote } from './voice-note.mjs';
 import { createSendGate } from './send-delay.mjs';
 import { installLocalVoice } from './voice-install.mjs';
 import { chatHistory, translateWithLinks, withoutMailQuotes } from './protected-translation.mjs';
@@ -175,10 +176,10 @@ export function createApp(options) {
     if (row.voice_state === 'recognizing') {
       const allowTranslation = !store.aiLocked(row.contact);
       let result;
-      const hint = row.direction === 'in' && !isGroupJid(row.address) ? row.right_lang : '';
+      const hint = isGroupJid(row.address) ? '' : row.direction === 'in' ? row.right_lang : row.external ? '' : row.left_lang;
       try { result = await recognizeVoice?.(store.voiceAudio(row), hint); }
       catch { /* The original audio remains available. */ }
-      row = store.finishVoiceRecognition(row.id, result, allowTranslation && !signal.aborted);
+      row = store.finishVoiceRecognition(row.id, result, allowTranslation && !row.localOnly && !signal.aborted);
       change();
     }
     if (row?.voice_state === 'translating') {
@@ -222,7 +223,7 @@ export function createApp(options) {
         return res.status(403).json({ error:'Открой приложение SameReply.' });
       }
     }
-    const upload = /^\/api\/chats\/[^/]+\/(?:files|dictation)$/.test(req.path) && req.is('application/octet-stream');
+    const upload = /^\/api\/(?:chats\/[^/]+\/(?:files|dictation)|voice\/test)$/.test(req.path) && req.is('application/octet-stream');
     if (req.method === 'POST' && (req.get('origin') !== `http://${req.headers.host}` || (!upload && !req.is('application/json')))) {
       return res.status(403).json({ error: 'Действие доступно только с открытой локальной доски.' });
     }
@@ -311,11 +312,12 @@ export function createApp(options) {
     change();
     res.json(file);
   });
-  app.post('/api/chats/:id/dictation', express.raw({ type:'application/octet-stream', limit:maxFileBytes, inflate:false }), async (req, res, next) => {
+  app.post(['/api/chats/:id/dictation','/api/voice/test'], express.raw({ type:'application/octet-stream', limit:maxFileBytes, inflate:false }), async (req, res, next) => {
     try {
       if (!recognizeVoice) throw fail(503, 'Локальное распознавание не установлено.');
       if (!Buffer.isBuffer(req.body) || !req.body.length) throw fail(400, 'Запись пустая.');
-      res.json(await recognizeVoice(req.body, store.dictationLanguage(req.params.id)));
+      const language = req.params.id ? store.dictationLanguage(req.params.id) : store.languagePreferences().primary;
+      res.json(await recognizeVoice(req.body, language));
     } catch (error) { next(error); }
   });
   app.get('/api/events', (req, res) => {
@@ -392,7 +394,12 @@ export function createApp(options) {
     }
     const attachments = draftAttachments(b);
     if (demo && !demo.files && attachments.length) throw fail(403,'Действие недоступно в демочате.');
-    return store.draft(id, b.text, attachments, b.previous, b.replyTo);
+    const voice = b.voice === true;
+    if (voice && attachments.length === 1 && !attachments[0].id) {
+      try { attachments[0] = voiceNote(attachments[0].content); }
+      catch { throw fail(400,'Не удалось прочитать аудиозапись.'); }
+    }
+    return store.draft(id, b.text, attachments, b.previous, b.replyTo, voice);
   });
   action('/drafts/:id/edit', (b, { id }) => store.editDraft(id, b.revision, b.text));
   action('/drafts/:id/edit-translation', (b, { id }) => {

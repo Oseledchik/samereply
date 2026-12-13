@@ -364,11 +364,11 @@ async function prepareRussianDesktop(root) {
 
 const reviewBundle = process.env.SAMEREPLY_REVIEW_APP;
 const brandedExecutable = reviewBundle ? join(reviewBundle,'Contents/MacOS/SameReply') : process.env.DIALOG_TEST_MAC_APP;
-async function launchDesktop(root) {
+async function launchDesktop(root,flags = []) {
   const { _electron } = await import(process.env.BROWSER_DRIVER);
   return _electron.launch({
     executablePath:brandedExecutable || (await import('electron')).default, cwd:root,
-    args:brandedExecutable ? [] : [fileURLToPath(new URL('./desktop.mjs',import.meta.url))],
+    args:brandedExecutable ? flags : [...flags,fileURLToPath(new URL('./desktop.mjs',import.meta.url))],
     env:{ ...process.env, DIALOG_DESKTOP_TEST_ROOT:root }, timeout:10000,
   });
 }
@@ -550,6 +550,43 @@ test('Electron on Mac waits for an email before quitting and records the result'
       } finally { db.close(); }
     });
   }
+});
+
+test('Mac microphone test and voice recording use the chosen input without Whisper or any account',
+  { skip:process.platform !== 'darwin' || !process.env.DIALOG_TEST_ELECTRON || !process.env.BROWSER_DRIVER, timeout:30000 }, async t => {
+  const root = temp(t);
+  await prepareRussianDesktop(root);
+  const app = await launchDesktop(root,['--use-fake-device-for-media-stream','--use-fake-ui-for-media-stream']);
+  t.after(() => app.close());
+  assert.equal(await app.evaluate(({app}) => app.commandLine.hasSwitch('use-fake-device-for-media-stream')),true);
+  const page = await app.firstWindow();
+  page.setDefaultTimeout(6000);
+  const unexpected = [];
+  page.on('request',r => { if (/\/(send|translate|dictation|voice\/test)$/.test(r.url())) unexpected.push(r.url()); });
+  await page.locator('#settings-open').click();
+  await page.locator('#mic-test').click();
+  await page.locator('#mic-meter [data-lit]').first().waitFor({state:'attached'});
+  await page.locator('#mic-test').click();
+  await page.locator('#mic-result[data-phase=success]').waitFor();
+  assert.match(await page.locator('#mic-result').textContent(),/Звук есть/);
+  await page.locator('#mic-done').click();
+  const id = await page.evaluate(() => fetch('/api/contacts',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({name:'Голос',number:'+12025550101',right_lang:'ru'})}).then(r => r.json()).then(c => c.id));
+  await page.locator('#chat-list').getByText('Голос',{exact:true}).click();
+  await page.locator('#mic-mode').click();
+  await page.locator('#mic-dictate').click();
+  await page.getByRole('button',{name:'Начать диктовку'}).click();
+  assert.ok(await page.locator('#mic-error').isVisible());
+  await page.locator('#mic-mode').click();
+  await page.locator('#mic-voice').click();
+  await page.locator('#compose-mic').click();
+  await page.waitForFunction(() => [...document.querySelectorAll('#mic-wave i')].some(bar => bar.offsetHeight > 3));
+  await page.locator('#mic-stop').click();
+  await page.locator('#voice-preview .voice-play').waitFor();
+  await page.locator('#create-draft[data-ready]').waitFor();
+  const rows = await page.evaluate(id => fetch('/api/chats/'+id).then(r=>r.json()).then(c=>c.messages),id);
+  assert.deepEqual(rows.map(m => [m.voice_state,m.state]),[['audio','draft']]);
+  assert.deepEqual(unexpected,[]);
 });
 
 test('Electron opens the protected board and restores an older Workspace backup through its native buttons',
