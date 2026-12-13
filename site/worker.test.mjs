@@ -21,12 +21,17 @@ test('SameReply preview: all 15 pages and their navigation links resolve without
       const html = await response.text();
       assert.ok(html.includes('lang="'+lang+'"'));
       assert.equal(html.includes(inbox),false);
+      assert.doesNotMatch(html,/web\.tribute\.tg|\/api\/license|\$(?:10|20)\b|<dialog\b|<script\b/i);
       assert.equal(html.includes('<form'),page==='support');
       for (const [,link] of html.matchAll(/href="([^"]+)"/g)) {
         const target = new URL(link, origin);
         if (target.origin === origin) {
           assert.equal((await worker.fetch(new Request(target),{})).status,200,link);
         } else {
+          if (page === 'support') {
+            assert.ok(['https://t.me/TributeSupportBot','https://t.me/SameReplyKeysBot?start=license'].includes(link),link);
+            continue;
+          }
           assert.equal(page, 'privacy');
           assert.equal(target.protocol, 'https:');
           assert.ok(['openai.com','www.anthropic.com','policies.google.com','ai.google.dev','www.cloudflare.com'].includes(target.hostname),link);
@@ -82,6 +87,7 @@ test('SameReply preview: bad posts blocked, failure preserves text without rende
   let calls = 0;
   const env = {RECIPIENT:inbox,LIMIT:{limit:()=>({success:false})},MAIL:{send:()=>{calls++;throw new Error('not sent')}}};
   for (const [req,status] of [
+    [form({topic:'question'}),400], [form({topic:'bug'}),400],
     [form({},{Origin:'https://other.example'}),403],
     [form({message:'x'.repeat(40001)}),413],
     [form({website:'bot'}),400], [form({message:' '}),400], [form({message:'a'.repeat(3001)}),400],

@@ -8,7 +8,7 @@
       "internalID" : "8122904378",
       "localizations" : [
         {
-          "description" : "Remove the wait after 30 messages a day.",
+          "description" : "Remove the wait after 15 messages a day.",
           "displayName" : "Remove Send Delay",
           "locale" : "en_US"
         }

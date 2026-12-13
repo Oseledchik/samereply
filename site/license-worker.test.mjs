@@ -6,7 +6,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { createWebsiteLicense } from '../website-license.mjs';
+import { createSendGate } from '../send-delay.mjs';
 import { handle } from './license-worker.mjs';
+import site from './worker.mjs';
 
 const endpoint = 'https://samereply.impria.app/api/license/';
 const settle = () => new Promise(resolve => setTimeout(resolve,30));
@@ -21,6 +23,7 @@ function setup(t) {
     TELEGRAM_BOT:'SRSampleBot',SALES_ENABLED:'true',
     LICENSES:{prepare:sql => ({bind:(...args) => ({
       first:() => db.prepare(sql).get(...args),run:() => db.prepare(sql).run(...args),
+      all:() => ({results:db.prepare(sql).all(...args)}),
     })})},
   };
   const product = {};
@@ -31,7 +34,10 @@ function setup(t) {
     return Response.json({id,amount:[500,1000,2000][id-456],currency:'USD',status:'approved',type:'digital',
       acceptCards:true,isCustom:false,webLink:'https://web.tribute.tg/p/t'+id,...product});
   };
-  const http = (url,opts) => handle(new Request(url,opts),env,catalog);
+  let time = Date.now(), messageId = 1;
+  const now = () => time;
+  const advance = ms => { time += ms; };
+  const http = (url,opts) => handle(new Request(url,opts),env,catalog,now);
   const post = (path,body,headers) => http(endpoint+path,{method:'POST',headers,body});
   function tribute(payload = {},name = 'new_digital_product',tamper = false) {
     const body = JSON.stringify({name,payload:{purchase_id:712,product_id:456,telegram_user_id:1111,amount:500,currency:'usd',...payload}});
@@ -43,12 +49,145 @@ function setup(t) {
     const r = await post('telegram',body,{'X-Telegram-Bot-Api-Secret-Token':secret});
     return r.json();
   };
+  const admin = async (text,options = {}) => {
+    const message = {message_id:messageId++,chat:{id:123,type:'private'},from:{id:123},text,...options};
+    return (await post('telegram',JSON.stringify({message}),{'X-Telegram-Bot-Api-Secret-Token':env.TELEGRAM_WEBHOOK_SECRET})).json();
+  };
   const getKey = async id => (await telegram(id)).text?.match(/SR-[a-f0-9]{32}/)?.[0];
   const opened = [];
   const codec = {seal:text => Buffer.from(text).reverse(),open:b => b.reverse().toString()};
-  const app = (extra = {}) => createWebsiteLicense({directory,codec,http,openCheckout:url => opened.push(url),...extra});
-  return {db,env,tribute,telegram,getKey,app,http,directory,opened,product};
+  const app = (extra = {}) => createWebsiteLicense({directory,codec,http,now,openCheckout:url => opened.push(url),...extra});
+  return {db,env,tribute,telegram,getKey,app,http,directory,opened,product,admin,now,advance};
 }
+
+const day = 86400000;
+const gift = message => message.text?.match(/SRP-[a-f0-9]{32}/)?.[0];
+test('Feedback: check the installation server-side, never forward credentials, keep the public form separate',async t => {
+  const {app,admin,env,http,advance,tribute,getKey} = setup(t);
+  env.TELEGRAM_ADMIN_ID = '123';
+  const sent = [];
+  const send = (url,options) => {
+    if (url.startsWith(endpoint)) return http(url,options);
+    const request = new Request(url,options);
+    request.headers.set('CF-Connecting-IP','192.0.2.11');
+    return site.fetch(request,{LICENSE_SERVICE:{fetch:http},LIMIT:{limit:()=>({success:true})},
+      RECIPIENT:'inbox@example.test', MAIL:{send:email => {sent.push(email);return {messageId:'test'};}}});
+  };
+  const client = app({http:send,version:'0.1.0',os:'15.6.1'});
+  const input = {lang:'ru',topic:'bug',message:'Example',email:'user@example.test',to:'other@example.test'};
+  const submit = () => client.request('feedback',input);
+  assert.equal((await submit()).status,'license');
+  const code = gift(await admin('7 дней'));
+  await client.request('activate',code);
+  const forged = await send('https://samereply.impria.app/api/feedback',{method:'POST',
+    body:new URLSearchParams({...input,key:code,installation:'a'.repeat(64)})});
+  assert.equal(forged.status,403);
+  assert.equal((await submit()).status,'sent');
+  assert.equal(sent[0].to,'inbox@example.test');
+  assert.equal(sent[0].replyTo,input.email);
+  assert.match(sent[0].subject,/Bug · RU/);
+  assert.match(sent[0].text,/0.1.0 · macOS 15.6.1/);
+  assert.doesNotMatch(JSON.stringify(sent),/SRP-|[a-f0-9]{64}|other@example/);
+  await admin('Аннулировать №1');
+  assert.equal((await submit()).status,'license');
+  advance(7*day);
+  assert.equal((await submit()).status,'license');
+  assert.equal(sent.length,1);
+  await tribute();
+  await client.request('activate',await getKey());
+  for (const topic of ['question','suggestion','complaint']) {
+    assert.equal((await client.request('feedback',{...input,topic})).status,'sent');
+  }
+  assert.equal(sent.length,4);
+});
+test('Promos: only the configured owner in a private chat can issue, list or revoke; Telegram retries are safe',async t => {
+  const {db,admin,env,app,telegram} = setup(t);
+  assert.equal((await admin('7 дней')).text,undefined);
+  env.TELEGRAM_ADMIN_ID = '123';
+  delete env.TRIBUTE_API_KEY;
+  const stranger = {from:{id:124},chat:{id:124,type:'private'}};
+  for (const options of [stranger,{from:{id:124}},{chat:{id:123,type:'group'}},{forward_origin:{type:'user'}}]) {
+    assert.equal((await admin('7 дней',options)).text,undefined);
+    assert.equal((await admin('Мои промокоды',options)).text,undefined);
+  }
+  assert.equal((await telegram(123,'private','incorrect')).ok,false);
+  assert.match((await admin('/start')).text,/Промокоды/);
+  assert.match((await admin('Создать промокод')).text,/активации/);
+  const code = gift(await admin('7 дней',{message_id:91}));
+  assert.ok(code);
+  assert.equal(gift(await admin('7 дней',{message_id:91})),code);
+  assert.equal(gift(await admin('/promo_1')),code);
+  assert.equal((await admin('/promo_1',stranger)).text,undefined);
+  assert.equal((await admin('Аннулировать №1',stranger)).text,undefined);
+  const rows = db.prepare('SELECT * FROM samereply_promos').all();
+  assert.equal(rows.length,1);
+  assert.equal(JSON.stringify(rows).includes(code),false);
+  assert.match((await admin('/revoke_1')).text,/нельзя отменить/);
+  await admin('Отмена');
+  assert.match((await admin('Мои промокоды')).text,/не использован/);
+  await admin('Аннулировать №1');
+  assert.equal(gift(await admin('7 дней',{message_id:91})),undefined);
+  assert.equal((await app().request('activate',code)).status,'revoked');
+  for (let i=0;i<10;i++) await admin('30 дней');
+  assert.match((await admin('Мои промокоды')).text,/\/more_2/);
+  assert.match((await admin('/more_2')).text,/аннулирован/);
+  assert.equal(db.prepare('SELECT count(*) AS n FROM samereply_purchases').get().n,0);
+});
+
+for (const days of [7,30]) test('Promo '+days+' days: starts on activation, survives lost replies and expires offline',async t => {
+  const {env,app,http,admin,directory,advance,now,opened} = setup(t);
+  env.TELEGRAM_ADMIN_ID = '123';
+  env.SALES_ENABLED = 'false';
+  delete env.TRIBUTE_PRODUCT_10;
+  const code = gift(await admin(days+' дней'));
+  advance(45*day);
+  const expiresAt = now()+days*day;
+  const lost = app({http:async (...args)=>{await http(...args); throw new Error('offline');}});
+  assert.equal((await lost.request('activate',' '+code.toUpperCase()+' ')).status,'pending');
+  advance(day);
+  const client = app();
+  const active = await client.request('product');
+  assert.equal(active.owned,true);
+  assert.equal(active.expiresAt,expiresAt);
+  assert.match((await admin('Мои промокоды')).text,/действует до/);
+  assert.equal(gift(await admin('/promo_1')),undefined);
+  const other = app({directory:join(directory,'other')});
+  assert.equal((await other.request('activate',code)).status,'used');
+  const offline = app({http:async()=>{throw new Error('offline');}});
+  const gate = createSendGate({trackDailySends:()=>()=>15},offline);
+  const draft = {id:16,revision:1};
+  advance((days-1)*day-1);
+  assert.equal((await offline.request('access')).owned,true);
+  assert.equal(await gate.check(draft),undefined);
+  advance(1);
+  assert.equal((await gate.check(draft)).remaining,10000);
+  assert.equal((await offline.request('access')).owned,false);
+  assert.equal((await other.request('activate',code)).status,'expired');
+  assert.match((await admin('/promo_1')).text,/срок истёк/);
+  assert.deepEqual(opened,[]);
+});
+
+test('Lifetime promo: one winner, owner revocation, then paid license unaffected',async t => {
+  const {env,admin,directory,advance,app,tribute,getKey} = setup(t);
+  env.TELEGRAM_ADMIN_ID = '123';
+  const code = gift(await admin('Бессрочно'));
+  const clients = [app(),app({directory:join(directory,'second')})];
+  const results = await Promise.all(clients.map(x=>x.request('activate',code)));
+  assert.deepEqual(results.map(x=>x.status).sort(),['owned','used']);
+  const winner = clients[results.findIndex(x=>x.owned)];
+  advance(500*day);
+  const active = await winner.request('product');
+  assert.equal(active.owned,true);
+  assert.equal(active.expiresAt,null);
+  await admin('/revoke_1');
+  await admin('Аннулировать №1');
+  advance(3600001);
+  assert.equal((await winner.request('product')).ended,'revoked');
+  assert.equal((await winner.request('access')).owned,false);
+  await tribute();
+  assert.equal((await winner.request('activate',await getKey())).owned,true);
+  assert.equal((await winner.request('product')).ended,undefined);
+});
 
 test('The staged bot answers in private but no checkout is possible before integration',async t => {
   const {env,telegram,app,opened} = setup(t);

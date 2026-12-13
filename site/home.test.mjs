@@ -1,0 +1,150 @@
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { readFile, readdir } from 'node:fs/promises';
+import { test } from 'node:test';
+import worker from './worker.mjs';
+
+const origin = 'https://samereply.impria.app';
+const locales = { '/': 'en', '/ru': 'ru', '/es': 'es-AR', '/pt': 'pt-BR', '/fr': 'fr' };
+const mime = {html:'text/html', css:'text/css', js:'text/javascript', svg:'image/svg+xml', woff2:'font/woff2',
+  avif:'image/avif', webp:'image/webp', txt:'text/plain'};
+const ASSETS = {
+  async fetch(request) {
+    const {pathname} = new URL(request.url);
+    try {
+      const file = await readFile(new URL('./home' + pathname, import.meta.url));
+      return new Response(request.method === 'HEAD' ? null : file, {
+        headers: {'Content-Type':mime[pathname.split('.').at(-1)]}
+      });
+    } catch (err) {
+      if (err.code === 'ENOENT') return new Response(null, {status:404});
+      throw err;
+    }
+  }
+};
+const local = (path, method = 'GET') => worker.fetch(new Request(new URL(path, origin), {method}), {ASSETS});
+
+test('Home: five real pages before release, no checkout, working navigation and no indexing', async () => {
+  for (const [path, lang] of Object.entries(locales)) {
+    const response = await local(path);
+    assert.equal(response.status, 200);
+    assert.match(response.headers.get('x-robots-tag'), /noindex/);
+    assert.equal(response.headers.get('cache-control'), 'no-store');
+    const html = await response.text();
+    assert.ok(html.includes('<html lang="' + lang + '">'));
+    assert.ok(html.includes('<link rel="canonical" href="' + origin + path + '">'));
+    for (const [other, tag] of Object.entries(locales)) {
+      assert.ok(html.includes('hreflang="' + tag + '" href="' + origin + other + '"'));
+      assert.ok(html.includes('value="' + other + '"'));
+    }
+    assert.match(html, /<meta name="robots" content="noindex,nofollow">/);
+    assert.match(html, /<h1>[^<]{3,}/);
+    assert.match(html, /class="priceIntro">[\s\S]*?15[\s\S]*?16[\s\S]*?10/);
+    assert.doesNotMatch(html, /web\.tribute\.tg|t\.me|\/api\/license|(?:\$|USD\s*)(?:10|20)\b|<form\b|\.dmg|ru-01-preview|undefined|index\.html/i);
+    assert.deepEqual(html.match(/<dialog\b[^>]*>/g), [
+      '<dialog id="advisor" aria-labelledby="chooseTitle">',
+      '<dialog class="languagesList" aria-labelledby="langTitle">'
+    ]);
+    const scripts = html.match(/<script\b[^>]*>/g);
+    assert.equal(scripts.length, 1);
+    assert.match(scripts[0], /^<script defer src="\/assets\/[a-z]{2}\.[0-9a-f]{12}\.js">$/);
+    assert.equal(html.match(/loading="lazy"/g)?.length, 4);
+    assert.equal(html.match(/<source type="image\/avif"/g)?.length, 4);
+    for (const [,link] of html.matchAll(/(?:href|src)="([^"]+)"/g)) {
+      if (link === 'https://impria.app/') continue;
+      const target = new URL(link, origin + path);
+      assert.equal(target.origin, origin);
+      assert.equal((await local(target, 'HEAD')).status, 200, link);
+    }
+    for (const suffix of ['support','privacy']) {
+      const href = (path === '/' ? '' : path) + '/' + suffix;
+      assert.ok(html.includes('href="' + href + '"'));
+      const dest = await local(href);
+      assert.equal(dest.headers.get('cache-control'), 'no-store');
+      assert.ok((await dest.text()).includes('href="' + path + '"'));
+    }
+  }
+});
+
+test('Home: only content-addressed static files are immutable', async () => {
+  for (const file of await readdir(new URL('./home/assets/', import.meta.url))) {
+    const path = '/assets/' + file;
+    const res = await local(path);
+    assert.equal(res.status, 200);
+    const data = Buffer.from(await res.arrayBuffer());
+    assert.equal(file.split('.')[1], createHash('sha256').update(data).digest('hex').slice(0,12));
+    assert.match(res.headers.get('cache-control'), /immutable/);
+    if (file.endsWith('.js')) assert.doesNotMatch(data.toString(), /tribute\.tg|t\.me\/|\/api\/license|\.dmg|ru-01-preview/i);
+    assert.equal((await local(path, 'POST')).status, 405);
+  }
+  for (const path of ['/home-en.html','/assets/main.css','/assets/ru-01-preview.png','/assets/missing.012345abcdef.js','/index.html']) {
+    const res = await local(path);
+    assert.equal(res.status, 404, path);
+    assert.equal(res.headers.get('cache-control'), 'no-store');
+  }
+});
+
+test('Chrome: local worker, cold page and full scroll, desktop and phone', {skip: !process.env.BROWSER_DRIVER}, async t => {
+  const {chromium} = await import(process.env.BROWSER_DRIVER);
+  const browser = await chromium.launch({channel:'chrome'});
+  t.after(() => browser.close());
+  for (const [width,height] of [[1440,900],[390,844]]) {
+    for (const path of Object.keys(locales)) {
+      const page = await browser.newPage({viewport:{width,height},deviceScaleFactor:width < 500 ? 2 : 1,serviceWorkers:'block'});
+      page.setDefaultTimeout(5000);
+      const errors = [], requests = [];
+      page.on('pageerror', e => errors.push(e.message));
+      page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
+      await page.route('**/*', async route => {
+        const url = new URL(route.request().url());
+        if (url.origin !== origin || route.request().method() !== 'GET') {
+          errors.push(url.href);
+          return route.abort();
+        }
+        const response = await local(url);
+        if (!response.ok) errors.push(url.pathname);
+        const body = Buffer.from(await response.arrayBuffer());
+        requests.push([url.pathname, body.length]);
+        await route.fulfill({status:response.status, headers:Object.fromEntries(response.headers), body});
+      });
+      const size = () => requests.reduce((sum, [,bytes]) => sum + bytes, 0);
+      await page.goto(origin + path, {waitUntil:'networkidle'});
+      const initial = size();
+      assert.deepEqual(errors, []);
+      assert.ok(initial < 100000, JSON.stringify(requests));
+      assert.ok(!requests.some(([url]) => /\.(avif|webp)$/.test(url)));
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
+      await page.locator('.showNames').click();
+      assert.equal(await page.locator('.languagesList[open] li').count(), 61);
+      await page.keyboard.press('Escape');
+      for (const index of [1,2,3,0]) {
+        const button = page.locator('.modes button').nth(index);
+        await button.click();
+        assert.equal(await button.getAttribute('aria-pressed'), 'true');
+      }
+      await page.evaluate(async () => {
+        for (let y = 0; y < document.body.scrollHeight; y += innerHeight * .7) {
+          scrollTo({top:y,behavior:'instant'});
+          await new Promise(requestAnimationFrame);
+        }
+      });
+      await page.waitForFunction(() => [...document.querySelectorAll('picture img')].every(i => i.complete && i.naturalWidth));
+      const photos = requests.filter(([url]) => /\.(avif|webp)$/.test(url));
+      t.diagnostic(path + ' ' + width + ' px: ' + initial + ' / ' + size() + ' B; ' + photos.map(([url])=>url.split('.')[0].slice(8)).join(', '));
+      assert.equal(photos.length,4);
+      assert.ok(photos.every(([url]) => url.endsWith('.avif')));
+      assert.ok(size() < 500000);
+      assert.equal(await page.locator('.directVersion a,.directVersion button,.mac a,.mac button').count(), 0);
+      await page.locator('#chooseAI').click();
+      await page.locator('#advisor .options button').last().click();
+      assert.equal(await page.locator('#advisor .options button').last().getAttribute('aria-pressed'), 'true');
+      await page.keyboard.press('Escape');
+      const next = path === '/ru' ? '/' : '/ru';
+      await page.locator('#lang').selectOption(next);
+      await page.waitForURL(origin + next);
+      assert.equal(await page.getAttribute('html','lang'), locales[next]);
+      assert.deepEqual(errors, []);
+      await page.close();
+    }
+  }
+});

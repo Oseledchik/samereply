@@ -4,20 +4,24 @@ import { join } from 'node:path';
 import { readSecret,writeSecret } from './credentials.mjs';
 
 const endpoint = 'https://samereply.impria.app/api/license/';
-const isKey = value => typeof value === 'string' && /^SR-[0-9a-f]{32}$/.test(value);
+const isKey = value => typeof value === 'string' && /^SRP?-[0-9a-f]{32}$/.test(value);
+const validExpiry = value => value === null || (Number.isSafeInteger(value) && value > 0);
 
 // Kept outside the .app, chat profile and Workspace backups. Neither the secret
 // used for binding nor the stored receipt is returned to the renderer.
-export function createWebsiteLicense({ directory, codec, openCheckout, http = fetch, now = Date.now }) {
+export function createWebsiteLicense({ directory, codec, openCheckout, http = fetch, now = Date.now, version = '', os = '' }) {
   const file = join(directory,'remove-send-delay.license');
-  let record, offer, busy = false, nextCheck = 0, unreadable = false;
+  let record, offer, busy = false, nextCheck = 0, unreadable = false, ended;
   const result = status => ({status,owned:record?.active === true,enabled:!!offer?.enabled,
-    delivery:!!offer?.bot,store:!!offer?.store});
+    expiresAt:record?.active ? record.expiresAt ?? null : undefined,
+    ended,delivery:!!offer?.bot,store:!!offer?.store});
   try {
     if (!codec) throw new Error('No secure storage');
     const data = JSON.parse(readSecret(file,codec));
     if (!isKey(data.key) || !/^[a-f0-9]{64}$/.test(data.installation) || typeof data.active !== 'boolean')
       throw new Error('Invalid receipt');
+    if (data.active && data.key.startsWith('SRP-') && !validExpiry(data.expiresAt))
+      throw new Error('Missing promo duration');
     record = data;
   } catch (error) {
     // A denied keychain prompt must never cause a second purchase or overwrite.
@@ -40,15 +44,24 @@ export function createWebsiteLicense({ directory, codec, openCheckout, http = fe
     record = value;
   }
 
+  function endLicense(reason) {
+    ended = reason;
+    try { save(undefined); }
+    catch { record = undefined; unreadable = true; }
+  }
+
   async function validate() {
-    if (!record?.active || now() < nextCheck) return;
-    const {key,installation} = record;
+    if (!record?.active) return;
+    if (record.expiresAt && now() >= record.expiresAt) return endLicense('expired');
+    if (now() < nextCheck) return;
+    const checked = record;
+    const {key,installation} = checked;
     nextCheck = now() + 3600000;
     try {
       const data = await query('check',{key,installation});
-      if (record?.key !== key) return;
-      if (data.status === 'valid') nextCheck = now() + 86400000;
-      if (data.status === 'refunded') save(undefined);
+      if (record !== checked) return;
+      if (data.status === 'valid' && key.startsWith('SR-')) nextCheck = now() + 86400000;
+      if (['refunded','revoked','expired'].includes(data.status)) endLicense(data.status);
     } catch { /* A confirmed purchase stays usable offline. */ }
   }
 
@@ -63,22 +76,54 @@ export function createWebsiteLicense({ directory, codec, openCheckout, http = fe
     const {installation} = record;
     const data = await query('activate',{key,installation});
     if (data.status === 'valid') {
-      save({key,installation,active:true});
-      nextCheck = now() + 86400000;
+      const promo = key.startsWith('SRP-');
+      if (promo && !validExpiry(data.expiresAt)) return result('pending');
+      const expiresAt = promo ? data.expiresAt : null;
+      if (expiresAt && expiresAt <= now()) {
+        endLicense('expired');
+        return result('expired');
+      }
+      save({key,installation,active:true,expiresAt});
+      ended = undefined;
+      nextCheck = now() + (promo ? 3600000 : 86400000);
       return result('owned');
     }
-    if (!['invalid','used','refunded'].includes(data.status)) return result('pending');
+    if (!['invalid','used','refunded','revoked','expired'].includes(data.status)) return result('pending');
     save(undefined);
     return result(data.status);
   }
 
-  void validate();
+  let validation;
+  function refresh() {
+    return validation ??= validate().finally(() => { validation = null; });
+  }
+  async function feedback({topic,email,message,lang} = {}) {
+    if (!record?.active) return {status:'license'};
+    if (!['question','suggestion','bug','complaint'].includes(topic) ||
+        typeof email !== 'string' || typeof message !== 'string' || !message.trim() ||
+        message.length > 3000 || email.length > 254) return {status:'invalid'};
+    const {key,installation} = record;
+    const locale = ['ru','en','es','pt','fr'].includes(lang) ? lang : 'en';
+    const response = await http('https://samereply.impria.app/api/feedback?lang='+locale,{
+      method:'POST',redirect:'error',signal:AbortSignal.timeout(15000),
+      body:new URLSearchParams({topic,email,message,version,os,key,installation}),
+    });
+    return {status:({204:'sent',400:'invalid',403:'license',429:'wait'})[response.status] || 'error'};
+  }
+  void refresh();
   return {
     async request(operation,input) {
+      if (record?.active && record.expiresAt && now() >= record.expiresAt) endLicense('expired');
       if (operation === 'access') {
-        void validate();
+        void refresh();
         return result('access');
       }
+      if (operation === 'entitlement') {
+        await refresh();
+        return result(unreadable ? 'storage' : 'access');
+      }
+      if (operation === 'feedback') return feedback(input).catch(() => ({status:'error'}));
+      if (record?.active && operation === 'product') await refresh();
       if (record?.active) return result('owned');
       if (unreadable) return result('storage');
       if (busy) return result('unavailable');
@@ -93,7 +138,11 @@ export function createWebsiteLicense({ directory, codec, openCheckout, http = fe
           offer = {enabled:!!bot && data?.enabled === true,bot,store};
           return result(offer.enabled ? 'product' : 'unconfigured');
         }
-        if (operation === 'activate') return await activate(typeof input === 'string' ? input.trim() : '');
+        if (operation === 'activate') {
+          const code = typeof input === 'string' ? input.trim() : '';
+          return await activate(code.replace(/^(srp?)-([a-f0-9]{32})$/i,
+            (_,prefix,value) => prefix.toUpperCase()+'-'+value.toLowerCase()));
+        }
         if (record) return result('pending');
         // Only construct allowlisted URLs here; never open arbitrary service data.
         if (operation === 'buy' && offer?.enabled && [5,10,20].includes(input)) {

@@ -138,7 +138,8 @@ async function storeFixture(t,options = {},websiteLicense) {
     },
     ...options,
   };
-  const f = await fixture(t,{storeKit:websiteLicense ? undefined : storeKit,websiteLicense,createMail:() => ({
+  const f = await fixture(t,{storeKit:websiteLicense ? undefined : storeKit,
+    websiteLicense:websiteLicense && {today:storeKit.today,...websiteLicense},createMail:() => ({
     status:() => ({state:'connected'}),
     async send(address,text,claim) {
       claim('mail-'+ ++sim.mail);
@@ -150,15 +151,17 @@ async function storeFixture(t,options = {},websiteLicense) {
   const email = await f.call('/contacts',{name:'Mail',email:'ana@example.com',right_lang:'ru'});
   const draft = contact => f.call('/contacts/'+contact.id+'/draft',{text:'Тест'});
   const send = (row,ticket,status) => f.call('/drafts/'+row.id+'/send',{revision:row.revision,checkRoute:true,ticket},status);
-  const first30 = async () => {
-    for (let n=1;n<=30;n++) assert.equal((await send(await draft(n%2 ? wa : email))).state,'sent');
-    assert.equal(f.sent.length,15);
+  const first15 = async () => {
+    for (let n=1;n<=15;n++) assert.equal((await send(await draft(n%2 ? wa : email))).state,'sent');
+    assert.equal(f.sent.length,8);
   };
-  return { ...f,sim,wa,email,draft,send,first30 };
+  return { ...f,sim,wa,email,draft,send,first15 };
 }
 
-test('Mac App Store: mixed channels, 30/31/32, cancel, one-shot ticket, failed and uncertain sends, local midnight', async t => {
-  const {first30,sim,wa,email,draft,send,call,hooks,sent} = await storeFixture(t);
+for (const channel of ['Mac App Store','Direct download']) {
+test(channel+': mixed channels, 15/16/17, cancel, one-shot ticket, failed and uncertain sends, local midnight', async t => {
+  const adapter = channel === 'Direct download' ? {clock:()=>sim.elapsed,request:async()=>({owned:sim.owned})} : undefined;
+  const {first15,sim,wa,email,draft,send,call,hooks,sent} = await storeFixture(t,{},adapter);
   sim.mode = 'error';
   const rejected = await draft(email);
   await send(rejected,undefined,502);
@@ -168,29 +171,35 @@ test('Mac App Store: mixed channels, 30/31/32, cancel, one-shot ticket, failed a
   sim.mode = 'ok';
   hooks.onMessage(inbound);
   hooks.onExternalMessage({...inbound,providerId:'external'});
-  await first30();
+  await first15();
   const a = await draft(wa);
   const first = await send(a);
   assert.equal(first.delay.remaining,10000);
   await call('/store/cancel',{ticket:first.delay.ticket});
   sim.elapsed += 12000;
   await send(a,first.delay.ticket,409);
-  assert.equal(sent.length,15);
+  assert.equal(sent.length,8);
   const {delay} = await send(a);
+  assert.equal(delay.remaining,10000);
   sim.elapsed += 9999;
   assert.equal((await send(a,delay.ticket)).delay.remaining,1);
   sim.elapsed++;
   assert.equal((await send(a,delay.ticket)).state,'sent');
   await send(a,delay.ticket,409);
-  assert.equal(sent.length,16);
+  assert.equal(sent.length,9);
   const b = await draft(email);
   const other = (await send(b)).delay;
   assert.equal(other.remaining,10000);
   sim.elapsed += 10000;
   assert.equal((await send(b,other.ticket)).state,'sent');
-  sim.date = new Date(2026,11,12,0,0);
+  sim.owned = true;
   assert.equal((await send(await draft(wa))).state,'sent');
+  sim.owned = false;
+  sim.date = new Date(2026,11,12,0,0);
+  for (let i=0;i<15;i++) assert.equal((await send(await draft(wa))).state,'sent');
+  assert.equal((await send(await draft(email))).delay.remaining,10000);
 });
+}
 
 test('Mac App Store: late receipts count once, survive restart and deletion, and a late failure releases the slot', () => {
   const tmp = mkdtempSync(join(tmpdir(),'samereply-daily-'));
@@ -222,8 +231,8 @@ test('Mac App Store: late receipts count once, survive restart and deletion, and
 });
 
 test('Mac App Store: purchase, redeem and restore freeze the current send and unlock the next only if verified', async t => {
-  const {first30,sim,wa,draft,send,call,sent} = await storeFixture(t);
-  await first30();
+  const {first15,sim,wa,draft,send,call,sent} = await storeFixture(t);
+  await first15();
   for (const action of ['buy','redeem','restore']) {
     sim.owned = false;
     const row = await draft(wa);
@@ -244,7 +253,7 @@ test('Mac App Store: purchase, redeem and restore freeze the current send and un
     assert.equal((await send(row,ticket)).state,'sent');
     assert.equal((await send(await draft(wa))).state,'sent');
   }
-  assert.equal(sent.length,21);
+  assert.equal(sent.length,14);
   sim.owned = false;
   sim.shop = () => ({status:'pending',owned:false});
   assert.equal((await call('/store/buy',{})).owned,false);
@@ -254,7 +263,7 @@ test('Mac App Store: purchase, redeem and restore freeze the current send and un
 test('Mac App Store: the real ten-second countdown sends the edited translation once, even after a double click',
   {skip:!process.env.BROWSER_DRIVER,timeout:25000}, async t => {
   const f = await storeFixture(t,{clock:() => performance.now()});
-  await f.first30();
+  await f.first15();
   await f.call('/contacts/'+f.wa.id,{left_lang:'ru',right_lang:'es'});
   const { chromium } = await import(process.env.BROWSER_DRIVER);
   const browser = await chromium.launch({channel:'chrome',headless:true});
@@ -270,10 +279,10 @@ test('Mac App Store: the real ten-second countdown sends the edited translation 
   const start = performance.now();
   await page.locator('#create-draft[data-ready]').dblclick();
   await page.locator('#delay-count').waitFor();
-  assert.equal(f.sent.length,15);
+  assert.equal(f.sent.length,8);
   await page.locator('#delay-result').getByText('Отправлено',{exact:true}).waitFor({timeout:14000});
   assert.ok(performance.now()-start >= 10000);
-  assert.equal(f.sent.length,16);
+  assert.equal(f.sent.length,9);
   assert.equal(f.sent.at(-1).body,'Hola, Ana');
 });
 
@@ -291,7 +300,203 @@ test('a service without a billing adapter never gates sends or exposes purchase 
   assert.equal(f.sent.length,32);
 });
 
-test('Chrome: website sends the 31st after ten seconds, cancels the 32nd for Tribute and keeps the draft',
+test('Chrome: website support and updates, one startup check, manual check and expired access',
+  {skip:!process.env.BROWSER_DRIVER,timeout:25000}, async t => {
+  let owned = false, response = 'license';
+  const messages = [];
+  const f = await fixture(t,{websiteLicense:{async request(action,input) {
+    if (action === 'feedback') { messages.push(input); return {status:response}; }
+    return {owned,enabled:true,status:'product'};
+  }}});
+  const {chromium} = await import(process.env.BROWSER_DRIVER);
+  const browser = await chromium.launch({channel:'chrome',headless:true});
+  t.after(() => browser.close());
+  const page = await browser.newPage({viewport:{width:1024,height:710}});
+  const errors = [];
+  page.on('pageerror',error=>errors.push(error.message));
+  page.setDefaultTimeout(4500);
+  await page.addInitScript(()=>{
+    window.calls = [];
+    window.dialogDesktop = {onPracticeClosed(){}, async macUpdate(method,version) {
+      window.calls.push([method,version]);
+      if (method === 'startup') return {status:'available',version:'0.1.3',critical:true,notes:{ru:'Исправление'}};
+      if (method === 'install') return {status:'blocked'};
+      return {status:'license'};
+    }};
+  });
+  await page.goto(f.url);
+  await page.locator('#update-notice').waitFor();
+  if (await page.locator('#welcome-guide').isVisible()) await page.locator('#guide-later').click();
+  await page.locator('#update-open').click();
+  assert.equal(await page.locator('#update-notes').innerText(),'Исправление');
+  await page.locator('#update-install').click();
+  await page.getByText(/Обновление скачано/).waitFor();
+  await page.locator('#update-close').click();
+  await page.locator('#about-open').click();
+  await page.locator('#update-check').click();
+  await page.locator('#license-choose').waitFor();
+  await page.locator('#delay-close').click();
+  await page.keyboard.press('Escape');
+  await page.locator('#help-open').click();
+  await page.locator('#feedback-open').click();
+  await page.locator('#license-help').waitFor();
+  assert.equal(await page.locator('#license-help').getAttribute('href'),'https://samereply.impria.app/ru/support');
+  assert.equal(await page.locator('#feedback-form').isVisible(),false);
+  await page.locator('#delay-close').click();
+  owned = true;
+  await page.locator('#feedback-open').click();
+  const form = page.locator('#feedback-form');
+  await form.locator('input').fill('me@example.test');
+  await form.locator('select').selectOption('suggestion');
+  await form.locator('textarea').fill('Мой текст');
+  await form.locator('button[type=submit]').click();
+  await page.getByText(/нужна действующая лицензия/).waitFor();
+  assert.equal(await form.locator('textarea').inputValue(),'Мой текст');
+  response = 'sent';
+  await form.locator('button[type=submit]').click();
+  await page.getByText(/Обращение отправлено/).waitFor();
+  assert.deepEqual(messages[1],{email:'me@example.test',message:'Мой текст',topic:'suggestion',lang:'ru'});
+  assert.equal(await form.locator('textarea').inputValue(),'');
+  assert.deepEqual(await page.evaluate(()=>window.calls.map(([name,version])=>version || name)),['startup','0.1.3','check']);
+  assert.deepEqual(errors,[]);
+});
+
+test('Chrome: Tribute starts only on confirmation, resets to $5, keeps key entry when sales are off',
+  {skip:!process.env.BROWSER_DRIVER,timeout:25000}, async t => {
+  const visits = [];
+  let enabled = true;
+  const f = await fixture(t,{websiteLicense:{async request(action,dollars) {
+    if (action === 'buy') visits.push(dollars);
+    return {enabled,delivery:enabled,owned:false,status:!enabled ? 'unconfigured' : action === 'buy' ? 'checkout' : 'product'};
+  }}});
+  const {chromium} = await import(process.env.BROWSER_DRIVER);
+  const browser = await chromium.launch({channel:'chrome',headless:true});
+  t.after(() => browser.close());
+  const page = await browser.newPage({viewport:{width:1024,height:650}});
+  page.setDefaultTimeout(4500);
+  await page.goto(f.url);
+  await page.locator('#settings-open').click();
+  const open = page.locator('#license-open');
+  const checkout = page.locator('#license-checkout');
+  const close = page.locator('#delay-close');
+  const selected = page.locator('#license-prices button[aria-pressed=true]');
+  for (const [lang,label,free,refund] of [
+    ['en','Go to Tribute',/for free/,/After activation.*refunds.*required by law/],
+    ['es','Ir a Tribute',/gratuitas/,/Después de la activación.*reembolsos.*la ley/],
+    ['pt','Ir para o Tribute',/gratuitamente/,/Após a ativação.*reembolso.*em lei/],
+    ['fr','Aller sur Tribute',/gratuites/,/Après activation.*remboursement.*la loi/],
+    ['ru','Перейти в Tribute',/доступны бесплатно/,/После активации.*возврат средств.*законодательством/],
+  ]) {
+    await page.locator('#interface-language').selectOption(lang);
+    await page.locator('html[lang^="'+lang+'"]').waitFor();
+    await open.click();
+    await page.locator('#license-key:visible').waitFor();
+    assert.equal(await checkout.isVisible(),false);
+    await page.locator('#license-choose').click();
+    await checkout.waitFor();
+    assert.equal(await checkout.innerText(),label+' · $5');
+    assert.equal(await selected.innerText(),'$5');
+    assert.match(await page.locator('#delay-terms').innerText(),/\b15\b.*\b10\b/);
+    const instructions = await page.locator('#license-options').innerText();
+    assert.match(instructions,/Telegram/);
+    assert.match(await page.locator('#license-benefit').innerText(),free);
+    assert.match(await page.locator('#license-refund').innerText(),refund);
+    const terms = await page.locator('#license-refund').boundingBox();
+    const button = await checkout.boundingBox();
+    const dialog = await page.locator('#send-delay').boundingBox();
+    assert.ok(terms.y >= dialog.y && terms.y+terms.height <= button.y &&
+      button.y+button.height <= dialog.y+dialog.height,lang+': refund terms and checkout visible before scrolling');
+    if (lang !== 'ru') assert.doesNotMatch(instructions,/[а-яё]/i);
+    await page.locator('#license-prices [data-usd="20"]').click();
+    assert.equal(await checkout.innerText(),label+' · $20');
+    await page.keyboard.press('Escape');
+  }
+  assert.deepEqual(visits,[]);
+  for (const dollars of [20,10,5]) {
+    await open.click();
+    await page.locator('#license-choose').click();
+    await checkout.waitFor();
+    assert.equal(await selected.innerText(),'$5');
+    const before = visits.length;
+    await page.locator('#license-prices [data-usd="'+dollars+'"]').click();
+    assert.equal(await selected.innerText(),'$'+dollars);
+    assert.equal(visits.length,before);
+    await checkout.click();
+    await page.locator('#license-key:enabled').waitFor();
+    assert.equal(visits.length,before+1);
+    assert.equal(visits.at(-1),dollars);
+    await close.click();
+  }
+  enabled = false;
+  await open.click();
+  await page.locator('#delay-store-status').getByText(/Покупка пока недоступна/).waitFor();
+  assert.equal(await checkout.isVisible(),false);
+  await page.locator('#license-key:enabled').waitFor();
+  assert.deepEqual(visits,[20,10,5]);
+  assert.equal(f.sent.length,0);
+});
+
+test('Chrome: one key field with sales closed, timed or lifetime licenses, expiry restores the delay and keeps drafts',
+  {skip:!process.env.BROWSER_DRIVER,timeout:25000}, async t => {
+  let expiresAt, owned = false;
+  const now = Date.parse('2026-12-12T12:00:00Z');
+  const actions = [];
+  const f = await storeFixture(t,{},{
+    async request(action,key) {
+      actions.push(action);
+      if (action === 'activate') {
+        if (key === 'invalid') return {status:'invalid',owned:false};
+        owned = true;
+        expiresAt = key === 'trial' ? now+7*86400000 : null;
+      }
+      return {enabled:false,owned,expiresAt,status:owned?'owned':'unconfigured'};
+    },
+  });
+  await f.first15();
+  const {chromium} = await import(process.env.BROWSER_DRIVER);
+  const browser = await chromium.launch({channel:'chrome',headless:true});
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  await page.clock.install({time:now});
+  page.setDefaultTimeout(4000);
+  await page.goto(f.url);
+  await page.locator('#chat-list').getByRole('button',{name:/Ana/}).click();
+  const box = page.locator('#compose-text'), arrow = page.locator('#create-draft');
+  const field = page.locator('#license-key'), close = page.locator('#delay-close');
+  const status = page.locator('#delay-store-status');
+  await box.fill('Не отправлять');
+  await arrow.click();
+  await page.getByRole('button',{name:'Ввести ключ или промокод'}).click();
+  await page.locator('#license-draft').waitFor();
+  assert.equal(await page.locator('#delay-footer').isVisible(),false);
+  const enter = async value => {
+    await field.fill(value);
+    await page.locator('#license-form button').click();
+  };
+  await enter('invalid');
+  await status.getByText(/не подошёл/).waitFor();
+  await enter('trial');
+  await status.getByText(/Пробная лицензия.*7 дней/).waitFor();
+  assert.equal(await field.isVisible(),false);
+  await page.clock.fastForward(6*86400000);
+  await status.getByText(/Пробная лицензия.*1 день/).waitFor();
+  await close.click();
+  assert.equal(await box.inputValue(),'Не отправлять');
+  assert.equal(f.sent.length,8);
+  await page.locator('#settings-open').click();
+  await page.locator('#license-open').click();
+  await status.getByText(/Пробная лицензия.*1 день/).waitFor();
+  owned = false;
+  await page.clock.fastForward(86400000);
+  await field.waitFor();
+  await enter('gift');
+  await status.getByText('Бессрочная лицензия · Активирована').waitFor();
+  assert.equal(await page.locator('#license-choose').isVisible(),false);
+  assert.equal(actions.includes('buy'),false);
+  assert.equal(f.sent.length,8);
+});
+
+test('Chrome: direct download sends the 16th after ten seconds, cancels the 17th for Tribute and keeps the draft',
   {skip:!process.env.BROWSER_DRIVER,timeout:30000}, async t => {
   let owned = false, visits = 0;
   const f = await storeFixture(t,{},{
@@ -301,7 +506,7 @@ test('Chrome: website sends the 31st after ten seconds, cancels the 32nd for Tri
       return {owned,enabled:true,delivery:true,status:action === 'buy' ? 'checkout' : 'product'};
     },
   });
-  await f.first30();
+  await f.first15();
   assert.equal((await f.call('/status')).storeAvailable,false);
   assert.equal((await fetch(f.url+'/api/store/buy',{method:'POST',headers:{
     'Content-Type':'application/json',origin:f.url},body:'{}'})).status,404);
@@ -319,35 +524,42 @@ test('Chrome: website sends the 31st after ten seconds, cancels the 32nd for Tri
   await page.locator('#chat-list').getByRole('button',{name:/Ana/}).click();
   const input = page.locator('#compose-text');
   const arrow = page.locator('#create-draft[data-ready]');
-  await input.fill('31');
+  await input.fill('16');
   await arrow.click();
   await page.locator('#delay-count').waitFor();
-  await page.locator('#license-prices').waitFor();
-  assert.deepEqual(await page.locator('#license-prices button').allTextContents(),['$5','$10','$20']);
+  await page.locator('#license-choose').waitFor();
+  assert.equal(await page.locator('#license-prices').isVisible(),false);
+  assert.doesNotMatch(await page.locator('#send-delay').innerText(),/\$10|\$20/);
   assert.equal(await page.locator('#license-store').isVisible(),false);
-  assert.equal(await page.locator('#license-options').getByText(/Без переноса/).isVisible(),true);
   assert.equal(await page.locator('#delay-restore').isVisible(),false);
   await page.locator('#delay-result').getByText('Отправлено',{exact:true}).waitFor({timeout:14000});
-  assert.equal(f.sent.length,16);
+  assert.equal(f.sent.length,9);
   await page.locator('#delay-close').click();
-  await input.fill('32');
+  await input.fill('17');
   await arrow.click();
+  await page.locator('#license-choose').click();
+  assert.equal(await page.locator('#license-refund').isVisible(),true);
+  assert.deepEqual(await page.locator('#license-prices button').allTextContents(),['$5','$10','$20']);
+  assert.equal(await page.locator('#delay-footer').isVisible(),false);
+  assert.equal(await page.locator('#license-draft').isVisible(),true);
   await page.locator('#license-prices [data-usd="10"]').click();
+  assert.equal(visits,0);
+  await page.getByRole('button',{name:'Перейти в Tribute · $10'}).click();
   await page.locator('#license-key:enabled').waitFor();
   assert.equal(visits,1);
   assert.equal(await page.locator('#delay-footer').isVisible(),false);
   await page.clock.install();
   await page.clock.fastForward(12000);
-  assert.equal(f.sent.length,16);
+  assert.equal(f.sent.length,9);
   await page.locator('#license-key').fill('test-activation');
   await page.locator('#license-form button').click();
-  await page.locator('#delay-store-status').getByText('Задержка отключена.',{exact:true}).waitFor();
+  await page.locator('#delay-store-status').getByText('Бессрочная лицензия · Активирована',{exact:true}).waitFor();
   await page.locator('#delay-close').click();
-  assert.equal(await input.inputValue(),'32');
+  assert.equal(await input.inputValue(),'17');
   await arrow.click();
   await page.waitForFunction(() => document.getElementById('compose-text').value === '');
-  assert.equal(f.sent.length,17);
-  assert.equal(f.sent.at(-1).body,'32');
+  assert.equal(f.sent.length,10);
+  assert.equal(f.sent.at(-1).body,'17');
 });
 
 test('Mac App Store: reject activation without consent, including a direct finish request', async t => {
@@ -475,7 +687,7 @@ test('Chrome: Apple test receipt distinguishes a free code from another unlock, 
 test('Chrome: Mac App Store countdown cancels safely, pauses for code entry and sends once without a second click',
   {skip:!process.env.BROWSER_DRIVER,timeout:30000}, async t => {
   const f = await storeFixture(t);
-  await f.first30();
+  await f.first15();
   const { chromium } = await import(process.env.BROWSER_DRIVER);
   const browser = await chromium.launch({channel:'chrome',headless:true});
   t.after(() => browser.close());
@@ -489,6 +701,7 @@ test('Chrome: Mac App Store countdown cancels safely, pauses for code entry and 
   await arrow.click();
   await page.getByRole('dialog',{name:'Нравится SameReply?'}).waitFor();
   await page.getByRole('button',{name:'Поддержать разработчика за 4,99 €'}).waitFor();
+  assert.equal(await page.locator('#license-refund').isVisible(),false);
   assert.equal(await page.locator('#delay-terms').isVisible(),false);
   await page.getByText('Отменить отправку').click();
   assert.equal(await box.inputValue(),'Мой ответ');
@@ -496,7 +709,7 @@ test('Chrome: Mac App Store countdown cancels safely, pauses for code entry and 
   await page.locator('#delay-count').waitFor();
   await page.keyboard.press('Escape');
   await page.clock.fastForward(12000);
-  assert.equal(f.sent.length,15);
+  assert.equal(f.sent.length,8);
   await arrow.click();
   const started = Promise.withResolvers(), finish = Promise.withResolvers();
   f.sim.shop = name => { started.resolve(name); return finish.promise; };
@@ -505,7 +718,7 @@ test('Chrome: Mac App Store countdown cancels safely, pauses for code entry and 
   assert.equal(await started.promise,'redeem');
   f.sim.elapsed += 15000;
   await page.clock.fastForward(15000);
-  assert.equal(f.sent.length,15);
+  assert.equal(f.sent.length,8);
   finish.resolve({status:'cancelled',owned:false});
   await page.getByText(/Ваше сообщение отправится/).waitFor();
   f.sim.elapsed += 10000;
@@ -513,7 +726,7 @@ test('Chrome: Mac App Store countdown cancels safely, pauses for code entry and 
   await page.locator('#delay-result').getByText('Отправлено',{exact:true}).waitFor();
   assert.equal(f.sent.at(-1).body,'Мой ответ');
   await page.clock.fastForward(15000);
-  assert.equal(f.sent.length,16);
+  assert.equal(f.sent.length,9);
   assert.equal(await box.inputValue(),'');
   await page.locator('#chat-list').getByRole('button',{name:/Mail/}).click();
   await box.fill('Ответ по почте');

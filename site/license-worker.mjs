@@ -50,20 +50,85 @@ async function tribute(request,raw,env,products) {
 }
 
 const messages = {
-  ru:['Ваш одноразовый ключ SameReply','Настройки → Лицензия SameReply → Remove Send Delay → У меня есть ключ. Один ключ на одну установку, без переноса и восстановления. Обновления сохраняют активацию.','Не нашёл неиспользованный ключ. Если вы только что заплатили, проверьте аккаунт Telegram и повторите /start через минуту. Не платите повторно.'],
-  en:['Your single-use SameReply key','Settings → SameReply license → Remove Send Delay → I have a key. One installation only. No transfers or recovery. Updates keep your activation.','No unused key found. If you just paid, check your Telegram account and retry /start in a minute. Do not pay again.'],
-  es:['Tu clave de un solo uso de SameReply','Ajustes → Licencia de SameReply → Remove Send Delay → Ya tengo una clave. Una sola instalación, sin transferencia ni recuperación. La activación se conserva al actualizar.','No encontré una clave sin usar. Si acabás de pagar, revisá tu cuenta de Telegram y probá /start en un minuto. No vuelvas a pagar.'],
-  pt:['Sua chave de uso único do SameReply','Configurações → Licença do SameReply → Remove Send Delay → Já tenho uma chave. Uma instalação, sem transferência ou recuperação. As atualizações mantêm a ativação.','Nenhuma chave disponível. Se acabou de pagar, confira a conta do Telegram e tente /start em um minuto. Não pague novamente.'],
-  fr:['Votre clé SameReply à usage unique','Paramètres → Licence SameReply → Remove Send Delay → J’ai déjà une clé. Une seule installation, sans transfert ni récupération. Les mises à jour conservent l’activation.','Aucune clé inutilisée. Si vous venez de payer, vérifiez votre compte Telegram et réessayez /start dans une minute. Ne payez pas à nouveau.'],
+  ru:['Ваш одноразовый ключ SameReply','Настройки → Лицензия SameReply → Ключ или промокод. Один ключ на одну установку, без переноса и восстановления. Обновления сохраняют активацию.','Не нашёл неиспользованный ключ. Если вы только что заплатили, проверьте аккаунт Telegram и повторите /start через минуту. Не платите повторно.'],
+  en:['Your single-use SameReply key','Settings → SameReply license → Key or promo code. One installation only. No transfers or recovery. Updates keep your activation.','No unused key found. If you just paid, check your Telegram account and retry /start in a minute. Do not pay again.'],
+  es:['Tu clave de un solo uso de SameReply','Ajustes → Licencia de SameReply → Clave o código promocional. Una sola instalación, sin transferencia ni recuperación. La activación se conserva al actualizar.','No encontré una clave sin usar. Si acabás de pagar, revisá tu cuenta de Telegram y probá /start en un minuto. No vuelvas a pagar.'],
+  pt:['Sua chave de uso único do SameReply','Configurações → Licença do SameReply → Chave ou código promocional. Uma instalação, sem transferência ou recuperação. As atualizações mantêm a ativação.','Nenhuma chave disponível. Se acabou de pagar, confira a conta do Telegram e tente /start em um minuto. Não pague novamente.'],
+  fr:['Votre clé SameReply à usage unique','Paramètres → Licence SameReply → Clé ou code promo. Une seule installation, sans transfert ni récupération. Les mises à jour conservent l’activation.','Aucune clé inutilisée. Si vous venez de payer, vérifiez votre compte Telegram et réessayez /start dans une minute. Ne payez pas à nouveau.'],
 };
 
-async function telegram(request,raw,env,ready) {
+const day = 86400000;
+const promoEnd = row => row.days && row.activated_at != null ? row.activated_at + row.days*day : null;
+const promoCode = async (env,seed) => 'SRP-'+(await sign(env.LICENSE_SECRET,'gift:'+seed)).slice(0,32);
+const duration = days => days ? days+' дней' : 'Бессрочно';
+const stamp = ms => new Date(ms).toISOString().slice(0,16).replace('T',' ')+' UTC';
+
+async function promoAdmin(env,m,now) {
+  const menu = [['Создать промокод'],['Мои промокоды','Аннулировать код']];
+  const send = (text,rows = menu) => reply({method:'sendMessage',chat_id:m.chat.id,text,parse_mode:'HTML',
+    reply_markup:{keyboard:rows.map(row=>row.map(text=>({text}))),resize_keyboard:true}});
+  const db = env.LICENSES;
+  const text = m.text;
+  const terms = [7,30,0];
+  if (text === 'Создать промокод') {
+    return send('На какой срок отключить задержку? Срок начнётся с активации.',[terms.map(duration),['Отмена']]);
+  }
+  const days = terms.find(n=>duration(n) === text);
+  const command = /^\/(promo|revoke|more)_([1-9]\d{0,14})$/.exec(text);
+  let row;
+  if (days !== undefined) {
+    if (!id(m.message_id)) return reject(400);
+    // Telegram may deliver the same message again. Never issue a second gift for it.
+    const seed = await digest('gift:'+m.from.id+':'+m.message_id);
+    const hash = await digest(await promoCode(env,seed));
+    await db.prepare(`INSERT INTO samereply_promos(request_hash,key_hash,days,issued_at)
+      VALUES (?,?,?,?) ON CONFLICT(request_hash) DO NOTHING`).bind(seed,hash,days,now).run();
+    row = await db.prepare('SELECT * FROM samereply_promos WHERE request_hash=?').bind(seed).first();
+  } else if (text === 'Мои промокоды' || text === 'Аннулировать код' || command?.[1] === 'more') {
+    const before = command ? Number(command[2]) : Number.MAX_SAFE_INTEGER;
+    const {results} = await db.prepare('SELECT id,days,issued_at,activated_at,revoked_at FROM samereply_promos WHERE id < ? ORDER BY id DESC LIMIT 11')
+      .bind(before).all();
+    if (!results.length) return send('Промокодов пока нет.');
+    const lines = results.slice(0,10).map(item => {
+      const end = promoEnd(item);
+      const info = item.revoked_at != null ? 'аннулирован' : end && end <= now ? 'срок истёк'
+        : item.activated_at == null ? 'не использован' : end ? 'действует до '+stamp(end) : 'активирован';
+      return '№'+item.id+' · '+duration(item.days)+' · '+info+'\n'+stamp(item.issued_at)+' · /promo_'+item.id;
+    });
+    if (results.length>10) lines.push('Ещё: /more_'+results[9].id);
+    return send('Выберите номер, чтобы открыть или аннулировать промокод.\n\n'+lines.join('\n\n'));
+  } else if (command) {
+    row = await db.prepare('SELECT * FROM samereply_promos WHERE id=?').bind(Number(command[2])).first();
+  } else {
+    const confirm = /^Аннулировать №([1-9]\d{0,14})$/.exec(text);
+    if (!confirm) return send('SameReply · Промокоды для версии с сайта. Один код на одну установку.');
+    const n = Number(confirm[1]);
+    const revoked = await db.prepare('UPDATE samereply_promos SET revoked_at=? WHERE id=? AND revoked_at IS NULL RETURNING id')
+      .bind(now,n).first();
+    return send(revoked ? 'Промокод №'+n+' аннулирован. Приложение узнает об этом при следующей проверке.'
+      : 'Код уже аннулирован или не найден.');
+  }
+  if (!row) return send('Промокод не найден.');
+  const end = promoEnd(row);
+  const label = 'Промокод №'+row.id+' · '+duration(row.days);
+  if (row.revoked_at != null) return send(label+' · аннулирован');
+  if (end && end <= now) return send(label+' · срок истёк');
+  if (command?.[1] === 'revoke') return send('Аннулировать промокод №'+row.id+'? Это нельзя отменить.',
+    [['Аннулировать №'+row.id],['Отмена']]);
+  const info = row.activated_at != null ? 'Активирован '+stamp(row.activated_at)+(end ? '\nДо '+stamp(end) : '')
+    : '<code>'+await promoCode(env,row.request_hash)+'</code>\nПередайте другу только код. Он действует на одну установку.';
+  return send(label+'\n'+info+'\n\nАннулировать: /revoke_'+row.id);
+}
+
+async function telegram(request,raw,env,ready,now) {
   const token = request.headers.get('X-Telegram-Bot-Api-Secret-Token');
   if (!token || !await crypto.subtle.verify('HMAC',await keyFor(env.LICENSE_SECRET,'verify'),
     await crypto.subtle.sign('HMAC',await keyFor(env.LICENSE_SECRET,'sign'),bytes(env.TELEGRAM_WEBHOOK_SECRET)),bytes(token))) return reject(401);
   const {message:m} = JSON.parse(new TextDecoder().decode(raw));
   if (m?.chat?.type !== 'private' || !id(m.from?.id) || m.from.id !== m.chat.id ||
-      !/^\/start(?: license)?$/.test(m.text)) return reply({ok:true});
+      m.from.is_bot || m.forward_origin || typeof m.text !== 'string') return reply({ok:true});
+  if (env.TELEGRAM_ADMIN_ID === String(m.from.id) && m.text !== '/start license') return promoAdmin(env,m,now);
+  if (!/^\/start(?: license)?$/.test(m.text)) return reply({ok:true});
   const locale = m.from.language_code?.split('-')[0];
   if (!ready) {
     const closed = {ru:'Продажи ещё не открыты.',en:'Sales are not open yet.',es:'Las ventas todavía no están abiertas.',
@@ -78,10 +143,25 @@ async function telegram(request,raw,env,ready) {
   return reply({method:'sendMessage',chat_id:m.chat.id,text,parse_mode:'HTML'});
 }
 
-async function license(env,action,{key,installation}) {
-  if (typeof key !== 'string' || !/^SR-[0-9a-f]{32}$/.test(key) ||
+async function license(env,action,{key,installation},now) {
+  if (typeof key !== 'string' || !/^SRP?-[0-9a-f]{32}$/.test(key) ||
       typeof installation !== 'string' || !/^[0-9a-f]{64}$/.test(installation)) return reply({status:'invalid'});
   const keyHash = await digest(key), installationHash = await digest(installation);
+  if (key.startsWith('SRP-')) {
+    if (action === 'activate') {
+      // Claim and start the clock in one write. A retry cannot restart a trial.
+      await env.LICENSES.prepare(`UPDATE OR IGNORE samereply_promos SET installation_hash=?,activated_at=?
+        WHERE key_hash=? AND installation_hash IS NULL AND revoked_at IS NULL`).bind(installationHash,now,keyHash).run();
+    }
+    const row = await env.LICENSES.prepare('SELECT * FROM samereply_promos WHERE key_hash=?').bind(keyHash).first();
+    if (!row) return reply({status:'invalid'});
+    if (row.revoked_at != null) return reply({status:'revoked'});
+    if (row.activated_at == null) return reply({status:'invalid'});
+    const expiresAt = promoEnd(row);
+    if (expiresAt && expiresAt <= now) return reply({status:'expired'});
+    if (row.installation_hash !== installationHash) return reply({status:'used'});
+    return reply({status:'valid',expiresAt});
+  }
   if (action === 'activate') {
     // Only the first competing installation can claim the key. Same-install retries
     // are safe even if the response to a successful activation was lost.
@@ -96,7 +176,7 @@ async function license(env,action,{key,installation}) {
   return reply({status:row.installation_hash === installationHash ? 'valid' : 'used'});
 }
 
-export async function handle(request,env,http = fetch) {
+export async function handle(request,env,http = fetch,clock = Date.now) {
   const url = new URL(request.url);
   if (url.origin !== 'https://samereply.impria.app' || !url.pathname.startsWith('/api/license/')) return reject(404);
   const action = url.pathname.slice('/api/license/'.length);
@@ -123,10 +203,10 @@ export async function handle(request,env,http = fetch) {
     }
     const raw = await new Blob(chunks).arrayBuffer();
     if (action === 'tribute') return await tribute(request,raw,env,products);
-    if (action === 'telegram') return await telegram(request,raw,env,configured);
+    if (action === 'telegram') return await telegram(request,raw,env,configured,clock());
     const input = JSON.parse(new TextDecoder().decode(raw));
     if (action === 'checkout') return bot ? await checkout(input.dollars,products,env,http) : reject(503);
-    return await license(env,action,input);
+    return await license(env,action,input,clock());
   } catch (error) { return reject(error instanceof SyntaxError ? 400 : 503); }
 }
 

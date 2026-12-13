@@ -1,4 +1,4 @@
-import { t } from './i18n.js';
+import { getLanguage, getLocale, t } from './i18n.js';
 
 const $ = id => document.getElementById(id);
 const accessMessage = result => {
@@ -25,6 +25,7 @@ export function createSendDialog(api) {
   const form = $('license-form'), key = $('license-key'), enter = $('license-enter');
   const delivery = $('license-delivery'), store = $('license-store');
   const prices = $('license-prices').querySelectorAll('button');
+  const choose = $('license-choose'), checkout = $('license-checkout');
   let current, website = false;
 
   function stopTicket(state) {
@@ -39,6 +40,7 @@ export function createSendDialog(api) {
     const state = current;
     if (!state || state.dispatching) return;
     current = null;
+    clearTimeout(state.expiryTimer);
     stopTicket(state);
     key.value = '';
     dialog.close();
@@ -51,18 +53,26 @@ export function createSendDialog(api) {
 
   function renderStore(state,message) {
     if (current !== state || state.dispatching) return;
-    title.textContent = state.owned ? productName : t('Нравится SameReply?');
+    title.textContent = state.website
+      ? state.ticket ? t('Не хотите ждать?') : state.options ? t('Убрать задержку') : t('Лицензия SameReply')
+      : state.owned ? productName : t('Нравится SameReply?');
     $('delay-offer').hidden = !!state.owned;
     $('delay-apple-actions').hidden = state.website;
     $('delay-apple-copy').hidden = state.website;
     $('delay-detail').hidden = state.website;
-    const choosing = state.website && !state.entering && !state.owned && !state.blocked;
-    $('license-options').hidden = !choosing || !state.enabled;
+    const available = state.website && !state.owned && !state.blocked;
+    const choosing = available && !state.entering;
+    $('license-intro').hidden = !choosing || !state.enabled || !!state.options;
+    $('license-summary').hidden = !choosing || !!state.options || !!state.ticket;
+    $('license-help').hidden = !state.website || !!state.ticket || !!state.options;
+    $('license-help').href = 'https://samereply.impria.app/'+(getLanguage()==='en' ? '' : getLanguage()+'/')+'support';
+    $('license-options').hidden = !choosing || !state.enabled || !state.options;
+    checkout.disabled = choose.disabled = !!state.busy || !state.enabled;
     for (const button of prices) button.disabled = !!state.busy;
     store.hidden = !choosing || !state.store;
     store.disabled = !!state.busy;
-    form.hidden = !state.entering || state.owned;
-    enter.hidden = !choosing;
+    form.hidden = !available || !!state.ticket || !!state.options;
+    enter.hidden = !choosing || !form.hidden;
     enter.disabled = !!state.busy;
     delivery.hidden = !state.website || !state.delivery || state.owned || state.blocked;
     delivery.disabled = !!state.busy;
@@ -99,17 +109,33 @@ export function createSendDialog(api) {
     renderStore(state,storeMessage(reply));
     if (!load && state.ticket) countdown(state,reply.remaining);
   }
-  function startActivation(state) {
-    if (!state || state.busy || state.dispatching || state.owned) return;
-    // The external checkout may stay open indefinitely. Never send while the user is away.
+  function leaveCountdown(state) {
+    // Do not send while the user is choosing an amount or leaving the app.
     if (state.ticket) {
       stopTicket(state);
       $('delay-footer').hidden = true;
       $('license-draft').hidden = false;
     }
+  }
+  function startActivation(state) {
+    if (!state || state.busy || state.dispatching || state.owned) return;
+    leaveCountdown(state);
     state.entering = true;
-    renderStore(state,t('Вставьте ключ из Telegram. Активировать его можно только на этой установке.'));
+    state.options = false;
+    renderStore(state,'');
     key.focus();
+  }
+  function showLicense(state,expiresAt) {
+    if (!expiresAt) return renderStore(state,t('Бессрочная лицензия · Активирована'));
+    const remaining = expiresAt-Date.now();
+    if (remaining <= 0) {
+      state.owned = state.entering = false;
+      return websiteAction(state,'status');
+    }
+    const days = Math.ceil(remaining/86400000);
+    const length = new Intl.NumberFormat(getLocale(),{style:'unit',unit:'day',unitDisplay:'long'}).format(days);
+    renderStore(state,t('Пробная лицензия · Осталось: {0}',length));
+    state.expiryTimer = setTimeout(() => showLicense(state,expiresAt),remaining-(days-1)*86400000);
   }
   async function websiteAction(state,operation,dollars) {
     if (!state || state.dispatching || state.busy) return;
@@ -118,7 +144,7 @@ export function createSendDialog(api) {
     const loading = operation === 'status';
     state.loading = loading;
     state.busy = !loading;
-    renderStore(state,operation === 'activate' ? t('Проверяем ключ…') : '');
+    renderStore(state,operation === 'activate' ? t('Проверяем код…') : '');
     let reply;
     try { reply = await api('/license/'+operation,input); }
     catch { reply = {status:'unavailable'}; }
@@ -131,7 +157,12 @@ export function createSendDialog(api) {
     state.owned = reply.owned === true;
     state.blocked = ['storage','pending'].includes(reply.status);
     if (state.blocked || operation === 'store') state.entering = false;
-    if (state.owned) key.value = '';
+    if (state.owned) {
+      key.value = '';
+      state.options = false;
+      return showLicense(state,reply.expiresAt);
+    }
+    const notice = loading && !state.blocked && reply.ended ? reply.ended : reply.status;
     const message = {
       unconfigured:'Покупка пока недоступна. Можно продолжать бесплатно.',
       checkout:'После оплаты нажмите «Получить ключ в Telegram» и вставьте ключ сюда.',
@@ -139,19 +170,38 @@ export function createSendDialog(api) {
       used:'Этот ключ уже использован. Перенос и восстановление не предусмотрены.',
       storage:'Не удалось открыть данные активации. Проверьте доступ к связке ключей и перезапустите SameReply. Не платите повторно.',
       pending:'Не удалось подтвердить активацию. Откройте это окно ещё раз, чтобы повторить проверку. Не платите повторно.',
-      invalid:'Ключ не подошёл. Проверьте, что это ключ SameReply.',
+      invalid:'Ключ или промокод не подошёл. Проверьте код и попробуйте снова.',
+      expired:'Срок действия промокода истёк. Задержка снова действует.',
+      revoked:'Промокод аннулирован. Задержка снова действует.',
       unavailable:'Не удалось проверить покупку. Попробуйте позже.',
       refunded:'Покупка возвращена. Задержка снова действует.',
-    }[reply.status];
-    renderStore(state,state.owned ? accessMessage(reply) : message ? t(message) : '');
+    }[notice];
+    renderStore(state,message ? t(message) : '');
   }
   enter.onclick = () => startActivation(current);
-  for (const button of prices) button.onclick = () => websiteAction(current,'buy',Number(button.dataset.usd));
+  function selectAmount(state,dollars) {
+    state.dollars = dollars;
+    for (const button of prices) button.setAttribute('aria-pressed',String(Number(button.dataset.usd) === dollars));
+    checkout.textContent = t('Перейти в Tribute · ${0}',dollars);
+  }
+  choose.onclick = () => {
+    if (!current?.website || !current.enabled || current.busy || current.dispatching || current.owned) return;
+    leaveCountdown(current);
+    current.options = true;
+    selectAmount(current,5);
+    renderStore(current,'');
+    prices[0].focus();
+  };
+  for (const button of prices) button.onclick = () => selectAmount(current,Number(button.dataset.usd));
+  checkout.onclick = () => {
+    if (current?.website && current.enabled && current.options && !current.ticket)
+      void websiteAction(current,'buy',current.dollars);
+  };
   delivery.onclick = () => websiteAction(current,'delivery');
   store.onclick = () => websiteAction(current,'store');
   form.onsubmit = event => {
     event.preventDefault();
-    if (current?.entering && key.value.trim()) void websiteAction(current,'activate');
+    if (current?.website && !form.hidden && !current.loading && key.value.trim()) void websiteAction(current,'activate');
   };
   buy.onclick = () => shop(current,'buy');
   redeem.onclick = () => shop(current,'redeem');
@@ -160,6 +210,7 @@ export function createSendDialog(api) {
   function show(state) {
     current = state;
     state.website = website;
+    if (website) state.options = false;
     key.value = '';
     $('license-draft').hidden = true;
     $('delay-footer').hidden = !state.ticket;

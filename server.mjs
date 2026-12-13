@@ -396,6 +396,8 @@ export function createApp({ store, translation, direct, antigravity, claude, cla
     if (apple) action('/store/:operation', (b,{operation}) => gate.purchase(operation,b.ticket));
     if (website) {
       action('/license/status', () => website.request('product'));
+      action('/license/access', () => website.request('entitlement'));
+      action('/license/feedback', b => website.request('feedback',b));
       action('/license/buy', b => website.request('buy',b.dollars));
       action('/license/delivery', () => website.request('delivery'));
       action('/license/store', () => website.request('store'));

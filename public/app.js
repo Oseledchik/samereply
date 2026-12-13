@@ -6,6 +6,7 @@ import { defaultLanguagePreferences, languages as langs } from './languages.js';
 import { maxIncomingTranslationChars } from './message-limits.js';
 import { createHelpGuide } from './help-guide.js';
 import { createSendDialog } from './send-delay.js';
+import { websiteTools } from './website-tools.js';
 import { activeModal, createCoach, findCue } from './coach.js';
 import { tourSteps, tips } from './tour-content.js';
 import { bindStaticText, getLanguage, getLocale, isInterfaceLanguage, localizedError, setLanguage, t } from './i18n.js';
@@ -658,6 +659,7 @@ const effortLabels = { '':'По умолчанию', none:'Без размышл
   high:'Высокий (High)', xhigh:'Очень высокий (Extra High)', max:'Максимальный (Max)' };
 const desktop = window.dialogDesktop;
 const sendDialog = createSendDialog(api);
+const websiteActions = websiteTools(api,desktop?.macUpdate);
 desktop?.onWindowHidden?.(sendDialog.cancel);
 const welcomeGuide = $('welcome-guide');
 let reviewDemo, reviewSent = false, reviewHadPreview = false, guideBusy = false;
@@ -980,6 +982,7 @@ async function refreshStatus() {
     $('store-settings').hidden = !storeAvailable;
     $('license-settings').hidden = !websiteLicense;
     sendDialog.setWebsite(websiteLicense);
+    websiteActions.enable(websiteLicense);
     $('codex-method').hidden = !!storeAvailable;
     $('about-license').hidden = !websiteLicense;
     if (demo && !reviewDemo) showReviewDemo(demo);
@@ -2551,6 +2554,8 @@ async function flushDrafts() {
 }
 if (desktop) {
   window.saveSameReplyDrafts = flushDrafts;
+  window.prepareSameReplyUpdate = () => websiteActions.canRestart() && !dictation && !composingText &&
+    !composingTranslation && !$('send-delay').open && flushDrafts();
   window.setSameReplyRestoring = restoring => {
     workspaceRestoring = restoring;
     if (!restoring) void flushDrafts();

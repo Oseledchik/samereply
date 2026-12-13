@@ -143,6 +143,7 @@
     <p id="help-error" class="form-error" role="alert" hidden></p>
     <footer class="actions help-footer">
       <span id="help-progress" role="status"></span>
+      <button type="button" class="button" id="feedback-open" hidden>Написать разработчику</button>
       <button type="button" class="button primary" id="help-tour">Открыть подсказки</button>
       <button type="button" class="button" id="help-restart-tour">Начать заново</button>
       <button type="button" class="button quiet" id="help-hide">Скрыть обучение</button>
@@ -166,12 +167,43 @@
       <strong>Сергей Оселедчик</strong>
     </div>
     <form method="dialog" class="actions about-actions">
+      <button type="button" class="button" id="update-check" hidden>Проверить обновления</button>
       <button type="button" class="button primary" id="about-license" hidden>Поддержать разработчика</button>
       <button class="button" autofocus>Закрыть</button>
     </form>
   </section>
 </dialog>
 
+<aside id="update-notice" hidden aria-live="polite">
+  <button type="button" class="button" id="update-open"></button>
+  <button type="button" class="button quiet" id="update-later">Позже</button>
+</aside>
+<dialog id="update-dialog" aria-labelledby="update-title">
+  <section class="simple-form">
+    <h1 id="update-title">Обновления SameReply</h1>
+    <p id="update-status" role="status"></p>
+    <p id="update-notes" hidden></p>
+    <div class="actions">
+      <button type="button" class="button" id="update-close" data-close>Закрыть</button>
+      <button type="button" class="button primary" id="update-install" hidden>Обновить и перезапустить</button>
+    </div>
+  </section>
+</dialog>
+<dialog id="feedback-dialog" aria-labelledby="feedback-title">
+  <form class="simple-form" id="feedback-form">
+    <h1 id="feedback-title">Написать разработчику</h1>
+    <label>Ваш e-mail<input type="email" name="email" maxlength="254" autocomplete="email" required></label>
+    <label>Тема<select name="topic">
+      <option value="question">Вопрос</option><option value="suggestion">Предложение</option>
+      <option value="bug">Ошибка в программе</option><option value="complaint">Жалоба</option>
+    </select></label>
+    <label>Текст обращения<textarea name="message" rows="5" maxlength="3000" required></textarea></label>
+    <p class="license-note">Отправим также версии SameReply и macOS. Не указывайте ключи, пароли и личную переписку.</p>
+    <p id="feedback-result" role="status" hidden></p>
+    <div class="actions"><button type="button" class="button" data-close>Закрыть</button>
+      <button class="button primary" type="submit">Отправить</button></div>
+  </form>
+</dialog>
 <dialog id="delete-dialog" aria-labelledby="delete-title">
   <form class="simple-form" id="delete-form">
     <h1 id="delete-title">Удалить переписку?</h1>
@@ -253,34 +285,43 @@
     </header>
     <div id="delay-offer">
       <p id="delay-detail">SameReply создан инди-разработчиком, чтобы люди могли свободно общаться на разных языках.</p>
-      <p id="delay-terms">Первые 30 сообщений в день отправляются сразу. Затем перед каждой отправкой будет пауза 10 секунд.</p>
+      <p id="delay-terms">Первые 15 сообщений в день отправляются сразу. Затем перед каждой отправкой будет пауза 10 секунд.</p>
       <p id="delay-apple-copy">Если приложение вам полезно, поддержите его развитие. Один платёж навсегда уберёт задержку при отправке сообщений.</p>
       <button type="button" class="button primary" id="delay-buy" disabled></button>
       <div class="setting-actions" id="delay-apple-actions">
         <button type="button" class="button" id="delay-redeem">Использовать код</button>
         <button type="button" class="button" id="delay-restore">Восстановить покупку</button>
       </div>
+      <p id="license-summary" hidden>Активация убирает задержку и открывает обновления из приложения и персональную поддержку.</p>
+      <section id="license-intro" hidden>
+        <button type="button" class="button primary" id="license-choose"><span>Убрать задержку</span> · <span>от $5</span></button>
+        <span class="license-note">Один раз, без подписки</span>
+      </section>
       <section id="license-options" hidden>
-        <p>Вы поддерживаете Сергея Оселедчика, разработчика SameReply. Любая сумма убирает задержку для одной установки.</p>
-        <p class="license-note">Без переноса и восстановления после удаления данных. Обновления сохраняют активацию.</p>
-        <p class="license-note">Войдите в Tribute через Telegram, не через почту. Итог с учётом сбора покажет Tribute.</p>
-        <div id="license-prices">
-          <button type="button" class="button primary" data-usd="5">$5</button>
-          <button type="button" class="button primary" data-usd="10">$10</button>
-          <button type="button" class="button primary" data-usd="20">$20</button>
+        <p id="license-benefit">Переписка и критические исправления доступны бесплатно. Активация убирает задержку, открывает все обновления из приложения и персональную поддержку.</p>
+        <p>Чтобы убрать паузу, достаточно $5. Если хотите поддержать меня чуть больше, буду благодарен. Условия лицензии от суммы не зависят.</p>
+        <div id="license-prices" role="group" aria-label="Сумма в долларах США">
+          <button type="button" class="button" data-usd="5">$5</button>
+          <button type="button" class="button" data-usd="10">$10</button>
+          <button type="button" class="button" data-usd="20">$20</button>
         </div>
+        <p class="license-note">Войдите в Tribute через Telegram, не через почту, чтобы получить ключ. Итоговую сумму со сбором Tribute покажет до оплаты.</p>
+        <p class="license-note">После оплаты откройте бота SameReply в том же аккаунте Telegram, получите ключ и введите его в настройках программы.</p>
+        <p class="license-note">Обновления сохраняют активацию. Перенести её или восстановить после удаления данных нельзя. Тарифы ИИ оплачиваются отдельно.</p>
+        <p id="license-refund">Один ключ на одну установку. После активации возврат средств не предусмотрен, за исключением случаев, установленных законодательством.</p>
+        <button type="button" class="button primary" id="license-checkout" aria-describedby="license-benefit license-refund"></button>
       </section>
       <button type="button" class="button" id="license-store" hidden>Версия в Mac App Store</button>
-      <button type="button" class="button" id="license-enter" hidden>У меня есть ключ</button>
-      <button type="button" class="button" id="license-delivery" hidden>Получить ключ в Telegram</button>
+      <button type="button" class="button" id="license-enter" hidden>Ввести ключ или промокод</button>
       <form id="license-form" hidden autocomplete="off">
-        <label>Ключ лицензии SameReply
-          <input id="license-key" type="password" autocomplete="off" spellcheck="false" required maxlength="512">
-        </label>
+        <label for="license-key">Уже есть ключ или промокод?</label>
+        <input id="license-key" type="password" placeholder="Введите ключ или промокод…" autocomplete="off" spellcheck="false" required maxlength="512">
         <button type="submit" class="button primary">Активировать</button>
       </form>
+      <button type="button" class="button" id="license-delivery" hidden>Получить ключ в Telegram</button>
     </div>
     <p id="license-draft" hidden>Отправка отменена. Черновик сохранён.</p>
+    <a id="license-help" target="_blank" rel="noopener noreferrer" hidden>Оплата, активация и конфиденциальность</a>
     <p role="status" id="delay-store-status" hidden></p>
     <footer id="delay-footer">
       <p id="delay-count" role="timer"></p>
@@ -359,7 +400,7 @@
     </section>
     <section class="setting" id="license-settings" hidden>
       <h2>Лицензия SameReply</h2>
-      <button type="button" class="button" id="license-open">Remove Send Delay</button>
+      <button type="button" class="button" id="license-open">Ключ или промокод</button>
     </section>
     <section class="setting"><h2>Агент-переводчик</h2><p id="translation-status" role="status"></p>
       <p id="translation-help">Переводчику передаётся текст сообщения. Отправляешь его только ты.</p>

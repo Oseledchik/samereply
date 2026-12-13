@@ -1,4 +1,6 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu, safeStorage, session, shell } from 'electron';
+import { app, autoUpdater, BrowserWindow, dialog, ipcMain, Menu, safeStorage, session, shell } from 'electron';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import { randomBytes } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { realpathSync } from 'node:fs';
@@ -8,6 +10,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { startDialog } from './server.mjs';
 import { createWebsiteLicense } from './website-license.mjs';
+import { createMacUpdates } from './mac-updates.mjs';
 import { exportWorkspace, prepareWorkspace, restoreWorkspace, workspaceFile } from './workspace.mjs';
 import { isInterfaceLanguage, translate } from './public/i18n.js';
 import packageInfo from './package.json' with { type:'json' };
@@ -40,6 +43,16 @@ const codec = {
   open(value) { verifyStorage(); return safeStorage.decryptString(value); },
 };
 let runtime, window, partition, demoWindow, demoRuntime, websiteLicense, busy = false, exiting = false, quit = false;
+const directMac = !appStore && !testRoot && !packageInfo.devBuild && app.isPackaged &&
+  process.platform === 'darwin' && process.arch === 'arm64';
+const updates = directMac ? createMacUpdates({
+  current:packageInfo.version, native:autoUpdater,
+  access:async () => (await websiteLicense.request('entitlement')).owned,
+  verifyApp:() => promisify(execFile)('/usr/bin/codesign',[
+    '--verify','--strict','-R=anchor apple generic and identifier "app.samereply.desktop" and certificate leaf[field.1.2.840.113635.100.6.1.13] exists',
+    join(dirname(process.execPath),'../..'),
+  ],{timeout:30000}),
+}) : undefined;
 const label = key => translate(runtime?.locale() || 'ru',key);
 const appName = packageInfo.productName;
 function applePurchases() {
@@ -84,6 +97,7 @@ function installAppMenu() {
 async function start(port = testRoot || appStore ? 0 : 4318) {
   if (!appStore) websiteLicense ??= createWebsiteLicense({
     directory:join(app.getPath('userData'),'Licenses'), codec,
+    version:packageInfo.version, os:process.getSystemVersion(),
     ...(testRoot && {http:async () => new Response(null,{status:404})}),
     openCheckout:url => shell.openExternal(url),
   });
@@ -112,7 +126,7 @@ function installWindow() {
   window = new BrowserWindow({
     width:1200, height:820, minWidth:430, minHeight:475, show:false, title:appName,
     fullscreenable:false,
-    webPreferences:{ ...preferences, preload:local('./desktop-preload.cjs'), additionalArguments:appStore ? ['--samereply-review-demo'] : [] },
+    webPreferences:{ ...preferences, preload:local('./desktop-preload.cjs'), additionalArguments:appStore ? ['--samereply-review-demo'] : updates ? ['--samereply-updates'] : [] },
   });
   window.webContents.on('will-navigate', event => event.preventDefault());
   window.webContents.setWindowOpenHandler(({ url }) => {
@@ -170,9 +184,23 @@ async function openDemo(mode) {
 }
 
 function actions() {
-  const action = (name,run) => ipcMain.handle('workspace:'+name, async (event,...args) => {
+  const trusted = event => {
     if (event.sender !== window?.webContents || event.senderFrame !== window.webContents.mainFrame ||
         new URL(event.senderFrame.url).origin !== runtime?.origin) throw new Error('Недоступно вне окна SameReply.');
+  };
+  if (updates) ipcMain.handle('mac:update',async (event,operation,version) => {
+    trusted(event);
+    if (operation === 'startup') return updates.startup();
+    if (operation === 'check') return updates.check();
+    if (operation !== 'install' || exiting || busy) return {status:'blocked'};
+    const result = await updates.prepare(version);
+    if (result.status !== 'ready') return result;
+    if (exiting || busy || demoWindow || !window?.isVisible()) return {status:'blocked'};
+    exiting = true;
+    return quitAfterDrafts(true);
+  });
+  const action = (name,run) => ipcMain.handle('workspace:'+name, async (event,...args) => {
+    trusted(event);
     if (busy || exiting) return;
     busy = true;
     try { return await run(...args); }
@@ -225,15 +253,17 @@ function actions() {
   });
 }
 
-async function quitAfterDrafts() {
+async function quitAfterDrafts(upgrading = false) {
   const cancelQuit = () => {
     runtime?.resumeSending();
     exiting = false;
     showWindow();
+    return {status:'blocked'};
   };
   const sending = runtime?.pauseSending();
   let quitWithoutConfirmation = false;
   if (sending && !await Promise.race([sending.then(() => true),delay(8_000,false,{ref:false})])) {
+    if (upgrading) return cancelQuit();
     window?.show();
     const { response } = await dialog.showMessageBox(window,{
       type:'warning', buttons:[label('Продолжить ждать'),label('Выйти сейчас')], cancelId:0, defaultId:0,
@@ -247,10 +277,11 @@ async function quitAfterDrafts() {
     window.hide();
     // Save from the live window before disconnecting it from the local server.
     const saved = await Promise.race([
-      window.webContents.executeJavaScript('window.saveSameReplyDrafts?.() ?? true').catch(() => false),
+      window.webContents.executeJavaScript(upgrading ? 'window.prepareSameReplyUpdate?.() ?? false' : 'window.saveSameReplyDrafts?.() ?? true').catch(() => false),
       delay(10_000, false, { ref:false }),
     ]);
     if (!saved) {
+      if (upgrading) return cancelQuit();
       window.show();
       const { response } = await dialog.showMessageBox(window, {
         type:'warning', buttons:[label('Отмена'),label('Выйти без сохранения')], cancelId:0, defaultId:0,
@@ -262,7 +293,24 @@ async function quitAfterDrafts() {
   }
   // The user chose not to wait; record uncertainty before exiting a stalled transport.
   if (quitWithoutConfirmation && runtime.markUnconfirmedSends()) return app.exit(0);
-  try { await Promise.all([runtime?.stop(),demoRuntime?.stop()]); }
+  const stop = () => Promise.all([runtime?.stop(),demoRuntime?.stop()]);
+  if (upgrading) {
+    const errorMessage = label('Не удалось обновить SameReply. Повторите попытку позже.');
+    try {
+      await updates.install(async () => {
+        await stop();
+        quit = true;
+      });
+    } catch {
+      // Some transports may already be closed. Never resume a partially stopped runtime.
+      dialog.showErrorBox(appName,errorMessage);
+      quit = true;
+      app.relaunch();
+      app.quit();
+    }
+    return;
+  }
+  try { await stop(); }
   finally { quit = true; app.quit(); }
 }
 

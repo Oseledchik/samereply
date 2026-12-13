@@ -23,7 +23,7 @@ export function createSendGate(store, { request, today, clock = () => performanc
         return;
       }
       waiting = undefined;
-      if (count() < 30 || (await call('access')).owned === true) return;
+      if (count() < 15 || (await call('access')).owned === true) return;
       if (shopping) throw fail(409,'Дождись ответа App Store.');
       waiting = { id:row.id, revision:row.revision, key:randomUUID(), deadline:clock()+10_000 };
       return describe(waiting);
