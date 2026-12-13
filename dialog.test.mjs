@@ -22,6 +22,7 @@ import { applyWhatsAppReceipts, createWhatsApp, downloadAttachment, incomingMess
 import { exportWorkspace, prepareWorkspace, restoreWorkspace, workspaceFile } from './workspace.mjs';
 import { messageAge } from './public/chat-time.js';
 import { languages } from './public/languages.js';
+import { externalMethods } from './public/providers.js';
 import { maxIncomingTranslationChars } from './public/message-limits.js';
 
 const waitForTranslation = (page,text) =>
@@ -2076,6 +2077,41 @@ test('translator readiness requires credentials, not just a saved model; no fall
     assert.equal((await f.call('/status')).translatorReady,false,id);
   }
   assert.equal(f.requests.length,0);
+});
+
+test('a new adapter inherits consent, automatic incoming translation, draft context and chat lock', async t => {
+  const calls = [];
+  const method = ['future-api',{name:'Test',adapter:'futureApi',kind:'key'}];
+  externalMethods.push(method);
+  t.after(() => externalMethods.splice(externalMethods.indexOf(method),1));
+  let selected;
+  const f = await fixture(t,{createKeys:() => ({futureApi:{
+    status:() => selected, hasKey:() => true,
+    finish() { selected = {model:'example'}; },
+    async translate(text,from,to,context) {
+      calls.push({text,from,to,context});
+      return to === 'es' ? 'Hola' : 'Всё хорошо!';
+    },
+  }})});
+  await f.call('/translation/future-api/finish',{},403);
+  assert.equal(selected,undefined);
+  await f.call('/translation/future-api/finish',{allowTextSharing:true});
+  assert.equal((await f.call('/status')).translatorReady,true);
+  const c = await f.call('/contacts',{number:inbound.number,left_lang:'ru',right_lang:'es'});
+  f.hooks.onMessage(inbound);
+  await f.waitForIncoming();
+  const draft = await f.call('/contacts/'+c.id+'/draft',{text:'Привет'});
+  const preview = await f.call('/drafts/'+draft.id+'/translate',{revision:draft.revision});
+  assert.equal(preview.right_text,'Hola');
+  assert.deepEqual(calls.map(({text,from,to}) => [text,from,to]),[
+    [inbound.body,'es','ru'],['Привет','ru','es']]);
+  assert.equal(calls[1].context.history.at(-1).text,inbound.body);
+  await f.call('/contacts/'+c.id+'/ai-lock',{locked:true});
+  f.hooks.onMessage({...inbound,providerId:'private',body:'Privado'});
+  await f.waitForIncoming();
+  assert.equal(calls.length,2);
+  assert.equal(f.requests.length,0);
+  assert.equal(f.sent.length,0);
 });
 
 test('translator queue prioritizes a draft, cancels pending work and rejects late results after off', async t => {
