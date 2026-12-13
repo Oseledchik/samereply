@@ -347,7 +347,7 @@
     <p>Для контекста переводчик может получить до трёх последних сообщений и то, на которое ты отвечаешь. Сообщения из-под замочка в контекст не попадают.</p>
     <p>Закрой замочек в шапке чата, чтобы не передавать новые сообщения и черновики ИИ. Ответы уйдут без перевода. Нажми ещё раз, чтобы вернуть перевод. Уже переданный текст отозвать нельзя.</p>
     <p>Чтобы остановить передачу текста, выбери «Управление подключениями» → «Выключить перевод». Удали ненужные переписки и резервные копии отдельно. У каждого сервиса свои сроки хранения данных.</p>
-    <p>Покупку и коды обрабатывает Apple. SameReply проверяет право на покупку и не получает данные банковской карты.</p>
+    <p id="privacy-apple" hidden>Покупку и коды обрабатывает Apple. SameReply проверяет право на покупку и не получает данные банковской карты.</p>
   </div>
 </dialog>
 <dialog id="settings" aria-labelledby="settings-title">
@@ -425,6 +425,14 @@
       </details>
       <details id="codex-method">
       <summary>Через установленный Codex</summary>
+      <div id="codex-consent">
+        <p>Входящие, подписи и черновики переводятся автоматически. Для контекста используются до трёх последних сообщений и то, на которое ты отвечаешь. Замок отключает ИИ в чате.</p>
+        <div class="setting-actions">
+          <button type="button" class="button" data-translation-terms>Условия перевода</button>
+          <a class="button" data-policy target="_blank" rel="noopener noreferrer">Политика конфиденциальности</a>
+        </div>
+        <label><input type="checkbox" id="codex-share"><span id="codex-share-text"></span></label>
+      </div>
       <div class="setting-actions"><button id="translation-device" class="button primary" type="button">Войти в ChatGPT по коду</button>
       <button id="translation-connect" class="button" type="button" aria-describedby="translation-help">Использовать вход Codex на компьютере</button>
       <button id="translation-stop" class="button" type="button" hidden>Отключить перевод</button>
@@ -542,9 +550,12 @@
       <p><strong>✓ Проверка прошла</strong></p>
       <p id="openai-summary"></p>
       <p id="openai-report" role="status"></p>
-      <p>Входящие сообщения и черновики во время набора автоматически передаются переводчику. Сами файлы не передаются.</p>
-      <p>Для контекста переводчик может получить до трёх последних сообщений и то, на которое ты отвечаешь. Сообщения из-под замочка в контекст не попадают.</p>
-      <label id="ai-consent" hidden><input type="checkbox" id="ai-share"> <span id="ai-share-text"></span></label>
+      <p>Входящие, подписи и черновики переводятся автоматически. Для контекста используются до трёх последних сообщений и то, на которое ты отвечаешь. Замок отключает ИИ в чате.</p>
+      <div class="setting-actions">
+        <button type="button" class="button" data-translation-terms>Условия перевода</button>
+        <a class="button" data-policy target="_blank" rel="noopener noreferrer">Политика конфиденциальности</a>
+      </div>
+      <label id="ai-consent"><input type="checkbox" id="ai-share"> <span id="ai-share-text"></span></label>
       <p id="openai-result-hint">Нажми «Готово», чтобы использовать эти настройки.</p>
     </section>
     <section class="ai-result" id="openai-tour-review" hidden>

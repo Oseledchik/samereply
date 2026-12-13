@@ -68,12 +68,6 @@ export const tips = {
     'Elegí el modelo y, si está disponible, el nivel de razonamiento. Probá la traducción.',
     'Escolha o modelo e, se disponível, o nível de raciocínio. Teste a tradução.',
     'Choisissez le modèle et, si possible, le niveau de raisonnement. Testez la traduction.']),
-  result: localized([
-    'Проверь результат. Нажми «Готово», чтобы сохранить настройки.',
-    'Check the result. Click Done to save your settings.',
-    'Revisá el resultado. Tocá «Listo» para guardar los ajustes.',
-    'Confira o resultado. Clique em «Concluir» para salvar.',
-    'Vérifiez le résultat. Cliquez sur « Terminer » pour enregistrer les réglages.']),
   consent: localized([
     'Проверь результат и условия передачи текста. Подтверди согласие, только если они тебя устраивают.',
     'Review the result and how text is shared. Confirm only if you agree.',

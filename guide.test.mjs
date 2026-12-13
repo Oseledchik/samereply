@@ -348,6 +348,7 @@ test('Mac tour walks through every step, dismisses unused windows and preserves 
   await wizard.locator('#openai-next').click();
   await step(4);
   await wizard.getByText('✓ Test passed',{exact:true}).waitFor();
+  await wizard.locator('#ai-share').check();
   await next('Done');
   await wizard.waitFor({state:'hidden'});
   await board.locator('#translator-badge').getByText('Gemini Test · High').waitFor();
@@ -585,11 +586,18 @@ for (const locale of Object.keys(interfaceLanguages)) {
       const wizard = board.locator('#openai-dialog[open]');
       // A local test service lets us reach 3 and 4 even when we skip saving the connection.
       await wizard.locator('#antigravity-method input').check();
-      for (const key of ['provider','signIn','model','result']) {
+      for (const key of ['provider','signIn','model','consent']) {
         await wizard.locator('#openai-tour-hint').getByText(tips[key][locale],{exact:true}).waitFor();
         if (key === 'model') await wizard.locator('#openai-model').selectOption('gemini-test');
-        if (key === 'result') await wizard.locator('#openai-result').waitFor();
-        const button = key === 'result' && !connected ? 'openai-tour-skip' : 'openai-next';
+        if (key === 'consent') {
+          const result = wizard.locator('#openai-result');
+          await result.waitFor();
+          assert.equal(await result.locator('[data-policy]').getAttribute('href'),
+            'https://samereply.impria.app/'+(locale==='en'?'':locale+'/')+'privacy');
+          assert.equal(await wizard.locator('#openai-next').isDisabled(),true);
+          if (connected) await wizard.locator('#ai-share').check();
+        }
+        const button = key === 'consent' && !connected ? 'openai-tour-skip' : 'openai-next';
         assert.ok(await wizard.locator('#'+button).evaluate(el => {
           const rect = el.getBoundingClientRect();
           return rect.top >= 0 && rect.bottom <= innerHeight && rect.right <= innerWidth;

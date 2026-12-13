@@ -142,6 +142,25 @@ function dialogButton(id, dialog, prepare = () => {}) {
 for (const node of document.querySelectorAll('[data-close]')) node.onclick = () => node.closest('dialog').close();
 dialogButton('about-open','about-dialog');
 dialogButton('privacy-open','privacy-dialog');
+for (const button of document.querySelectorAll('[data-translation-terms]')) button.onclick = () => $('privacy-dialog').showModal();
+const sharingLabel = recipient => t('Принимаю условия перевода и политику конфиденциальности. Разрешаю передавать текст сервису {0}.',recipient);
+const codexShare = $('codex-share');
+function updateConsent() {
+  const lang = getLanguage();
+  for (const link of document.querySelectorAll('[data-policy]'))
+    link.href = 'https://samereply.impria.app/' + (lang === 'en' ? '' : lang+'/') + 'privacy';
+  $('codex-share-text').textContent = sharingLabel('OpenAI');
+}
+function setCodexButtons() {
+  $('translation-connect').disabled = $('translation-device').disabled = !codexShare.checked;
+}
+codexShare.onchange = setCodexButtons;
+function resetCodexConsent() {
+  codexShare.checked = false;
+  setCodexButtons();
+}
+updateConsent();
+resetCodexConsent();
 
 const exits = $('exits');
 // Keep the pressed card in the DOM until dragstart takes over or the click ends.
@@ -1008,6 +1027,7 @@ async function refreshStatus() {
       ...(mode && { ...external[mode]?.selection,mode }) } : undefined;
     if (version !== statusVersion) return nextState;
     $('store-settings').hidden = !storeAvailable;
+    $('privacy-apple').hidden = !storeAvailable;
     $('license-settings').hidden = !websiteLicense;
     sendDialog.setWebsite(websiteLicense);
     websiteActions.enable(websiteLicense);
@@ -1073,6 +1093,7 @@ async function refreshStatus() {
       ? codexLogin.source === 'device' ? t('Codex подключён через ChatGPT по коду') : t('Codex использует вход на этом компьютере')
       : t('Перевод не подключён');
     const waiting = ['starting','pending'].includes(codexLogin.state);
+    $('codex-consent').hidden = waiting;
     $('translation-connect').hidden = waiting || (codexIsActive && codexLogin.source !== 'device');
     $('translation-device').hidden = waiting || (codexIsActive && codexLogin.source === 'device');
     $('translation-stop').hidden = !codexIsActive;
@@ -1116,8 +1137,7 @@ function setupError(error) {
 }
 function setupHint(step) {
   if (step === 1 && hasConnection()) return tip('alreadyIn');
-  if (step === 3 && !$('store-settings').hidden) return tip('consent');
-  return tip(['provider',isKeyMode(aiMode) ? 'key' : 'signIn','model','result'][step]);
+  return tip(['provider',isKeyMode(aiMode) ? 'key' : 'signIn','model','consent'][step]);
 }
 function showAIStep(step) {
   aiStep = step;
@@ -1192,13 +1212,9 @@ function showAIStep(step) {
   }
   if (step === 3) {
     aiNext.textContent = t('Готово');
-    $('ai-consent').hidden = $('store-settings').hidden;
     aiShare.checked = false;
-    if (!$('ai-consent').hidden) {
-      const recipient = agentNames[aiMode] || keyNames[aiMode] || 'OpenAI';
-      $('ai-share-text').textContent = t('Разрешаю передавать {0} текст для перевода, включая входящие, сообщения групп, подписи и черновики во время набора.', recipient);
-      aiNext.disabled = true;
-    }
+    $('ai-share-text').textContent = sharingLabel(agentNames[aiMode] || keyNames[aiMode] || 'OpenAI');
+    aiNext.disabled = true;
   }
   title.focus();
 }
@@ -1432,7 +1448,10 @@ if (new URLSearchParams(location.search).get('ai') === '1') {
 }
 
 for (const [id, verb] of [['translation-device','start'], ['translation-cancel','cancel']]) {
-  $(id).onclick = () => void execute($(id), async () => { await api(`/translation/device/${verb}`, {}); await refreshStatus(); }, formError(settings));
+  $(id).onclick = () => void execute($(id), async () => {
+    await api(`/translation/device/${verb}`, {allowTextSharing:codexShare.checked});
+    await refreshStatus();
+  }, formError(settings)).finally(resetCodexConsent);
 }
 const emailForm = $('email-form');
 const mailProviders = [
@@ -1649,10 +1668,10 @@ waImportForm.onsubmit = e => {
 };
 for (const [id, verb] of [['translation-connect','connect'], ['translation-stop','disconnect']]) {
   $(id).onclick = () => void execute($(id), async () => {
-    await api(`/translation/${verb}`, {});
+    await api(`/translation/${verb}`, {allowTextSharing:codexShare.checked});
     await refreshStatus();
     $(verb === 'connect' ? 'translation-stop' : 'translation-device').focus();
-  }, formError(settings));
+  }, formError(settings)).finally(resetCodexConsent);
 }
 
 function updateLanes(selected) {
@@ -2899,6 +2918,7 @@ function applyInterface(locale) {
   interfaceSelect.value = welcomeLanguage.value = locale;
   if (!changed) return;
   updateStaticText();
+  updateConsent();
   helpGuide.refreshLanguage();
   if (tourActive) presentTour();
   if (!$('openai-tour-hint').hidden) $('openai-tour-hint').textContent = setupHint(aiStep);

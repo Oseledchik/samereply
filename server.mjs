@@ -71,8 +71,11 @@ export function createApp(options) {
     store.setSetting('external_translation',provider);
     queue.cancel(changedTranslator());
   };
+  function requireSharing(body) {
+    if (body.allowTextSharing !== true) throw fail(403,'Подтверди передачу текста переводчику.');
+  }
   function activate(engine, provider, body) {
-    if (apple && body.allowTextSharing !== true) throw fail(403,'Подтверди передачу текста переводчику.');
+    requireSharing(body);
     engine.finish(body.token);
     selectProvider(provider);
   }
@@ -543,12 +546,17 @@ export function createApp(options) {
     return mail.recover(b);
   });
   if (translation && !apple) {
-    action('/translation/connect', async () => { await translation.connect(); direct?.deactivate(); selectProvider(''); });
+    action('/translation/connect', async b => {
+      requireSharing(b);
+      await translation.connect();
+      direct?.deactivate();
+      selectProvider('');
+    });
     action('/translation/disconnect', () => {
       if (translatorSelection().engine === translation) queue.cancel(changedTranslator());
       translation.disconnect();
     });
-    action('/translation/device/start', () => translation.startDevice());
+    action('/translation/device/start', b => { requireSharing(b); translation.startDevice(); });
     action('/translation/device/cancel', () => translation.cancelDevice());
   }
   if (direct) {

@@ -579,10 +579,14 @@ test('Chrome: direct download sends the 16th after ten seconds, cancels the 17th
   assert.equal(f.sent.at(-1).body,'17');
 });
 
-test('Mac App Store: reject activation without consent, including a direct finish request', async t => {
+for (const storeKit of [undefined,{}]) test((storeKit ? 'Mac App Store' : 'Desktop')+': reject activation without consent, including a direct finish request', async t => {
   const model = openAIFixture(t);
-  const f = await fixture(t,{ ...model,storeKit:{} });
+  const f = await fixture(t,{ ...model,storeKit });
   f.store.setCodexConfigured(false);
+  if (!storeKit) {
+    await f.call('/translation/connect',{},403);
+    await f.call('/translation/device/start',{allowTextSharing:'true'},403);
+  }
   await f.call(directPath+'/key',{key:apiKey});
   const {token} = await f.call(directPath+'/test',{mode:'api',model:'gpt-api'});
   for (const allowTextSharing of [undefined,false,'true']) {
@@ -1319,7 +1323,7 @@ test('restoring a legacy workspace never activates its OpenAI API key or replace
   const f = await fixture(t,{...openai,database});
   await f.call(directPath+'/key',{key:apiKey});
   const trial = await f.call(directPath+'/test',{mode:'api',model:'gpt-api',effort:''});
-  await f.call(directPath+'/finish',{token:trial.token});
+  await f.call(directPath+'/finish',{allowTextSharing:true,token:trial.token});
   const archive = join(profile,'legacy.dialog-backup');
   await exportWorkspace(profile,archive);
   const old = new DatabaseSync(archive);
@@ -1330,7 +1334,7 @@ test('restoring a legacy workspace never activates its OpenAI API key or replace
   await connectPlan(f);
   const plan = {mode:'chatgpt',model:'gpt-6-luna',effort:'medium'};
   const checked = await f.call(directPath+'/test',plan);
-  await f.call(directPath+'/finish',{token:checked.token});
+  await f.call(directPath+'/finish',{allowTextSharing:true,token:checked.token});
   const callCount = openai.requests.length;
   await f.stop();
   await restoreWorkspace(profile,archive);
@@ -1378,9 +1382,9 @@ test('direct ChatGPT authorization, model selection, bidirectional translation a
   assert.equal(model.requests.length,0);
   const check = await f.call(directPath + '/test',{ mode:'chatgpt',model:'gpt-6-luna',effort:'low' });
   assert.equal((await f.call('/status')).openai.mode,'');
-  await f.call(directPath + '/finish',{ token:'not-the-verified-setup' },409);
-  await f.call(directPath + '/finish',{ token:check.token });
-  await f.call(directPath + '/finish',{ token:check.token },409);
+  await f.call(directPath + '/finish',{allowTextSharing:true, token:'not-the-verified-setup' },409);
+  await f.call(directPath + '/finish',{allowTextSharing:true, token:check.token });
+  await f.call(directPath + '/finish',{allowTextSharing:true, token:check.token },409);
   const c = await f.call('/contacts',{ number:inbound.number });
   const draft = await f.call(`/contacts/${c.id}/draft`,{ text:'Не меняй договор № 14' });
   await f.call(`/drafts/${draft.id}/translate`,{ revision:draft.revision });
@@ -1425,13 +1429,13 @@ test('denied plan scope cannot call models; the API key requires a complete tria
   const trial = await f.call(directPath + '/test',{ mode:'api',model:'gpt-api' });
   assert.equal(trial.text,'Hola, ¿cómo estás?');
   assert.equal((await f.call('/status')).openai.mode,'');
-  await f.call(directPath + '/finish',{ token:trial.token });
+  await f.call(directPath + '/finish',{allowTextSharing:true, token:trial.token });
   assert.equal((await f.call('/status')).openai.mode,'api');
   model.controls.failure = 401;
   const keyError = await f.call(directPath + '/test',{ mode:'api',model:'gpt-api' },401);
   assert.equal(keyError.error,'OpenAI не принял API-ключ.');
   assert.equal((await f.call('/status')).openai.chatgptReconnect,'');
-  await f.call('/translation/connect',{});
+  await f.call('/translation/connect',{allowTextSharing:true});
   assert.equal((await f.call('/status')).openai.mode,'');
 });
 
@@ -1569,12 +1573,17 @@ test('Chrome: official sign-in returns to model picker; test enables chosen plan
   await dialog.getByRole('button',{ name:'Проверить', exact:true }).click();
   await dialog.getByRole('heading',{ name:'Переводчик настроен' }).waitFor();
   assert.equal((await f.call('/status')).openai.mode,'');
+  assert.equal(await dialog.locator('#openai-next').isDisabled(),true);
+  await dialog.locator('[data-translation-terms]').click();
+  await page.locator('#privacy-dialog [data-close]').click();
+  assert.equal(await dialog.locator('#ai-share').isChecked(),false);
   await dialog.getByRole('button',{ name:'Назад' }).click();
   assert.equal(await dialog.getByLabel('Уровень размышления').inputValue(),'high');
   assert.equal(await dialog.getByRole('button',{ name:'Готово' }).isVisible(),false);
   await dialog.getByLabel('Уровень размышления').selectOption('low');
   await dialog.getByRole('button',{ name:'Проверить', exact:true }).click();
   await dialog.getByRole('heading',{ name:'Переводчик настроен' }).waitFor();
+  await dialog.locator('#ai-share').check();
   await dialog.getByRole('button',{ name:'Готово' }).click();
   await page.locator('#translator-indicator').getByText('gpt-6-luna · Низкий',{exact:true}).waitFor();
   assert.equal(await page.locator('#translator-indicator').getAttribute('title'),'ChatGPT · gpt-6-luna · Низкий (Low)');
@@ -1592,6 +1601,7 @@ test('Chrome: official sign-in returns to model picker; test enables chosen plan
   assert.ok(await dialog.getByLabel('Уровень размышления').isDisabled());
   await dialog.getByRole('button',{ name:'Проверить', exact:true }).click();
   await dialog.getByRole('heading',{ name:'Переводчик настроен' }).waitFor();
+  await dialog.locator('#ai-share').check();
   await dialog.getByRole('button',{ name:'Готово' }).click();
   await page.locator('#translator-indicator').getByText('gpt-api · По умолчанию').waitFor();
   assert.equal((await f.call('/status')).openai.mode,'api');
@@ -1666,11 +1676,11 @@ test('Antigravity translates concurrent incoming texts and voice without a paid 
   assert.match((await f.call(path+'/models',{},403)).error,/личный аккаунт Google/);
   agy.flags.signedIn = true;
   assert.equal((await f.call(path+'/models',{})).models[1].id,'gemini-choice');
-  await f.call(path+'/finish',{token:'no-test'},409);
+  await f.call(path+'/finish',{allowTextSharing:true,token:'no-test'},409);
   const selection = { model:'gemini-choice',effort:'high' };
   const checked = await f.call(path+'/test',selection);
   assert.equal((await f.call('/status')).antigravity.selection,null);
-  await f.call(path+'/finish',{token:checked.token});
+  await f.call(path+'/finish',{allowTextSharing:true,token:checked.token});
   assert.deepEqual((await f.call('/status')).antigravity.selection,{...selection,name:'Gemini Choice'});
   const contact = await f.call('/contacts',{number:inbound.number});
   const draft = await f.call(`/contacts/${contact.id}/draft`,{text:'Привет https://example.com/a'});
@@ -1747,6 +1757,7 @@ test('Chrome: Google sign-in, thinking, automatic preview and explicit send of t
   await dialog.getByLabel('Уровень размышления').selectOption('high');
   await dialog.getByRole('button',{name:'Проверить',exact:true}).click();
   await dialog.getByText('✓ Проверка прошла').waitFor();
+  await dialog.locator('#ai-share').check();
   await dialog.getByRole('button',{name:'Готово'}).click();
   await page.locator('#translator-indicator').getByText('Gemini Choice · Высокий',{exact:true}).waitFor();
   await page.reload();
@@ -1843,9 +1854,9 @@ test('provider settings survive restart and switching between ChatGPT, Claude, a
   claude.flags.apiKey = false;
   await f.call(path+'/test',{model:'haiku',effort:'high'},409);
   const trial = await f.call(path+'/test',{model:'sonnet',effort:'high'});
-  await f.call(path+'/finish',{token:trial.token});
+  await f.call(path+'/finish',{allowTextSharing:true,token:trial.token});
   const agyTrial = await f.call('/translation/antigravity/test',{model:'gemini-choice',effort:'low'});
-  await f.call('/translation/antigravity/finish',{token:agyTrial.token});
+  await f.call('/translation/antigravity/finish',{allowTextSharing:true,token:agyTrial.token});
   await f.stop();
   const reopened = await fixture(t,options);
   t.after(() => reopened.stop());
@@ -1855,7 +1866,7 @@ test('provider settings survive restart and switching between ChatGPT, Claude, a
   assert.deepEqual(status.claude.selection,{model:'sonnet',name:'Sonnet',effort:'high'});
   for (const [key,value] of Object.entries(directTerms)) assert.equal(status.openai[key],value);
   const confirm = await reopened.call(path+'/test',status.claude.selection);
-  await reopened.call(path+'/finish',{token:confirm.token});
+  await reopened.call(path+'/finish',{allowTextSharing:true,token:confirm.token});
   const mailbox = await reopened.call('/contacts',{email:'ana@example.com'});
   reopened.emailHooks.onMessage({email:mailbox.email,body:'¿Todo bien?',providerId:'mail-first'});
   await reopened.waitForIncoming();
@@ -1893,6 +1904,7 @@ test('Chrome: Claude subscription sign-in is in settings and restores the chosen
   await model.selectOption('sonnet');
   await effort.selectOption('high');
   await dialog.getByRole('button',{name:'Проверить',exact:true}).click();
+  await dialog.locator('#ai-share').check();
   await dialog.getByRole('button',{name:'Готово'}).click();
   const badge = page.locator('#translator-indicator');
   await badge.getByText('Sonnet · Высокий',{exact:true}).waitFor();
@@ -1970,11 +1982,11 @@ test('Claude and Gemini API keys stay scoped, persist, and activate only after a
   assert.deepEqual(g.models.map(m => m.id),['gemini-4-neon','gemini-2.5-flash']);
   assert.equal((await f.call('/status')).externalProvider,'');
   assert.equal(api.calls.length,0);
-  await f.call(claude+'/finish',{token:'bogus'},409);
+  await f.call(claude+'/finish',{allowTextSharing:true,token:'bogus'},409);
   await f.call(claude+'/test',{model:'claude-haiku',effort:'high'},409);
   const trial = await f.call(claude+'/test',{model:'claude-sonnet',effort:'high'});
   assert.equal((await f.call('/status')).externalProvider,'');
-  await f.call(claude+'/finish',{token:trial.token});
+  await f.call(claude+'/finish',{allowTextSharing:true,token:trial.token});
   const contact = await f.call('/contacts',{number:inbound.number});
   const draftPath = `/contacts/${contact.id}/draft`;
   const draft = await f.call(draftPath,{text:'Привет https://example.com/a'});
@@ -1987,7 +1999,7 @@ test('Claude and Gemini API keys stay scoped, persist, and activate only after a
   assert.equal(last.body.thinking.type,'adaptive');
   assert.doesNotMatch(last.input.message,/example\.com/);
   const next = await f.call(gemini+'/test',{model:'gemini-4-neon',effort:'xhigh'});
-  await f.call(gemini+'/finish',{token:next.token});
+  await f.call(gemini+'/finish',{allowTextSharing:true,token:next.token});
   const edited = await f.call(draftPath,{text:draft.left_text,previous:{id:draft.id,revision:translated.revision}});
   await f.call(endpoint,{revision:edited.revision,provider:'claude-api'},409);
   assert.equal((await f.call(endpoint,{revision:edited.revision,provider:'gemini-api'})).right_text,'Gemini https://example.com/a');
@@ -2037,6 +2049,7 @@ test('Chrome: choose an API provider, model and thinking, then restore them afte
   await model.selectOption('gemini-4-neon');
   await effort.selectOption('xhigh');
   await dialog.getByRole('button',{name:'Проверить',exact:true}).click();
+  await dialog.locator('#ai-share').check();
   await dialog.getByRole('button',{name:'Готово'}).click();
   const badge = page.locator('#translator-indicator');
   await badge.getByText('Gemini Neon · Очень высокий',{exact:true}).waitFor();
@@ -2102,12 +2115,12 @@ test('translation opt-in accepts local ChatGPT sign-in, not an API-key login', a
   const { call, requests } = await fixture(t);
   await call('/translation/disconnect', {});
   assert.equal((await call('/status')).translationConfigured, false);
-  await call('/translation/connect', {});
+  await call('/translation/connect', {allowTextSharing:true});
   assert.equal((await call('/status')).translationConfigured, true);
   assert.equal(requests.length, 0);
   const other = await fixture(t, { login:'Logged in using an API key' });
   await other.call('/translation/disconnect', {});
-  await other.call('/translation/connect', {}, 503);
+  await other.call('/translation/connect', {allowTextSharing:true}, 503);
   assert.equal((await other.call('/status')).translationConfigured, false);
 });
 
@@ -2679,7 +2692,7 @@ async function providerFixture(t,provider) {
     if (provider === 'chatgpt') await connectPlan(f);
     if (provider === 'api' || provider.endsWith('-api')) await f.call(path+'/key',{key:provider === 'api' ? apiKey : keys.key});
     const check = await f.call(path+'/test',{mode:provider,model:models[provider]});
-    await f.call(path+'/finish',{token:check.token});
+    await f.call(path+'/finish',{allowTextSharing:true,token:check.token});
     assert.equal(last().context,undefined);
   }
   const logs = [f.requests,direct.requests,claude.requests,agy.prompts,keys.calls];
@@ -3473,7 +3486,7 @@ test('chat AI lock: stops Antigravity work already queued without sending the ne
   const f = await fixture(t,agy);
   const base = '/translation/antigravity';
   const {token} = await f.call(base+'/test',{model:'gemini-choice',effort:'high'});
-  await f.call(base+'/finish',{token});
+  await f.call(base+'/finish',{allowTextSharing:true,token});
   const c = await f.call('/contacts',{number:inbound.number});
   agy.flags.holdPrompt = () => { started.resolve(); return true; };
   f.hooks.onMessage(inbound);
@@ -4510,6 +4523,10 @@ test('Chrome: Enter acts like the arrow, never sends on repeat, and Shift+Enter 
   await page.getByRole('button', { name:'Настройки' }).click();
   await page.getByText('Через установленный Codex', { exact:true }).click();
   await page.getByRole('button', { name:'Отключить перевод' }).click();
+  assert.equal(await page.locator('#translation-connect').isDisabled(),true);
+  assert.equal(await page.locator('#translation-device').isDisabled(),true);
+  await page.locator('#codex-share').check();
+  assert.equal(await page.locator('#translation-device').isEnabled(),true);
   await page.getByRole('button', { name:'Использовать вход Codex на компьютере' }).click();
   await page.getByText('Codex использует вход на этом компьютере', { exact:true }).waitFor();
   await page.getByRole('button', { name:'Подключить WhatsApp' }).click();
