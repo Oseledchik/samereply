@@ -432,7 +432,8 @@ export function createApp(options) {
     if (sendsPaused || sending.has(id) || (gate && sending.size)) throw fail(409,'Дождись окончания отправки.');
     const row = store.draftAt(id, b.revision);
     const checkRoute = b.checkRoute === true;
-    const { address, thread, files } = store.delivery(row, checkRoute);
+    const { address, thread, files } = store.delivery(row, checkRoute || !!b.ticket);
+    let destination = { address, thread, channel:row.channel };
     const text = outgoingText(row);
     if (!text && (row.left_text.trim() || !files.length)) throw fail(409, 'Сначала подготовь сообщение на языке собеседника.');
     const channel = row.channel === 'email' ? mail : wa;
@@ -442,16 +443,18 @@ export function createApp(options) {
     let claimed = false;
     try {
       if (gate) {
-        const delay = await gate.check(row,b.ticket);
-        if (delay) return { delay };
+        const result = await gate.check(row,b.ticket,destination);
+        if (result?.ticket) return { delay:result };
+        // A newer email from the same address must not replace the approved thread.
+        if (result?.approved) destination = result.approved;
         if (sendsPaused) throw fail(409,'Отправка отменена. Черновик сохранён.');
       }
       try {
-        await channel.send(address, text, providerId => {
-          store.claim(id, row.revision, providerId, checkRoute);
+        await channel.send(destination.address, text, providerId => {
+          store.claim(id, row.revision, providerId, checkRoute || !!b.ticket);
           claimed = true;
           change();
-        }, thread, files);
+        }, destination.thread, files);
         store.sent(id);
       } catch (error) {
         if (!claimed) throw error;

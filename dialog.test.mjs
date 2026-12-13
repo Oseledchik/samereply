@@ -141,7 +141,8 @@ async function storeFixture(t,options = {},websiteLicense) {
   const f = await fixture(t,{storeKit:websiteLicense ? undefined : storeKit,
     websiteLicense:websiteLicense && {today:storeKit.today,...websiteLicense},createMail:() => ({
     status:() => ({state:'connected'}),
-    async send(address,text,claim) {
+    async send(address,text,claim,thread) {
+      sim.thread = thread;
       claim('mail-'+ ++sim.mail);
       if (sim.mode !== 'ok') throw Object.assign(new Error('SMTP'),{status:502,smtpRejected:sim.mode==='error'});
     },
@@ -157,6 +158,22 @@ async function storeFixture(t,options = {},websiteLicense) {
   };
   return { ...f,sim,wa,email,draft,send,first15 };
 }
+
+test('the countdown keeps the email thread approved at the green arrow', async t => {
+  const f = await storeFixture(t);
+  await f.first15();
+  const receive = subject => f.emailHooks.onMessage({ email:f.email.email, providerId:subject,
+    mailId:'<'+subject+'@example.com>',subject,body:'Вопрос' });
+  receive('Booking');
+  const draft = await f.draft(f.email);
+  const { delay } = await f.send(draft);
+  receive('Invoice');
+  f.sim.elapsed += 10000;
+  assert.equal((await f.send(draft,delay.ticket)).state,'sent');
+  assert.equal(f.sim.thread.mail_id,'<Booking@example.com>');
+  assert.equal(f.sim.thread.subject,'Booking');
+  await f.send(draft,delay.ticket,409);
+});
 
 for (const channel of ['Mac App Store','Direct download']) {
 test(channel+': mixed channels, 15/16/17, cancel, one-shot ticket, failed and uncertain sends, local midnight', async t => {

@@ -14,18 +14,20 @@ export function createSendGate(store, { request, today, clock = () => performanc
     catch { return { status:'unavailable',owned:false }; }
   };
   return {
-    async check(row,key) {
+    async check(row,key,route) {
       if (shopping) throw fail(409,'Дождись ответа App Store.');
       if (key != null) {
         if (!waiting || waiting.key !== key || waiting.id !== row.id || waiting.revision !== row.revision) throw expired();
         if (remaining(waiting)) return describe(waiting);
+        const approved = waiting.route;
         waiting = undefined;
-        return;
+        if (approved?.address !== route?.address || approved?.channel !== route?.channel) throw expired();
+        return { approved };
       }
       waiting = undefined;
       if (count() < 15 || (await call('access')).owned === true) return;
       if (shopping) throw fail(409,'Дождись ответа App Store.');
-      waiting = { id:row.id, revision:row.revision, key:randomUUID(), deadline:clock()+10_000 };
+      waiting = { id:row.id, revision:row.revision, route, key:randomUUID(), deadline:clock()+10_000 };
       return describe(waiting);
     },
     cancel(key) {
