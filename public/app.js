@@ -6,8 +6,8 @@ import { defaultLanguagePreferences, languages as langs } from './languages.js';
 import { maxIncomingTranslationChars } from './message-limits.js';
 import { createHelpGuide } from './help-guide.js';
 import { createSendDialog } from './send-delay.js';
-import { activeModal, createCoach } from './coach.js';
-import { tourSteps, setupHints, demoWithoutTranslator, voiceWithoutInstall } from './tour-content.js';
+import { activeModal, createCoach, findCue } from './coach.js';
+import { tourSteps, tips } from './tour-content.js';
 import { bindStaticText, getLanguage, getLocale, isInterfaceLanguage, localizedError, setLanguage, t } from './i18n.js';
 
 const $ = id => document.getElementById(id);
@@ -575,9 +575,9 @@ async function saveLanguages() {
     languageForm.inert = false;
   }
 }
-languageForm.onsubmit = e => {
+languageForm.onsubmit = async e => {
   e.preventDefault();
-  void saveLanguages();
+  if (await saveLanguages() && tourActive && tourStep === 'languages') navigateTour(2);
 };
 dialogButton('settings-open', 'settings', () => {
   const error = formError(settings);
@@ -602,6 +602,8 @@ const tourDialogs = new Set(['settings','language-dialog','contact-dialog','emai
   'book-file-dialog','wa-import-dialog','address-dialog','merge-dialog','lane-dialog','chat']);
 const editedTourDialogs = new WeakSet();
 let pendingTour;
+let waState, mailState;
+const tip = key => tips[key][getLanguage()];
 document.addEventListener('input', ({ target }) => {
   if (!target.form) return;
   const modal = target.closest('dialog:modal');
@@ -611,15 +613,71 @@ document.addEventListener('close', ({ target }) => {
   editedTourDialogs.delete(target);
   if (tourActive && pendingTour?.modal === target) navigateTour(pendingTour.index);
 }, true);
-function tourTargets(step) {
-  if (step?.id === 'demo' && !translatorReady) return ['#settings #openai-open','#settings-open'];
-  if (step?.id === 'voice' && $('voice-settings').hidden) return ['#messages .voice-play','#pipeline-open'];
-  return step?.targets;
+// Each candidate pairs an actual control with the instruction for that screen.
+function tourCues(step) {
+  const wa = waState === 'connected', mail = mailState === 'connected';
+  const settingsCue = key => ['#settings-open',tip(key)];
+  const translator = key => [['#settings #openai-open',tip(key)],settingsCue(key)];
+  switch (step.id) {
+    case 'translator': return translator('noTranslator');
+    case 'languages': return [
+      ['#language-dialog #primary-language',tip('languages')],
+      ['#settings #language-open',tip('chooseLanguages')],settingsCue('openLanguages')];
+    case 'demo': return translatorReady ? [['#tour-demo-open',tip('demo')]] : translator('noDemo');
+    case 'whatsapp': return [
+      ['#settings #qr',tip('waQR')],['#settings #wa-connect',tip('waStart')],
+      ['#settings #wa-status',wa ? tip('waDone') : $('wa-status').textContent],
+      settingsCue(wa ? 'waDone' : 'waOpen')];
+    case 'reply': {
+      const state = composition(), channel = state?.reply?.channel || activeContact?.channel;
+      const connected = channel ? (channel === 'email' ? mail : wa) : wa || mail;
+      const cues = [['#contact-form [name="number"]',tip('newContact')]];
+      if (view === 'pipeline' && activeContact && !activeContact.group_jid) {
+        if (needsReplyLanguage(state,activeContact)) cues.push(['#right-lang',t('Сначала выбери язык собеседника')]);
+        const direct = directCompose(activeContact);
+        const ready = readyToSend(state);
+        const copy = !connected ? tip('noChannel') : direct ? tip('direct') : !translatorReady ? tip('noTranslator') :
+          state?.pending === 'preview' ? t('Переводим…') : ready ? tip('realReady') : tip('realReply');
+        cues.push([ready && !direct && connected ? '#compose-translation' : '#compose-text',copy]);
+      }
+      if (!wa && !mail) cues.push(['#settings #wa-connect, #settings #email-open',tip('noChannel')],settingsCue('noChannel'));
+      return [...cues,['#contact-open',tip('openChat')],['#pipeline-open',tip('openBoard')]];
+    }
+    case 'files': return translatorReady ? [['#tour-demo-open',tip('filesOpen')]] : translator('filesInfo');
+    case 'voice': {
+      const ready = voiceReady || $('voice-install-status').dataset.state === 'ready';
+      if ($('voice-settings').hidden) return ready
+        ? [['#compose-mic',tip('voiceReady')],['#pipeline-open',tip('voiceReady')]]
+        : [['#messages .voice-play',tip('listen')],['#pipeline-open',tip('listen')]];
+      return [['#voice-install',tip('voice')],
+        ['#voice-install-status',ready ? tip('voiceReady') : $('voice-install-status').textContent],settingsCue('voiceOpen')];
+    }
+    case 'groups': return wa
+      ? [['#group-choice',tip('groupChoose')],['#group-add',tip('groupAdd')],['#groups-open',tip('groups')]]
+      : [['#settings #qr',tip('waQR')],['#settings #wa-connect',tip('groupsNeedWA')],
+        ['#settings #wa-status',$('wa-status').textContent],settingsCue('groupsNeedWA')];
+    case 'contacts': return [
+      ['#wa-import-search',tip('choosePeople')],['#wa-import-empty',$('wa-import-empty').textContent],
+      ['#book-file-choose',tip('chooseFile')],
+      wa ? ['#book-import-wa',tip('importWA')] : ['#book-import-file',tip('importFile')],
+      ['#address-book-open',tip('contacts')]];
+    case 'email': return [
+      ['#email-dialog input[name="address"]',tip('mailForm')],
+      mail ? ['#settings #email-status',tip('mailDone')] : ['#settings #email-open',tip('mailOpen')],
+      settingsCue(mail ? 'mailDone' : 'mail')];
+    case 'link': return [
+      ['#merge-search',tip('merge')],['#address-form [name="address"]',tip('address')],
+      ['#add-email, #add-whatsapp',tip('link')],['#chat-channel',tip('linked')],
+      ...(view === 'pipeline' ? [['.chat-list-row, .contact-card',tip('linkBoard')]] : []),
+      ['#pipeline-open',tip(view === 'pipeline' ? 'linkEmpty' : 'linkBoard')]];
+    case 'board': return [['#pipeline-layout',tip('board')],['#pipeline-open',tip('openBoard')]];
+    case 'backup': return [['#settings #workspace-save',tip('saveBackup')],settingsCue('backup')];
+    case 'problems': return [['#help-open',tip('help')]];
+  }
 }
 function revealTourStep(step) {
   for (let modal = activeModal(); modal; modal = activeModal()) {
-    if (tourTargets(step)?.some(selector => [...modal.querySelectorAll(selector)]
-      .some(target => target.checkVisibility({checkVisibilityCSS:true})))) return;
+    if (step && findCue(modal,tourCues(step))) return;
     const draft = modal === chat && composition();
     if (!tourDialogs.has(modal.id) || editedTourDialogs.has(modal) || modal === chat &&
       (chat.inert || dictation || composingText || draft?.text || draft?.files.length || draft?.reply || draft?.pending)) {
@@ -639,10 +697,7 @@ function presentTour() {
   const locale = getLanguage();
   const connect = tourStep === 'translator' && !translatorReady;
   const number = tourStep === 'translator' ? 1 : index + aiPages.length;
-  const message = tourStep === 'demo' && !translatorReady ? demoWithoutTranslator[locale] :
-    tourStep === 'voice' && $('voice-settings').hidden ? voiceWithoutInstall[locale] :
-    tourStep === 'voice' && $('voice-install').hidden ? $('voice-install-status').textContent : step.hints[locale];
-  coach.show({ ...step, targets:tourTargets(step), title:step.titles[locale], message,
+  coach.show({ id:step.id, cues:() => [...tourCues(step),['#chat-dock .chat-close',tip('backToBoard')]], title:step.titles[locale],
     count:t('Шаг {0}',number),
     close:pauseTour, prev:index === 1 ? () => { if (!languageForm.inert) openTranslatorReview(3); } : index > 1 ? () => navigateTour(index-1) : null,
     next:connect ? () => void openAISettings() : async () => {
@@ -727,7 +782,8 @@ if (desktop) {
     $(id).onclick = () => {
       if (welcomeGuide.open) { welcomeGuide.close(); void setGuideVisibility('later').catch(showError); }
       if (settings.open) settings.close();
-      pauseTour();
+      if (tourActive && tourStep === 'problems') navigateTour(tourSteps.length);
+      else pauseTour();
       helpGuide.open();
     };
   }
@@ -743,21 +799,24 @@ if (desktop) {
 function updateReviewTip(ready) {
   if (!reviewDemo) return;
   reviewHadPreview ||= ready;
-  const practiceTip = reviewSent ? t(reviewDemo.files ? 'Дальше: голосовые и диктовка.' : 'Дальше: подключение WhatsApp.') :
-    ready ? t('Проверь перевод справа. Можешь поправить текст прямо там: стрелка останется зелёной. Нажми Enter или зелёную стрелку, чтобы отправить текст справа. Shift+Enter переносит строку.') :
-    reviewHadPreview ? t('Стрелка снова синяя. Нажми её, чтобы обновить перевод. Когда она станет зелёной, проверь новый текст справа.') :
-    t(reviewDemo.files ? 'Нажми скрепку или перетащи файл в чат. Если добавишь подпись, SameReply переведёт её. Рядом со скрепкой можно выбрать смайлик.' :
-      'Напиши слева короткую фразу, например «Привет! Ты уже дома?». Нажми синюю стрелку, чтобы получить перевод справа.');
-  const tip = reviewDemo.practice ? practiceTip : reviewSent ? t('Готово! Ответ остался в демочате. Можешь закрыть окно или попробовать ещё раз.')
+  const state = composition();
+  const practice = reviewSent ? ['#review-title',tip('demoSent')] :
+    directCompose(activeContact) ? ['#right-lang',tip('sameDemo')] :
+    state?.pending === 'preview' ? ['#create-draft',t('Переводим…')] :
+    ready && !state.text.trim() ? ['#compose-preview-files',tip('fileReady')] :
+    ready ? ['#compose-translation',tip('edit')] :
+    state?.files.length && !state.text.trim() ? ['#create-draft',tip('attached')] :
+    reviewDemo.files && !hasComposeContent(state) ? ['#compose-attach',tip('attach')] :
+    ['#compose-text',tip(reviewHadPreview && hasComposeContent(state) ? 'revised' : 'write')];
+  const message = reviewDemo.practice ? practice[1] : reviewSent ? t('Готово! Ответ остался в демочате. Можешь закрыть окно или попробовать ещё раз.')
     : ready ? t('Перевод готов. Попробуй поменять фразу или нажми зелёную стрелку, чтобы отправить ответ в демочат.')
     : reviewHadPreview ? t('Черновик изменился. Синяя стрелка ничего не отправит: дождись нового перевода.')
     : t('Справа сообщение собеседника, слева его перевод. Выбери фразу ниже и посмотри, как переводится твой ответ.');
   const help = $('review-help');
-  if (help.textContent !== tip) help.textContent = tip;
+  if (help.textContent !== message) help.textContent = message;
   if (reviewDemo.guided && !reviewCoachHidden) {
-    const targets = reviewSent ? [reviewDemo.files ? '#chat .chat-close' : '#left-lang'] : ready ? ['#compose-translation','#create-draft']
-      : [reviewDemo.files && !reviewHadPreview ? '#compose-attach' : '#compose-text'];
-    coach.show({ id:targets[0], targets, title:t('Демочат'), message:tip,
+    const target = reviewDemo.practice ? practice[0] : ready ? '#create-draft' : '#compose-text';
+    coach.show({ id:target, cues:() => [[target,message]], title:t('Демочат'),
       next:() => window.close(),
       close() { reviewCoachHidden = true; coach.hide(); delete document.body.dataset.guidedDemo; } });
   }
@@ -841,6 +900,7 @@ function showVoiceInstall(state) {
     error:'Не удалось установить распознавание. Проверь интернет и свободное место, затем попробуй снова.',
   };
   const status = $('voice-install-status');
+  status.dataset.state = state || '';
   const message = state ? t(labels[state]) : '';
   if (status.textContent !== message) status.textContent = message;
 }
@@ -861,6 +921,8 @@ async function refreshStatus() {
     $('about-license').hidden = !websiteLicense;
     if (demo && !reviewDemo) showReviewDemo(demo);
     const practiceChanged = translatorReady !== readyForPractice;
+    waState = wa.state;
+    mailState = email.state;
     translatorReady = readyForPractice;
     $('about-version').textContent = appVersion;
     $('about-version-line').hidden = !appVersion;
@@ -927,7 +989,7 @@ async function refreshStatus() {
       else showAIStep(1);
     }
     if (!reviewTranslatorSteps && aiDialog.open && aiMode === 'chatgpt' && aiStep === 2 && aiState?.chatgptReconnect) showAIStep(1);
-    if (tourActive && (practiceChanged || tourStep === 'voice') && !advanceFromTranslator()) presentTour();
+    if (tourActive && !(practiceChanged && advanceFromTranslator())) presentTour();
     if (was !== previewProvider() && chat.open) { showComposePreview(); schedulePreview(); }
     return aiState;
   } catch (error) { showError(error, settings.open ? settings.querySelector('.form-error') : $('notice')); }
@@ -948,6 +1010,11 @@ function setupError(error) {
   showError(error,target);
   target.focus();
 }
+function setupHint(step) {
+  if (step === 1 && hasConnection()) return tip('alreadyIn');
+  if (step === 3 && !$('store-settings').hidden) return tip('consent');
+  return tip(['provider',isKeyMode(aiMode) ? 'key' : 'signIn','model','result'][step]);
+}
 function showAIStep(step) {
   aiStep = step;
   modelVersion++;
@@ -962,7 +1029,7 @@ function showAIStep(step) {
   const inTour = tourActive && tourStep === 'translator' && !reviewTranslatorSteps;
   $('openai-tour-hint').hidden = aiSkip.hidden = !inTour;
   $('openai-result-hint').hidden = inTour;
-  $('openai-tour-hint').textContent = inTour ? setupHints[step][getLanguage()] : '';
+  $('openai-tour-hint').textContent = inTour ? setupHint(step) : '';
   aiBack.textContent = step === 0 ? t('Отмена') : t('Назад');
   $('openai-checking').hidden = true;
   $('openai-loading').hidden = true;
@@ -2672,7 +2739,7 @@ function applyInterface(locale) {
   updateStaticText();
   helpGuide.refreshLanguage();
   if (tourActive) presentTour();
-  if (!$('openai-tour-hint').hidden) $('openai-tour-hint').textContent = setupHints[aiStep][locale];
+  if (!$('openai-tour-hint').hidden) $('openai-tour-hint').textContent = setupHint(aiStep);
   updateLanguageOptions();
   for (const choice of emojiPicker.querySelectorAll('[data-label]')) {
     choice.title = t(choice.dataset.label);

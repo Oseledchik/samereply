@@ -7,6 +7,17 @@ const clamp = (value,min,max) => Math.max(min,Math.min(value,max));
 export const activeModal = () =>
   document.activeElement?.closest('dialog:modal') || [...document.querySelectorAll('dialog:modal')].at(-1);
 
+// Priority follows the task, not the current scroll position.
+export function findCue(host,cues) {
+  for (const [selector,message] of cues) {
+    for (const current of host.querySelectorAll(selector)) {
+      if (current.checkVisibility({checkVisibilityCSS:true}) && current.getClientRects().length) {
+        return {current,message};
+      }
+    }
+  }
+}
+
 // Keep the bubble above its active dialog without trapping clicks or keyboard focus.
 export function createCoach() {
   let step, target, frame = 0, entrance, revealed, docked;
@@ -46,27 +57,17 @@ export function createCoach() {
     const side = innerWidth >= 840;
     if (docked) docked.dataset.coachDock = side ? 'side' : 'bottom';
     const host = modal || document.body;
-    const bounds = modal?.getBoundingClientRect();
-    const available = el => el.checkVisibility({checkVisibilityCSS:true}) && el.getClientRects().length;
-    const visible = el => {
-      if (!available(el)) return false;
-      const {left,right,top,bottom} = el.getBoundingClientRect();
-      return right > 0 && bottom > (bounds?.top ?? 0) && left < innerWidth && top < Math.min(bounds?.bottom ?? innerHeight,innerHeight);
-    };
-    const candidates = step.targets.flatMap(selector => [...host.querySelectorAll(selector)]);
-    const current = candidates.find(visible);
-    if (!current && modal) {
-      const offscreen = candidates.find(available);
-      if (offscreen && offscreen !== revealed) {
-        revealed = offscreen;
-        offscreen.scrollIntoView({block:'nearest'});
-        schedule();
-        return;
-      }
+    const cue = findCue(host,step.cues());
+    if (!cue) { suspend(); return; }
+    const {current,message} = cue;
+    if ($('coach-message').textContent !== message) {
+      $('coach-message').textContent = message;
+      $('coach-message').scrollTop = 0;
+      revealed = undefined;
     }
-    if (!current) { suspend(); return; }
     if (current !== target) {
       clearTarget();
+      revealed = undefined;
       target = current;
       target.dataset.coachFocus = '';
       const described = target.getAttribute('aria-describedby');
@@ -89,17 +90,21 @@ export function createCoach() {
       modal.dataset.coachDock = side ? 'side' : 'bottom';
       modal.style.setProperty('--coach-reserve',`${h+edge}px`);
     }
+    // Dock before revealing the target: reserving space changes a short dialog's viewport.
+    if (current !== revealed) {
+      revealed = current;
+      current.scrollIntoView({block:'nearest',inline:'nearest'});
+    }
     const panel = modal?.getBoundingClientRect();
-    const rect = target.getBoundingClientRect();
+    const rect = (target.closest('.address-book-actions') || target).getBoundingClientRect();
     const left = beside ? editor.left-w-edge :
       side ? clamp((panel?.right ?? innerWidth)+edge,edge,innerWidth-w-edge) : (innerWidth-w)/2;
-    const top = side && panel ? clamp(rect.top,edge,innerHeight-h-edge) : Math.max(edge,bottom-h-edge);
+    let top = side && panel ? clamp(rect.top,edge,innerHeight-h-edge) : Math.max(edge,bottom-h-edge);
+    if (!modal && rect.top < top+h && rect.bottom > top && rect.left < left+w && rect.right > left) {
+      top = Math.max(edge,rect.top-h-edge);
+    }
     box.style.left = `${Math.round(left)}px`;
     box.style.top = `${Math.round(top)}px`;
-    if (modal && (rect.top < panel.top || rect.bottom > panel.bottom) && current !== revealed) {
-      revealed = current;
-      current.scrollIntoView({block:'nearest'});
-    }
     if (entrance !== step.id) {
       entrance = step.id;
       if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
@@ -122,7 +127,8 @@ export function createCoach() {
       if (step?.id !== next.id) revealed = undefined;
       if (!step) {
         if (composer) composerResize.observe(composer);
-        observer.observe(document.body,{subtree:true,attributes:true,attributeFilter:['hidden','open','data-chat-open']});
+        observer.observe(document.body,{subtree:true,attributes:true,
+          attributeFilter:['hidden','open','data-chat-open','data-ready','data-saved','aria-busy','aria-pressed']});
         window.addEventListener('resize',resize);
         document.addEventListener('scroll',schedule,true);
         document.addEventListener('focusin',schedule);
@@ -131,8 +137,6 @@ export function createCoach() {
       step = next;
       $('coach-title').textContent = step.title;
       $('coach-count').textContent = step.count || '';
-      const message = $('coach-message');
-      if (message.textContent !== step.message) message.textContent = step.message;
       $('coach-prev').hidden = !step.prev;
       $('coach-next').hidden = !step.next;
       $('coach-next').textContent = step.nextLabel || t('Дальше');

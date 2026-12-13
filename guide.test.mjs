@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { openStore } from './store.mjs';
 import { prepareWorkspace, workspaceFile } from './workspace.mjs';
 import { guideLessons, guideProgress } from './public/guide-content.js';
-import { tourSteps, setupHints, demoWithoutTranslator, voiceWithoutInstall } from './public/tour-content.js';
+import { tourSteps, tips } from './public/tour-content.js';
 import { interfaceLanguages } from './public/i18n.js';
 
 function temp(t) {
@@ -50,7 +50,7 @@ test('all guide lessons have content in all interface languages and saved progre
   assert.deepEqual(tourSteps.map(step => step.id),['translator','languages','demo','whatsapp','reply','files','voice',
     'groups','contacts','email','link','board','backup','problems']);
   assert.deepEqual(tourSteps.map(step => step.id).sort(),guideLessons.map(lesson => lesson.id).sort());
-  for (const copy of [...tourSteps.flatMap(step => [step.hints,step.titles]),...setupHints,demoWithoutTranslator,voiceWithoutInstall]) {
+  for (const copy of [...tourSteps.map(step => step.titles),...Object.values(tips)]) {
     assert.deepEqual(Object.keys(copy).sort(),Object.keys(interfaceLanguages).sort());
     assert.ok(Object.values(copy).every(Boolean));
   }
@@ -192,6 +192,43 @@ test('Mac board starts in List with icons and remembers Columns with the add but
   assert.equal(await page.locator('#layout-columns').getAttribute('aria-pressed'),'true');
 });
 
+async function setTestStatus(page,fields) {
+  await page.evaluate(fields => {
+    if (!window.testStatus) {
+      const request = window.fetch.bind(window);
+      window.fetch = async (url,options) => {
+        const response = await request(url,options);
+        if (url !== '/api/status' || !response.ok) return response;
+        return Response.json({...await response.json(),...window.testStatus});
+      };
+    }
+    window.testStatus = fields;
+  },fields);
+}
+
+async function checkCoach(page,selector,copy) {
+  const box = page.locator('#context-coach:popover-open');
+  await box.waitFor();
+  if (copy) await box.locator('#coach-message').getByText(copy,{exact:true}).waitFor();
+  if (selector) await page.locator(selector+'[data-coach-focus]').waitFor();
+  const info = await box.evaluate(async coach => {
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    const target = document.querySelector('[data-coach-focus]');
+    const rect = target.getBoundingClientRect(), area = coach.getBoundingClientRect();
+    const modal = target.closest('dialog:modal')?.getBoundingClientRect();
+    const action = coach.querySelector('#coach-next').getBoundingClientRect();
+    return {
+      target:target.id || target.className,
+      visible:rect.bottom > (modal?.top ?? 0) && rect.top < (modal?.bottom ?? innerHeight) &&
+        rect.left < innerWidth && rect.right > 0,
+      clear:area.right <= rect.left || area.left >= rect.right || area.bottom <= rect.top || area.top >= rect.bottom,
+      controls:area.left >= 0 && area.right <= innerWidth+1 && area.bottom <= innerHeight+1 &&
+        action.top >= area.top && action.bottom <= area.bottom+1 && action.right <= area.right+1,
+    };
+  });
+  assert.ok(info.visible && info.clear && info.controls,JSON.stringify(info));
+}
+
 async function checkFirstReply(board,run) {
   const actions = [];
   const watch = request => {
@@ -202,7 +239,8 @@ async function checkFirstReply(board,run) {
   await board.locator('#contact-open[data-coach-focus]').click();
   await board.locator('#contact-form [name=number]').fill('+12025550136');
   await board.locator('#contact-form .primary').click();
-  const input = board.locator('#compose-text[data-coach-focus]');
+  const input = board.locator('#compose-text');
+  await board.locator('#compose-text[data-coach-focus]').waitFor();
   await input.fill('Привет');
   const arrow = board.locator('#create-draft');
   const right = board.locator('#right-lang');
@@ -210,14 +248,16 @@ async function checkFirstReply(board,run) {
   await board.locator('#reply-language-hint').getByText("Choose the contact's language first").waitFor();
   await arrow.click();
   assert.deepEqual(actions,[]);
+  await board.locator('#right-lang[data-coach-focus]').waitFor();
   assert.equal(await right.evaluate(el => el === document.activeElement),true);
   const checkPosition = async () => {
-    await board.locator('#context-coach:popover-open').waitFor();
-    assert.ok(await board.locator('#chat .compose').evaluate(el => {
+    await checkCoach(board);
+    const bounds = await board.locator('#chat .compose').evaluate(el => {
       const box = document.getElementById('context-coach').getBoundingClientRect();
       const compose = el.getBoundingClientRect();
-      return box.right <= compose.left || box.bottom <= compose.top;
-    }), 'The coach must not cover either side of the composer');
+      return {left:compose.left,top:compose.top,right:box.right,bottom:box.bottom,height:box.height};
+    });
+    assert.ok(bounds.right <= bounds.left || bounds.bottom <= bounds.top, JSON.stringify(bounds));
   };
   await checkPosition();
   await right.selectOption('es');
@@ -378,7 +418,8 @@ test('Mac tour walks through every step, dismisses unused windows and preserves 
   await demo.locator('#compose-translation:not([readonly])').waitFor();
   await right.fill('Edited: I will take the bus instead.');
   await right.press('Enter');
-  await demo.locator('#context-coach:popover-open').getByText('Next: connect WhatsApp.',{exact:true}).waitFor();
+  await demo.locator('#context-coach:popover-open').getByText(tips.demoSent.en,{exact:true}).waitFor();
+  await demo.locator('#review-title[data-coach-focus]').waitFor();
   await demo.locator('#messages').getByText('Edited: I will take the bus instead.',{exact:true}).waitFor();
   await demo.locator('#left-lang').selectOption('fr');
   await demo.locator('#right-lang').selectOption('pt');
@@ -396,13 +437,16 @@ test('Mac tour walks through every step, dismisses unused windows and preserves 
   assert.equal(await guideState(board),'later');
   assert.deepEqual(await board.evaluate(async () => (await (await fetch('/api/board')).json()).contacts),[]);
   await board.locator('#coach-next').click();
-  await board.locator('#contact-open[data-coach-focus]').waitFor();
-  assert.equal(await board.locator('#settings').isVisible(),false);
+  await board.locator('#coach-message').getByText(tips.noChannel.en,{exact:true}).waitFor();
   await board.locator('#coach-prev').click();
+  await board.locator('#settings [data-close]').first().click();
   await board.locator('#settings-open[data-coach-focus]').waitFor();
+  await setTestStatus(board,{whatsapp:{state:'connected',number:'12025550136'}});
   await board.locator('#settings-open').click();
-  await board.locator('#wa-connect[data-coach-focus]').waitFor();
+  await board.locator('#wa-status[data-coach-focus]').waitFor();
+  await board.locator('#coach-message').getByText(tips.waDone.en,{exact:true}).waitFor();
   await board.locator('#coach-next').click();
+  assert.equal(await board.locator('#settings').isVisible(),false);
   await board.locator('#contact-open[data-coach-focus]').click();
   await board.locator('#contact-form [name="number"][data-coach-focus]').waitFor();
   await board.locator('#coach-next').click();
@@ -415,6 +459,8 @@ test('Mac tour walks through every step, dismisses unused windows and preserves 
   await filesDemo.locator('#files-input').setInputFiles({name:'demo.txt',mimeType:'text/plain',buffer:Buffer.from('Practice only')});
   await filesDemo.locator('#compose-files').getByText('demo.txt').waitFor();
   await filesDemo.locator('#create-draft:not([data-ready])').click();
+  await filesDemo.locator('#coach-message').getByText(tips.fileReady.en,{exact:true}).waitFor();
+  await filesDemo.locator('#compose-preview-files[data-coach-focus]').waitFor();
   await filesDemo.locator('#create-draft[data-ready]').click();
   await filesDemo.locator('#messages').getByText('demo.txt',{exact:true}).waitFor();
   const filesClosed = filesDemo.waitForEvent('close');
@@ -458,7 +504,8 @@ test('Mac tour walks through every step, dismisses unused windows and preserves 
   await board.locator('#coach-count').getByText('Step 14',{exact:true}).waitFor();
   await board.locator('#pipeline-open[data-coach-focus]').click();
   assert.equal(await board.locator('#settings').isVisible(),false);
-  await board.locator('#contact-open[data-coach-focus]').waitFor();
+  await board.locator('.chat-list-row[data-coach-focus]').first().waitFor();
+  await board.locator('#coach-message').getByText(tips.linkBoard.en,{exact:true}).waitFor();
   await board.locator('#coach-next').click();
   await board.locator('#pipeline-layout[data-coach-focus]').waitFor();
   await board.locator('#coach-next').click();
@@ -475,11 +522,13 @@ test('Mac tour walks through every step, dismisses unused windows and preserves 
   assert.equal(await board.locator('#settings').isVisible(),false);
   for (let index = tourSteps.length - 2; index >= 1; index--) {
     await board.locator('#coach-prev').click();
-    await board.locator('#coach-message').getByText(tourSteps[index].hints.en,{exact:true}).waitFor();
+    await board.locator('#coach-title').getByText(tourSteps[index].titles.en,{exact:true}).waitFor();
+    await checkCoach(board);
   }
   for (let index = 2; index < tourSteps.length; index++) {
     await board.locator('#coach-next').click();
-    await board.locator('#coach-message').getByText(tourSteps[index].hints.en,{exact:true}).waitFor();
+    await board.locator('#coach-title').getByText(tourSteps[index].titles.en,{exact:true}).waitFor();
+    await checkCoach(board);
   }
   await board.locator('#coach-next').click();
   await board.locator('#context-coach:popover-open').waitFor({state:'hidden'});
@@ -487,57 +536,179 @@ test('Mac tour walks through every step, dismisses unused windows and preserves 
 });
 
 for (const locale of Object.keys(interfaceLanguages)) {
-  test('Mac tour can skip setup and read every step without a translator: '+locale, native, async t => {
-    const run = await nativeGuide(t);
-    const board = await run.start();
-    if (locale === 'fr') await board.evaluate(() => {
-      const request = window.fetch.bind(window);
-      window.fetch = async (url, options) => {
-        const response = await request(url,options);
-        if (url !== '/api/status' || !response.ok) return response;
-        return Response.json({...await response.json(),voiceInstall:null});
-      };
-    });
-    await board.locator('#welcome-language').selectOption(locale);
-    await board.waitForFunction(language => document.documentElement.lang.split('-')[0] === language,locale);
-    await board.locator('#guide-try').click();
-    const wizard = board.locator('#openai-dialog[open]');
-    await wizard.locator('#openai-tour-hint').getByText(setupHints[0][locale],{exact:true}).waitFor();
-    await wizard.locator('#openai-next').click();
-    await wizard.locator('#openai-tour-hint').getByText(setupHints[1][locale],{exact:true}).waitFor();
-    await wizard.locator('#openai-tour-skip').click();
-    await wizard.waitFor({state:'hidden'});
-    for (const step of tourSteps.slice(1)) {
-      const hint = step.id === 'demo' ? demoWithoutTranslator[locale] :
-        step.id === 'voice' && (locale === 'fr' || process.arch !== 'arm64') ? voiceWithoutInstall[locale] : step.hints[locale];
-      await board.locator('#context-coach:popover-open #coach-title').getByText(step.titles[locale],{exact:true}).waitFor();
-      await board.locator('#coach-message').getByText(hint,{exact:true}).waitFor();
-      if (step.id === 'languages') {
-        await board.locator('#settings-open[data-coach-focus]').click();
-        await board.locator('#language-open[data-coach-focus]').click();
-        await board.locator('#primary-language[data-coach-focus]').selectOption('ru');
-        await checkLanguageLayout(board);
-        await run.compact();
-        await board.locator('#language-dialog[data-coach-dock="bottom"]').waitFor();
-        await checkLanguageLayout(board);
-        await run.widen();
-        await board.locator('#language-dialog[data-coach-dock="side"]').waitFor();
-        await board.locator('#fluent-en').check();
-        if (locale === 'en') {
-          await board.locator('#language-form [type=submit]').click();
-          await board.locator('#language-dialog').waitFor({state:'hidden'});
+  for (const connected of [false,true]) {
+    test('Mac 17-step tutorial '+locale+(connected ? ' with test connections' : ' without connections'),native,async t => {
+      const run = await nativeGuide(t);
+      const board = await run.start();
+      const click = id => board.locator('#'+id).click();
+      const cue = (selector,key) => checkCoach(board,selector,tips[key][locale]);
+      const unexpected = [];
+      board.on('request',req => {
+        if (/\/(send|install|connect|import)$/.test(new URL(req.url()).pathname)) unexpected.push(req.url());
+      });
+      await setTestStatus(board,connected ? {
+        whatsapp:{state:'connected',number:'12025550136'}, email:{state:'connected',address:'test@example.invalid'},
+        voiceReady:true,voiceInstall:'ready',
+      } : {voiceReady:false,voiceInstall:locale === 'fr' ? null : 'idle'});
+      await board.locator('#welcome-language').selectOption(locale);
+      await board.waitForFunction(language => document.documentElement.lang.split('-')[0] === language,locale);
+      await run.compact();
+      await board.waitForFunction(() => innerWidth <= 430);
+      await click('guide-try');
+      const wizard = board.locator('#openai-dialog[open]');
+      // A local test service lets us reach 3 and 4 even when we skip saving the connection.
+      await wizard.locator('#antigravity-method input').check();
+      for (const key of ['provider','signIn','model','result']) {
+        await wizard.locator('#openai-tour-hint').getByText(tips[key][locale],{exact:true}).waitFor();
+        if (key === 'model') await wizard.locator('#openai-model').selectOption('gemini-test');
+        if (key === 'result') await wizard.locator('#openai-result').waitFor();
+        const button = key === 'result' && !connected ? 'openai-tour-skip' : 'openai-next';
+        assert.ok(await wizard.locator('#'+button).evaluate(el => {
+          const rect = el.getBoundingClientRect();
+          return rect.top >= 0 && rect.bottom <= innerHeight && rect.right <= innerWidth;
+        }),locale+' '+key);
+        await click(button);
+      }
+      await wizard.waitFor({state:'hidden'});
+      for (const step of tourSteps.slice(1)) {
+        await board.locator('#context-coach:popover-open #coach-title').getByText(step.titles[locale],{exact:true}).waitFor();
+        await checkCoach(board);
+        switch (step.id) {
+          case 'languages': {
+            await cue('#settings-open','openLanguages');
+            await click('settings-open');
+            await cue('#language-open','chooseLanguages');
+            await click('language-open');
+            await cue('#primary-language','languages');
+            await board.locator('#primary-language').selectOption('ru');
+            await checkLanguageLayout(board);
+            await run.widen();
+            await board.locator('#language-dialog[data-coach-dock="side"]').waitFor();
+            await checkLanguageLayout(board);
+            await board.locator('#fluent-en').check();
+            await run.compact();
+            await board.locator('#language-dialog[data-coach-dock="bottom"]').waitFor();
+            await click(locale === 'en' ? 'language-form [type=submit]' : 'coach-next');
+            await board.locator('#language-dialog').waitFor({state:'hidden'});
+            const prefs = await board.evaluate(async () => (await (await fetch('/api/languages')).json()));
+            assert.deepEqual(prefs,{primary:'ru',fluent:['en']});
+            continue;
+          }
+          case 'demo':
+            if (connected) {
+              await cue('#tour-demo-open','demo');
+              const demo = await run.openDemo(() => click('tour-demo-open'));
+              await checkCoach(demo,'#compose-text',tips.write[locale]);
+              assert.equal(await demo.locator('#left-lang').inputValue(),'ru');
+              await demo.locator('#compose-text').fill('Привет');
+              await demo.locator('#create-draft').click();
+              await checkCoach(demo,'#compose-translation',tips.edit[locale]);
+              await demo.locator('#compose-translation').fill('Hola');
+              await demo.locator('#compose-translation').press('Enter');
+              await checkCoach(demo,'#review-title',tips.demoSent[locale]);
+              await demo.locator('#coach-next').click();
+              continue;
+            }
+            await cue('#openai-open','noDemo');
+            break;
+          case 'whatsapp':
+            if (connected) {
+              await cue('#settings-open','waDone');
+              await click('settings-open');
+              await cue('#wa-status','waDone');
+            } else await cue('#wa-connect','waStart');
+            break;
+          case 'reply':
+            if (!connected) await cue('#wa-connect','noChannel');
+            else {
+              await cue('#contact-open','openChat');
+              await click('contact-open');
+              await cue('#contact-form [name=number]','newContact');
+              await board.locator('#contact-form [name=number]').fill('+12025550143');
+              await board.locator('#contact-language').selectOption('ru');
+              await click('contact-form .primary');
+              await cue('#compose-text','direct');
+              await board.locator('#compose-text').fill('Привет');
+              await cue('#compose-text','direct');
+              await board.locator('#compose-text').fill('');
+              await click('chat .chat-close');
+            }
+            break;
+          case 'files':
+            if (!connected) await cue('#openai-open','filesInfo');
+            else {
+              await cue('#tour-demo-open','filesOpen');
+              const files = await run.openDemo(() => click('tour-demo-open'));
+              await checkCoach(files,'#compose-attach',tips.attach[locale]);
+              await files.locator('#files-input').setInputFiles({name:'demo.txt',mimeType:'text/plain',buffer:Buffer.from('test')});
+              await checkCoach(files,'#create-draft',tips.attached[locale]);
+              await files.locator('#create-draft').click();
+              await checkCoach(files,'#compose-preview-files',tips.fileReady[locale]);
+              await files.locator('#coach-next').click();
+              continue;
+            }
+            break;
+          case 'voice':
+            if (connected) await cue('#voice-install-status','voiceReady');
+            else if (locale === 'fr') await cue('#pipeline-open','listen');
+            else await cue('#voice-install','voice');
+            break;
+          case 'groups':
+            if (connected) {
+              await cue('#groups-open','groups');
+              await click('groups-open');
+              await cue('#group-add','groupAdd');
+            } else await cue(locale === 'fr' ? '#settings-open' : '#wa-connect','groupsNeedWA');
+            break;
+          case 'contacts':
+            await click('address-book-open');
+            if (connected) await cue('#book-import-wa','importWA');
+            else await cue('#book-import-file','importFile');
+            await click('book-import-file');
+            await cue('#book-file-choose','chooseFile');
+            break;
+          case 'email':
+            await cue('#settings-open',connected ? 'mailDone' : 'mail');
+            await click('settings-open');
+            if (connected) await cue('#email-status','mailDone');
+            else {
+              await cue('#email-open','mailOpen');
+              await click('email-open');
+              await cue('#email-dialog [name=address]','mailForm');
+            }
+            break;
+          case 'link':
+            await cue('#pipeline-open','linkBoard');
+            await click('pipeline-open');
+            if (connected) {
+              await cue('.chat-list-row','linkBoard');
+              await board.locator('.chat-list-row').first().click();
+              await cue('#add-email','link');
+              await click('chat .chat-close');
+            } else await cue('#pipeline-open','linkEmpty');
+            break;
+          case 'board':
+            await cue('#pipeline-layout','board');
+            break;
+          case 'backup':
+            await click('settings-open');
+            await cue('#workspace-save','saveBackup');
+            break;
+          case 'problems':
+            await cue('#help-open','help');
+            if (connected) {
+              await click('help-open');
+              await board.locator('#help-guide[open]').waitFor();
+              continue;
+            }
         }
+        await click('coach-next');
       }
-      await board.locator('#coach-next').click();
-      if (step.id === 'languages') {
-        await board.locator('#language-dialog').waitFor({state:'hidden'});
-        const prefs = await board.evaluate(async () => (await (await fetch('/api/languages')).json()));
-        assert.deepEqual(prefs,{primary:'ru',fluent:['en']});
-      }
-    }
-    await board.waitForFunction(async () => (await (await fetch('/api/guide')).json()).tour === 'done');
-    assert.equal(await board.evaluate(async () => (await (await fetch('/api/status')).json()).translatorReady),false);
-  });
+      await board.waitForFunction(async () => (await (await fetch('/api/guide')).json()).tour === 'done');
+      assert.equal(await board.evaluate(async () => (await (await fetch('/api/status')).json()).translatorReady),connected);
+      assert.deepEqual(unexpected,[]);
+    });
+  }
 }
 
 test('Mac resumes the tutorial from Help after restarting, without a banner above the board', native, async t => {
