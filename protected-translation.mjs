@@ -37,7 +37,7 @@ export function chatHistory(store, row) {
   return history.length ? { speaker:speaker(row),history } : null;
 }
 
-export async function translateWithLinks(translate, text, from, to, context) {
+function shield(text) {
   const links = [...messageLinks(text)];
   const prefix = '⟦LINK_' + randomBytes(6).toString('hex') + '_';
   const tokens = links.map((_, i) => prefix + i + '⟧');
@@ -47,8 +47,10 @@ export async function translateWithLinks(translate, text, from, to, context) {
     cursor = index + value.length;
   }
   input += text.slice(cursor);
-  if (links.length && !tokens.reduce((rest, token) => rest.replace(token, ''), input).trim()) return text;
-  const result = await translate(input, from, to, context);
+  return { input,tokens,links };
+}
+
+function restore(result,{tokens,links}) {
   const markers = result.match(/⟦LINK_[^⟦⟧]*⟧/g) || [];
   const output = tokens.reduce((rest, token, i) => rest.replace(token, () => links[i].value), result);
   const restored = [...messageLinks(output)];
@@ -57,4 +59,22 @@ export async function translateWithLinks(translate, text, from, to, context) {
     throw fail(502, 'В переводе изменились ссылки. Исходный текст сохранён, попробуй перевести ещё раз.');
   }
   return output;
+}
+
+export async function translateWithLinks(translate, text, from, to, context) {
+  const message = shield(text);
+  const { tokens,input } = message;
+  if (!context?.proofread) {
+    if (tokens.length && !tokens.reduce((rest, token) => rest.replace(token, ''), input).trim()) return text;
+    return restore(await translate(input,from,to,context),message);
+  }
+  // Typed text participates in translation only. It is never rewritten or sent for monolingual review.
+  const prefix = shield(from === to ? '' : context.typedPrefix || '');
+  const result = await translate(input,from,to,{ ...context,typedPrefix:prefix.input || undefined });
+  return {
+    transcript:restore(result.transcript,message),
+    translation:from === to ? '' : restore(result.translation,{
+      tokens:[...prefix.tokens,...tokens],links:[...prefix.links,...message.links],
+    }),
+  };
 }

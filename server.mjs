@@ -63,6 +63,7 @@ export function createApp(options) {
   const browserSignIns = new Set();
   const change = () => { for (const stream of listeners) stream.write('data: changed\n\n'); };
   let voiceInstallState = 'idle', voiceInstallJob, voiceInstallController, installingModel;
+  const speechReview = () => store.getSetting('voice_review') === '1';
   const voiceContext = () => store.getSetting('voice_context') === '1';
   const activeModel = () => recognizeVoice && (recognizeVoice.modelId || 'base');
   const currentModel = entry => entry.id === activeModel() && (!recognizeVoice.revision || recognizeVoice.revision === entry.revision);
@@ -129,6 +130,7 @@ export function createApp(options) {
   const useTranslator = (current,row,signal,history = chatHistory(store,row),interactive=false) => (text,from,to,context) =>
     translateWithLinks((...args) => submit(current,args,signal,interactive,() => {
       store.requireAI(row);
+      if (context?.proofread && !speechReview()) throw fail(409,'Вычитка выключена.');
       if (interactive) store.draftAt(row.id,row.revision);
       if (isGroupJid(row.address) && !store.groupEnabled(row.address)) throw fail(409,'Группа отключена в SameReply.');
     }),text,from,to,history ? { ...context, ...history } : context);
@@ -176,26 +178,29 @@ export function createApp(options) {
     return chatJob(row.contact,signal => processVoiceJob(row,signal));
   }
   async function processVoiceJob(row, signal) {
+    const review = speechReview() && !row.ai_locked && !store.aiLocked(row.contact) && translatorSelection().ready;
     if (row.voice_state === 'recognizing') {
       const allowTranslation = !store.aiLocked(row.contact);
       let result;
       const hint = isGroupJid(row.address) ? '' : row.direction === 'in' ? row.right_lang : row.external ? '' : row.left_lang;
       try { result = await recognizeVoice?.(store.voiceAudio(row), hint, voiceContext()); }
       catch { /* The original audio remains available. */ }
-      row = store.finishVoiceRecognition(row.id, result, allowTranslation && !row.localOnly && !signal.aborted);
+      row = store.finishVoiceRecognition(row.id, result, allowTranslation && !row.localOnly && !signal.aborted,
+        review && !signal.aborted && speechReview());
       change();
     }
-    if (row?.voice_state === 'translating') {
+    if (row?.voice_state === 'translating' || row?.proofOnly) {
       const inbound = row.direction === 'in';
-      let text = '';
+      let text = '', transcript;
       try {
-        const args = inbound ? [row.right_text,row.right_lang,row.left_lang] : [row.left_text,row.left_lang,row.right_lang];
-        if (!isGroupJid(row.address) || store.groupEnabled(row.address)) {
-          text = await useTranslator(activeTranslator(),row,signal)(...args);
-        }
+        const [source,from,to] = inbound ? [row.right_text,row.right_lang,row.left_lang] : [row.left_text,row.left_lang,row.right_lang];
+        const run = useTranslator(activeTranslator(),row,signal,row.proofOnly ? null : chatHistory(store,row));
+        if (review && speechReview()) {
+          ({translation:text,transcript} = await run(source,from,row.proofOnly ? from : to,{proofread:true}));
+        } else if (!row.proofOnly) text = await run(source,from,to);
       }
-      catch { /* A retry can reuse the saved transcript. */ }
-      store.finishVoiceTranslation(row.id, text);
+      catch { /* The local transcript and audio remain available. */ }
+      store.finishVoiceTranslation(row.id,text,transcript,row.proofOnly);
       change();
     }
   }
@@ -254,7 +259,7 @@ export function createApp(options) {
   app.get('/api/status', (_req, res) => {
     const { external, ready, fingerprint } = translatorSelection();
     res.json({ version, demo, storeAvailable:apple, websiteLicense:!!website, whatsapp:wa.status(), email:mail?.status() ?? { state:'idle' },
-    voiceReady:!!recognizeVoice, voiceContext:voiceContext(),
+    voiceReady:!!recognizeVoice, voiceContext:voiceContext(), voiceReview:speechReview(),
     voiceInstall:installVoice ? (recognizeVoice && voiceInstallState === 'idle' ? 'ready' : voiceInstallState) : undefined,
     voiceModel:activeModel(), installingModel,
     voiceModels:installVoice && voiceModels.map(entry => ({id:entry.id,name:entry.name,mb:entry.mb,current:currentModel(entry)})),
@@ -267,8 +272,10 @@ export function createApp(options) {
     })) });
   });
   action('/voice/preferences', b => {
-    if (typeof b.context !== 'boolean') throw fail(400,'Запрос не распознан.');
-    store.setSetting('voice_context',b.context ? '1' : '0');
+    const option = Object.keys(b)[0];
+    if (Object.keys(b).length !== 1 || !['context','review'].includes(option) || typeof b[option] !== 'boolean')
+      throw fail(400,'Запрос не распознан.');
+    store.setSetting('voice_'+option,b[option] ? '1' : '0');
   });
   if (installVoice) action('/voice/install', ({modelId = activeModel() || 'base'}) => {
     const entry = voiceModels.find(item => item.id === modelId);
@@ -331,7 +338,10 @@ export function createApp(options) {
       if (!recognizeVoice) throw fail(503, 'Локальное распознавание не установлено.');
       if (!Buffer.isBuffer(req.body) || !req.body.length) throw fail(400, 'Запись пустая.');
       const language = req.params.id ? store.dictationLanguage(req.params.id) : store.languagePreferences().primary;
-      res.json(await recognizeVoice(req.body, language, voiceContext()));
+      const review = req.params.id && speechReview() && !store.aiLocked(req.params.id) && translatorSelection().ready;
+      const result = await recognizeVoice(req.body, language, voiceContext());
+      if (review && speechReview() && !store.aiLocked(req.params.id)) res.json({...result,proofread:true});
+      else res.json(result);
     } catch (error) { next(error); }
   });
   app.get('/api/events', (req, res) => {
@@ -427,13 +437,22 @@ export function createApp(options) {
     if (isGroupJid(row.address) && !store.groupEnabled(row.address)) throw fail(409,'Группа отключена в SameReply.');
     if (!row.left_text.trim()) throw fail(400, 'У файла нет подписи для перевода.');
     if (!row.right_lang) throw fail(400, 'Сначала выбери язык собеседника.');
-    if (row.left_lang === row.right_lang) return row;
+    const proofread = b.dictatedFrom !== undefined && speechReview();
+    if (row.left_lang === row.right_lang && !proofread) return row;
     const current = activeTranslator(), {provider,fingerprint} = current;
     if (b.provider !== undefined && b.provider !== provider) throw changedTranslator();
     if (b.fingerprint !== undefined && b.fingerprint !== fingerprint) throw changedTranslator();
     return chatJob(row.contact,async signal => {
-      const history = chatHistory(store,row);
+      const history = row.left_lang === row.right_lang ? null : chatHistory(store,row);
       const run = useTranslator(current,row,signal,history,true);
+      if (proofread) {
+        const start = b.dictatedFrom;
+        if (!Number.isInteger(start) || start < 0 || !row.left_text.slice(start).trim()) throw fail(400,'Запрос не распознан.');
+        const typedPrefix = row.left_text.slice(0,start);
+        const result = await run(row.left_text.slice(start),row.left_lang,row.right_lang,{proofread:true,typedPrefix});
+        if (signal.aborted || !speechReview() || activeTranslator().fingerprint !== fingerprint) throw changedTranslator();
+        return store.saveTranslation(id,row.revision,result.translation,null,null,typedPrefix+result.transcript);
+      }
       // A new reply target or a new exchange may change even an unchanged sentence.
       const cacheKey = history ? fingerprint + ':' + createHash('sha256').update(JSON.stringify(history)).digest('hex') : fingerprint;
       try {

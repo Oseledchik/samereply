@@ -750,11 +750,13 @@ export function openStore(file, initialPrimaryLanguage) {
       const value = saved && JSON.parse(saved.parts);
       return value?.fingerprint === fingerprint && Array.isArray(value?.parts) ? value.parts : [];
     },
-    saveTranslation(id, revision, translation, parts, fingerprint) {
+    saveTranslation(id, revision, translation, parts, fingerprint, corrected) {
       const row = draftAt(id, revision);
       requireAI(row);
       transaction(() => {
-        run('UPDATE messages SET right_text=?, revision=revision+1 WHERE id=?', required(translation, 16000, 'Перевод'), id);
+        const left = corrected === undefined ? row.left_text : draftText(corrected,false);
+        const right = row.left_lang === row.right_lang ? '' : required(translation,16000,'Перевод');
+        run('UPDATE messages SET left_text=?,right_text=?,revision=revision+1 WHERE id=?',left,right,id);
         if (parts) run('INSERT OR REPLACE INTO draft_translations VALUES (?, ?, ?, ?)', id, row.left_lang, row.right_lang, JSON.stringify({fingerprint,parts}));
         else run('DELETE FROM draft_translations WHERE draft=?', id);
       });
@@ -903,7 +905,7 @@ export function openStore(file, initialPrimaryLanguage) {
       if (!file) throw fail(404, 'Аудиозапись не найдена.');
       return Buffer.from(file.content);
     },
-    finishVoiceRecognition(id, result, allowTranslation = true) {
+    finishVoiceRecognition(id, result, allowTranslation = true, proofread = false) {
       return transaction(() => {
         const row = one("SELECT * FROM messages WHERE id=? AND voice_state='recognizing'", id);
         if (!row) return;
@@ -924,12 +926,17 @@ export function openStore(file, initialPrimaryLanguage) {
           inbound ? '' : text, inbound ? text : '', inbound ? target : source, inbound ? source : target,
           translate ? 'translating' : 'ready', id);
         if (translate) return message(id);
+        if (proofread && source && !row.ai_locked && !c.ai_locked && text.length <= maxIncomingTranslationChars)
+          return {...message(id),proofOnly:true};
       });
     },
-    finishVoiceTranslation(id, text) {
-      run(`UPDATE messages SET left_text=CASE WHEN direction='in' THEN ? ELSE left_text END,
-        right_text=CASE WHEN direction='out' THEN ? ELSE right_text END, voice_state=? WHERE id=? AND voice_state='translating'`,
-        text, text, text ? 'ready' : 'translate_error', id);
+    finishVoiceTranslation(id, text, transcript, proofOnly = false) {
+      if (proofOnly && !transcript) return;
+      run(`UPDATE messages SET left_text=CASE WHEN direction='in' THEN ? ELSE COALESCE(?,left_text) END,
+        right_text=CASE WHEN direction='out' THEN ? ELSE COALESCE(?,right_text) END, voice_state=?
+        WHERE id=? AND voice_state=? AND ai_locked=0`,
+        text, transcript ?? null, text, transcript ?? null, text || proofOnly ? 'ready' : 'translate_error',
+        id, proofOnly ? 'ready' : 'translating');
     },
     retryVoice(id) {
       const row = message(id);

@@ -402,6 +402,8 @@
       <div class="voice-options" id="voice-options" hidden>
         <label><input type="checkbox" id="voice-context"> Учитывать начало записи</label>
         <p>Whisper учитывает предыдущий фрагмент длинной записи. Другие голосовые и переписка не используются.</p>
+        <label><input type="checkbox" id="voice-review"> Вычитка с помощью ИИ</label>
+        <p>Подключённый переводчик получит текст диктовки и расшифровок, даже если языки совпадают. Аудио не передаётся. В чатах под замком и при проверке микрофона вычитки нет.</p>
       </div>
       <div class="mic-check" id="mic-check">
         <label for="mic-input">Микрофон</label>
@@ -697,6 +699,7 @@
         <button type="button" id="mic-retry" class="button">Повторить</button>
         <button type="button" id="mic-dismiss" class="button icon" aria-label="Закрыть">×</button>
       </div>
+      <button type="button" id="restore-whisper" class="button" hidden>Вернуть текст Whisper</button>
       <textarea id="compose-text" dir="auto" maxlength="4000" rows="1" placeholder="Написать на своём языке…"></textarea>
       <div id="compose-reply" class="compose-reply" hidden>
         <p><b id="compose-reply-channel"></b><span id="compose-reply-text"></span></p>

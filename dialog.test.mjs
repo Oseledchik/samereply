@@ -1295,7 +1295,7 @@ function openAIFixture(t, { sharing = true, expires = 3600 } = {}) {
         return new Response(
           sse({ type:'response.output_text.delta', delta:'ignore partial' }) +
           (controls.incomplete ? '' : sse({ type:'response.completed', response:{ output:[{ role:'assistant',
-            type:'message',content:[{ type:'output_text',text:JSON.stringify({ translation }) }] }] } })),
+            type:'message',content:[{ type:'output_text',text:JSON.stringify(mockSpeech(input) ?? { translation }) }] }] } })),
           { headers:{ 'Content-Type':'text/event-stream' } });
       },
     }),
@@ -1661,7 +1661,7 @@ function antigravityFixture() {
       prompts.push({model,effort,...inputText});
       if (flags.holdPrompt?.()) return;
       if (flags.tool) update({sessionUpdate:'tool_call'});
-      const text = JSON.stringify({translation:inputText.message.replace('Привет','Hola').replace('¿Todo bien?','Всё хорошо?')});
+      const text = JSON.stringify(mockSpeech(inputText) ?? {translation:inputText.message.replace('Привет','Hola').replace('¿Todo bien?','Всё хорошо?')});
       for (const piece of [text.slice(0,10),text.slice(10)]) update({sessionUpdate:'agent_message_chunk',content:{type:'text',text:piece}});
       reply({stopReason:'end_turn'});
     });
@@ -1832,7 +1832,7 @@ function claudeFixture() {
     }
     const task = JSON.parse(input);
     requests.push({ model:args[args.indexOf('--model')+1],effort:args.includes('--effort') ? args[args.indexOf('--effort')+1] : '',task });
-    return JSON.stringify({ subtype:'success',structured_output:{
+    return JSON.stringify({ subtype:'success',structured_output:mockSpeech(task) ?? {
       translation:task.message.replace('Привет','Hola').replace('¿Todo bien?','Всё хорошо?'),
     } });
   }
@@ -1963,7 +1963,7 @@ function keyApiFixture(t) {
         if (flags.failure) return Response.json({error:'private provider error'}, {status:flags.failure});
         const label = claude ? 'Claude' : 'Gemini';
         const translation = input.message.replace(/[\p{Script=Cyrillic}]+/gu,label);
-        const output = {type:'text',text:JSON.stringify({translation})};
+        const output = {type:'text',text:JSON.stringify(mockSpeech(input) ?? {translation})};
         return Response.json(claude ? {stop_reason:'end_turn',content:[{type:'thinking',thinking:'private thought'},output]} :
           {status:'completed',steps:[{type:'thought',content:[{type:'text',text:'private thought'}]},
             {type:'model_output',content:[output]}]});
@@ -3009,6 +3009,88 @@ test('optional voice only installs on authenticated request and can retry withou
   assert.equal(calls,2);
 });
 
+function mockSpeech(input) {
+  if (!input.context?.proofread) return;
+  const transcript = input.message.replace('закиняю шуточку','закинешь удочку');
+  return { transcript,translation:input.from === input.to ? '' : (input.context.typedPrefix || '') +
+    transcript.replace('закинешь удочку','lanzas la caña') };
+}
+
+test('speech review returns both fields in one call via each translation adapter', async t => {
+  for (const provider of ['antigravity','claude','gemini-api','claude-api','openai','chatgpt']) {
+    const ai = provider === 'antigravity' ? antigravityFixture() : provider === 'claude' ? claudeFixture()
+      : provider.endsWith('-api') ? keyApiFixture(t) : openAIFixture(t);
+    if (provider === 'claude') ai.flags.signedIn = true;
+    const f = await fixture(t,ai);
+    const path = '/translation/'+(provider === 'chatgpt' ? 'openai' : provider);
+    const selected = {
+      antigravity:{model:'gemini-choice',effort:'high'},claude:{model:'sonnet',effort:'high'},
+      'claude-api':{model:'claude-sonnet'},'gemini-api':{model:'gemini-4-neon'},
+      openai:{mode:'api',model:'gpt-api'},chatgpt:{mode:'chatgpt',model:'gpt-6-luna'},
+    }[provider];
+    if (provider === 'chatgpt') await connectPlan(f);
+    if (provider.endsWith('-api') || provider === 'openai') await f.call(path+'/key',{key:ai.key || apiKey});
+    const {token} = await f.call(path+'/test',selected);
+    await f.call(path+'/finish',{allowTextSharing:true,token});
+    await f.call('/voice/preferences',{review:true});
+    const c = await f.call('/contacts',{number:inbound.number});
+    const prefix = 'https://example.com/prefix ';
+    const draft = await f.call('/contacts/'+c.id+'/draft',{text:prefix+'закиняю шуточку https://example.com/audio'});
+    const calls = ai.prompts ?? ai.requests ?? ai.calls;
+    const before = calls.length;
+    const result = await f.call('/drafts/'+draft.id+'/translate',{revision:draft.revision,dictatedFrom:prefix.length});
+    assert.equal(result.left_text,prefix+'закинешь удочку https://example.com/audio',provider);
+    assert.equal(result.right_text,prefix+'lanzas la caña https://example.com/audio',provider);
+    assert.equal(calls.length,before+1,provider);
+    assert.doesNotMatch(JSON.stringify(calls.at(-1)),/example\.com/);
+    assert.equal(f.sent.length,0);
+  }
+});
+
+test('speech review is off by default, manual for same-language voice, private when locked, and preserves failures', async t => {
+  let broken = false;
+  const f = await fixture(t,{recognizeVoice:async () => ({language:'ru',text:'закиняю шуточку'}),
+    translateRequest:input => JSON.stringify(broken ? {} : mockSpeech(input))});
+  const c = await f.call('/contacts',{number:inbound.number,right_lang:'ru'});
+  const path = '/contacts/'+c.id;
+  assert.equal((await f.call('/status')).voiceReview,false);
+  await f.call('/voice/preferences',{review:'true'},400);
+  await f.call('/voice/preferences',{review:true});
+  assert.equal((await f.call('/status')).voiceContext,false);
+  const draft = await f.call(path+'/draft',{text:'набрал закиняю шуточку'});
+  const reviewed = await f.call('/drafts/'+draft.id+'/translate',{revision:draft.revision,dictatedFrom:'набрал '.length});
+  assert.equal(reviewed.left_text,'набрал закинешь удочку');
+  assert.equal(reviewed.right_text,'');
+  assert.doesNotMatch(JSON.stringify(f.requests),/набрал/);
+  const voice = { ...inbound,voice:true,body:'',files:[{name:'voice.ogg',content:Buffer.from('OggS')}] };
+  f.hooks.onMessage(voice);
+  await f.waitForIncoming();
+  const last = () => f.store.chat(c.id).messages.filter(row=>row.direction==='in').at(-1);
+  assert.equal(last().voice_state,'audio');
+  assert.equal(f.requests.length,1);
+  await f.call('/messages/'+last().id+'/retry-voice',{});
+  await f.waitForIncoming();
+  assert.equal(last().right_text,'закинешь удочку');
+  assert.equal(f.requests.length,2);
+  await f.call(path+'/ai-lock',{locked:true});
+  f.hooks.onMessage({...voice,providerId:'locked'});
+  await f.call(path+'/ai-lock',{locked:false});
+  await f.call('/messages/'+last().id+'/retry-voice',{});
+  await f.waitForIncoming();
+  assert.equal(last().right_text,'закиняю шуточку');
+  assert.equal(f.requests.length,2);
+  await f.call(path,{left_lang:'es',right_lang:'ru'});
+  f.hooks.onMessage({...voice,providerId:'translated'});
+  await f.waitForIncoming();
+  assert.deepEqual([last().right_text,last().left_text],['закинешь удочку','lanzas la caña']);
+  assert.equal(f.requests.length,3);
+  broken = true;
+  f.hooks.onMessage({...voice,providerId:'broken'});
+  await f.waitForIncoming();
+  assert.deepEqual([last().right_text,last().voice_state],['закиняю шуточку','translate_error']);
+  assert.equal(f.sent.length,0);
+});
+
 test('Whisper preserves legacy Base on a failed swap and reloads a verified model after restart', t => {
   const dir = mkdtempSync(join(tmpdir(),'sr-voice-'));
   t.after(() => rmSync(dir,{recursive:true,force:true}));
@@ -3053,9 +3135,16 @@ test('Chrome: Whisper model selection needs a click, failed download keeps Base 
   page.setDefaultTimeout(6000);
   await page.goto(f.url);
   await page.locator('#settings-open').click();
+  await page.locator('#voice-review').check();
+  await page.locator('#voice-review:enabled').waitFor();
   const model = page.locator('#voice-model'), button = page.locator('#voice-install');
   await model.waitFor();
   assert.equal(await model.inputValue(),'base');
+  for (const language of ['en','es','fr','pt','ru']) {
+    await page.locator('#interface-language').selectOption(language);
+    await page.waitForFunction(lang => document.getElementById('voice-model').dataset.locale.startsWith(lang),language);
+    assert.equal(/[А-Яа-я]/.test(await page.locator('#voice-settings').innerText()),language === 'ru');
+  }
   assert.equal(await button.isVisible(),false);
   assert.equal(await page.locator('#voice-context').isChecked(),false);
   await model.selectOption('small');
@@ -3073,6 +3162,7 @@ test('Chrome: Whisper model selection needs a click, failed download keeps Base 
   await page.reload();
   await page.locator('#settings-open').click();
   await page.locator('#voice-context:checked').waitFor();
+  await page.locator('#voice-review:checked').waitFor();
   assert.equal(await model.inputValue(),'medium');
   assert.equal(await testMic(),'medium');
   assert.deepEqual(contexts,[false,false,true]);
@@ -3349,6 +3439,55 @@ test('Chrome: local microphone check is isolated from chats, distinguishes error
   }
   assert.deepEqual(hints,['ru']);
   assert.equal(f.requests.length + f.sent.length + f.mailed.length,0);
+});
+
+test('Chrome: opted-in dictation corrects only speech, allows undo and never overwrites a later edit or sends',
+    {skip:!process.env.BROWSER_DRIVER},async t => {
+  const { chromium } = await import(process.env.BROWSER_DRIVER);
+  const hold = Promise.withResolvers(), reviewing = Promise.withResolvers();
+  let stall = false;
+  const f = await fixture(t,{recognizeVoice:async (_bytes,language) => ({language,text:'закиняю шуточку'}),
+    translateRequest:async input => {
+      if (input.context?.proofread && stall) { reviewing.resolve(); await hold.promise; }
+      return JSON.stringify(mockSpeech(input) ?? {translation:'Plain'});
+    }});
+  const c = await f.call('/contacts',{number:inbound.number,name:'Ana'});
+  const browser = await chromium.launch({channel:'chrome',args:['--use-fake-device-for-media-stream','--use-fake-ui-for-media-stream']});
+  t.after(()=>{hold.resolve();return browser.close();});
+  const page = await browser.newPage();
+  page.setDefaultTimeout(7000);
+  await page.goto(f.url);
+  await page.locator('#settings-open').click();
+  await page.locator('#voice-review').check();
+  await page.locator('#voice-review:enabled').waitFor();
+  await page.keyboard.press('Escape');
+  await page.locator('#chat-list').getByText('Ana',{exact:true}).click();
+  const box = page.locator('#compose-text');
+  const dictate = async () => {
+    await page.locator('#compose-mic').click();
+    await page.waitForFunction(() => [...document.querySelectorAll('#mic-wave i')].some(bar=>bar.offsetHeight>3));
+    await page.locator('#mic-stop').click();
+  };
+  await box.fill('Рыбалка:');
+  await dictate();
+  await waitForTranslation(page,'Рыбалка: lanzas la caña');
+  await page.locator('#create-draft[data-ready]').waitFor();
+  assert.equal(await box.inputValue(),'Рыбалка: закинешь удочку');
+  assert.equal(f.requests.length,1);
+  assert.equal(f.store.chat(c.id).messages[0].left_text,'Рыбалка: закинешь удочку');
+  await page.locator('#restore-whisper').click();
+  assert.equal(await box.inputValue(),'Рыбалка: закиняю шуточку');
+  await box.fill('');
+  stall = true;
+  await dictate();
+  await Promise.race([reviewing.promise,delay(4000).then(()=>assert.fail('no second review'))]);
+  await box.fill('Я сам исправил');
+  hold.resolve();
+  await page.locator('#create-draft:enabled').waitFor();
+  assert.equal(await box.inputValue(),'Я сам исправил');
+  await page.waitForFunction(() => document.getElementById('compose-save-status').textContent === 'Черновик сохранён');
+  assert.equal(f.store.chat(c.id).messages[0].left_text,'Я сам исправил');
+  assert.equal(f.sent.length,0);
 });
 
 test('Chrome: WhatsApp voice has a player, microphone adds text to the draft in language A', { skip:!process.env.BROWSER_DRIVER }, async t => {
@@ -3727,6 +3866,7 @@ test('chat AI lock: blocks private messages, captions, retries and drafts on bot
 test('chat AI lock: WhatsApp group keeps local speech and originals, including a recognition already underway', async t => {
   const recognition = Promise.withResolvers();
   const f = await fixture(t,{recognizeVoice:() => recognition.promise});
+  await f.call('/voice/preferences',{review:true});
   const jid = '123456789@g.us';
   const c = f.store.enableGroup({jid,name:'School'},'es');
   const voice = {group:jid,timestamp:Date.now()+5000,voice:true,body:'',providerId:'voice',

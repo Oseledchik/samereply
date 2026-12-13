@@ -1004,13 +1004,14 @@ function showWhatsAppStatus(wa) {
     })[wa.state];
   }
 }
-function showVoiceInstall(state,{voiceModels:models,voiceModel,installingModel,voiceContext}) {
+function showVoiceInstall(state,{voiceModels:models,voiceModel,installingModel,voiceContext,voiceReview}) {
   $('voice-settings').hidden = !state && (!canRecord || !!reviewDemo);
   $('voice-install-status').hidden = !state && !voiceReady;
   const select = $('voice-model'), install = $('voice-install');
   $('voice-catalog').hidden = !models;
   $('voice-options').hidden = !voiceReady && !models;
   if (!$('voice-context').disabled) $('voice-context').checked = voiceContext;
+  if (!$('voice-review').disabled) $('voice-review').checked = voiceReview;
   if (models) {
     const locale = getLocale();
     if (select.dataset.locale !== locale) {
@@ -1610,10 +1611,12 @@ $('voice-install').onclick = () => void execute($('voice-install'),async () => {
   await api('/voice/install',{modelId:$('voice-model').value});
   await refreshStatus();
 }, formError(settings));
-$('voice-context').onchange = ({target}) => void execute(target,async () => {
-  try { await api('/voice/preferences',{context:target.checked}); }
-  catch (error) { target.checked = !target.checked; throw error; }
-},formError(settings));
+for (const option of ['context','review']) {
+  $('voice-'+option).onchange = ({target}) => void execute(target,async () => {
+    try { await api('/voice/preferences',{[option]:target.checked}); }
+    catch (error) { target.checked = !target.checked; throw error; }
+  },formError(settings));
+}
 const waImportDialog = $('wa-import-dialog'), waImportForm = $('wa-import-form');
 const waImportList = $('wa-import-list'), waImportSubmit = $('wa-import-submit'), waImportAll = $('wa-import-all');
 const bookFileDialog = $('book-file-dialog');
@@ -1844,6 +1847,7 @@ chatLock.onclick = async () => {
     await api(`/contacts/${opened}/ai-lock`,{locked});
     // Unlocking is not a request to translate a private draft already in the editor.
     state.previewDue = null;
+    state.dictatedFrom = undefined;
     state.attemptedVersion = undefined;
   } catch (error) { if (active === opened) showError(error); }
   finally {
@@ -2024,6 +2028,12 @@ const readyToSend = state => !composingText && !dictation && !state?.pending &&
 function schedulePreview() {
   clearTimeout(previewTimer);
   const state = composition();
+  if (state?.dictatedFrom !== undefined && chat.open && !dictation && !state.pending && !state.switchingAI && !composingText) {
+    const start = state.dictatedFrom;
+    state.dictatedFrom = undefined;
+    void runComposition(false,start);
+    return;
+  }
   if (!chat.open || !activeContact || activeContact.closed || inactiveGroup(activeContact) || document.hidden || composingText || dictation ||
       !hasComposeContent(state) || state.voice || directCompose(activeContact) || needsReplyLanguage(state, activeContact) ||
       state.pending || state.switchingAI || state.attemptedVersion === state.version || !state.previewDue) return;
@@ -2034,6 +2044,8 @@ function schedulePreview() {
 }
 function changedComposition(state,keepText=false) {
   if (state) {
+    state.dictatedFrom = undefined;
+    if (!keepText) state.whisperText = undefined;
     const right = state.previewEdit ?? (state.readyAt === state.version ? state.draft?.right_text : undefined);
     state.version++;
     state.previewEdit = keepText && right?.trim() ? right : undefined;
@@ -2052,8 +2064,16 @@ function changedComposition(state,keepText=false) {
   showComposePreview();
   schedulePreview();
 }
+$('restore-whisper').onclick = () => {
+  const state = composition();
+  if (!state?.whisperText || state.pending || dictation) return;
+  textBox.value = state.whisperText;
+  textBox.dispatchEvent(new Event('input',{bubbles:true}));
+  textBox.focus();
+};
 function showComposePreview() {
   const state = composition();
+  $('restore-whisper').hidden = !state?.whisperText || !!state.pending || !!dictation;
   const saveStatus = state?.saveFailed ? t('Черновик не сохранён. Попробуй ещё раз.') : hasComposeContent(state) ?
     state.savedVersion === state.version && !needsTranslationSave(state) ? t('Черновик сохранён') : t('Сохраняем черновик…') : '';
   const draftStatus = $('compose-save-status');
@@ -2080,9 +2100,9 @@ function showComposePreview() {
   arrow.disabled = !activeContact || !!activeContact.closed || !!state?.pending || !!state?.switchingAI || !!dictation ||
     composingText || composingTranslation || blankEdit || (state?.voice && !ready);
   arrow.toggleAttribute('data-ready', ready);
-  const translating = state?.pending === 'preview';
+  const translating = state?.pending === 'preview' || state?.pending === 'review';
   arrow.setAttribute('aria-busy',String(translating));
-  const title = state?.pending === 'send' ? t('Отправляем…') : translating ? t('Переводим…') :
+  const title = state?.pending === 'send' ? t('Отправляем…') : state?.pending === 'review' ? t('Вычитываем…') : translating ? t('Переводим…') :
     needsLanguage ? t('Выбрать язык собеседника') : direct || ready ? t('Отправить') :
       state?.preview ? t('Обновить предпросмотр') : t('Подготовить предпросмотр');
   arrow.setAttribute('aria-label', title);
@@ -2397,14 +2417,15 @@ mic.onclick = async () => {
       textBox.value = value;
       textBox.dispatchEvent(new Event('input', { bubbles:true }));
       textBox.setSelectionRange(value.length,value.length);
+      if (data.proofread && !activeContact.ai_locked) state.dictatedFrom = value.length - data.text.length;
     }
   } catch (error) {
     if (current()) micError(error.message);
   } finally {
     if (dictation === session) {
       dictation = undefined;
-      showComposePreview();
       schedulePreview();
+      showComposePreview();
       if (!voice) textBox.focus();
     }
   }
@@ -2737,7 +2758,7 @@ window.addEventListener('resize', queueVisibleRead);
 document.addEventListener('visibilitychange', queueVisibleRead);
 function clearComposition(state) {
   clearTimeout(state.saveTimer);
-  Object.assign(state, { text:'', files:[], voice:false, reply:null, draft:null, preview:null, previewEdit:undefined, readyAt:null, previewDue:null,
+  Object.assign(state, { text:'', dictatedFrom:undefined, whisperText:undefined, files:[], voice:false, reply:null, draft:null, preview:null, previewEdit:undefined, readyAt:null, previewDue:null,
     saveFailed:false, savedVersion:state.version });
   if (state === composition()) { textBox.value = ''; showComposeFiles(); }
 }
@@ -3002,10 +3023,11 @@ async function refreshChat(forceScroll = false, direction = '') {
 }
 const composer = $('composer');
 const draftArrow = $('create-draft');
-async function runComposition(userAction) {
+async function runComposition(userAction,dictatedFrom) {
+  const review = dictatedFrom !== undefined && !activeContact?.ai_locked;
   const fingerprint = translatorFingerprint;
   const state = composition();
-  const canPreview = () => !composingText && (userAction || (!document.hidden && state?.previewDue &&
+  const canPreview = () => !composingText && (review || userAction || (!document.hidden && state?.previewDue &&
     state.previewDue <= Date.now() &&
     state.attemptedVersion !== state.version));
   if (!chat.open || !activeContact || activeContact.closed || inactiveGroup(activeContact) || state?.pending || state?.closing || state?.switchingAI || dictation || !hasComposeContent(state) || !canPreview()) return;
@@ -3019,18 +3041,18 @@ async function runComposition(userAction) {
     }
     return;
   }
-  if (direct && !userAction) return;
+  if (direct && !userAction && !review) return;
   const opened = active;
   const { version, text, reply } = state;
   const sending = userAction && readyToSend(state);
   if (sending && (composingTranslation || !direct && state.previewEdit !== undefined && !state.previewEdit.trim())) return;
-  if (!userAction && readyToSend(state)) return;
+  if (!userAction && !review && readyToSend(state)) return;
   const usablePreview = () => !state.switchingAI && hasComposeContent(state) && fingerprint === translatorFingerprint &&
-    (state.version === version || (text.trim() && state.text.startsWith(text)));
+    (state.version === version || (!review && text.trim() && state.text.startsWith(text)));
   state.attemptedVersion = version;
   state.previewDue = null;
   clearTimeout(previewTimer);
-  state.pending = sending ? 'send' : 'preview';
+  state.pending = sending ? 'send' : review ? 'review' : 'preview';
   $('chat-error').hidden = true;
   showComposePreview();
   try {
@@ -3046,8 +3068,13 @@ async function runComposition(userAction) {
       const saved = await saveComposition(state,opened,version,contact);
       if (!saved) return;
       let preview = saved;
-      if (!direct && text.trim() && usablePreview() && !(saved.right_text && state.previewEdit === saved.right_text)) {
-        const translated = await api(`/drafts/${saved.id}/translate`, { revision:saved.revision, fingerprint });
+      if ((!direct || review) && text.trim() && usablePreview() && !(saved.right_text && state.previewEdit === saved.right_text)) {
+        const translated = await api(`/drafts/${saved.id}/translate`, { revision:saved.revision, fingerprint, dictatedFrom });
+        if (review && usablePreview() && translated.left_text !== text) {
+          state.whisperText = text;
+          state.text = translated.left_text;
+          if (active === opened) textBox.value = state.text;
+        }
         preview = { ...translated, files:saved.files };
         if (state.draft?.id === saved.id && state.draft.revision < preview.revision) state.draft = preview;
       }
@@ -3113,6 +3140,13 @@ function applyInterface(locale) {
   interfaceSelect.value = welcomeLanguage.value = locale;
   if (!changed) return;
   updateStaticText();
+  if (settings.open) {
+    void picker.refresh();
+    const phase = micTest.dataset.phase || 'idle';
+    const prompt = {idle:trialHint(),requesting:t('Открываем микрофон…'),
+      recording:t('Скажи пару слов и заверши проверку.'),recognizing:t('Распознаём…')};
+    trialState(phase,prompt[phase] ?? micResult.textContent);
+  }
   updateConsent();
   helpGuide.refreshLanguage();
   if (tourActive) presentTour();

@@ -1,0 +1,9 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "transcript": { "type": "string" },
+    "translation": { "type": "string" }
+  },
+  "required": ["transcript", "translation"]
+}

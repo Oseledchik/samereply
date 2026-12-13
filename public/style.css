@@ -520,6 +520,7 @@ dialog::backdrop { background:#050a12ba; overflow:hidden; overscroll-behavior:co
 #mic-error p { width:100%; color:#ffa7ac; }
 #mic-error .button { font-size:.8rem; padding:4px 8px; }
 #mic-dismiss { margin-inline-start:auto; }
+#restore-whisper { align-self:flex-start; max-width:100%; white-space:normal; padding:2px 7px; font-size:.8rem; color:var(--brand-mint); }
 #voice-preview { padding:0 8px; }
 #composer:has(#voice-preview:not([hidden])) #create-draft-hint { inset-block-end:calc(100% + 54px); }
 #mic-test { white-space:normal; }
