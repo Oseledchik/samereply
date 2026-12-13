@@ -463,7 +463,7 @@ test('Electron on Mac waits for an email before quitting and records the result'
       await prepareRussianDesktop(root);
       const app = await _electron.launch({
         executablePath:(await import('electron')).default,
-        args:[fileURLToPath(new URL('./test-fixtures/desktop-mail.mjs',import.meta.url))],
+        args:['--use-mock-keychain',fileURLToPath(new URL('./test-fixtures/desktop-mail.mjs',import.meta.url))],
         env:{ ...process.env, DIALOG_DESKTOP_TEST_ROOT:root },
       });
       const child = app.process();
@@ -526,7 +526,7 @@ test('Electron opens the protected board and restores an older Workspace backup 
   const app = await launchDesktop(root);
   t.after(() => app.close());
   const page = await app.firstWindow();
-  await page.getByRole('heading',{ name:'Переписки' }).waitFor();
+  await page.locator('.toolbar #pipeline-layout').waitFor();
   assert.equal(await page.title(),'SameReply');
   assert.deepEqual(await app.evaluate(({ app, Menu }) => [app.getName(), app.getPath('userData'),
     process.platform === 'darwin' && Menu.getApplicationMenu().items[0].label]),
