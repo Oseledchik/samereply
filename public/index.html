@@ -204,6 +204,13 @@
       <button class="button primary" type="submit">Отправить</button></div>
   </form>
 </dialog>
+<dialog id="discard-dialog" aria-labelledby="discard-title">
+  <form class="simple-form" method="dialog">
+    <h1 id="discard-title">В переписке остался черновик</h1>
+    <p>Если перенести чат в архив, черновик и его вложения удалятся. Отправленные сообщения останутся.</p>
+    <div class="actions"><button value="cancel" class="button" autofocus>Отмена</button><button value="discard" id="discard-action" class="button danger"></button></div>
+  </form>
+</dialog>
 <dialog id="delete-dialog" aria-labelledby="delete-title">
   <form class="simple-form" id="delete-form">
     <h1 id="delete-title">Удалить переписку?</h1>

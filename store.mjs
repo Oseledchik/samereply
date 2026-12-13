@@ -547,7 +547,7 @@ export function openStore(file, initialPrimaryLanguage) {
         return { id:winner.id, removed:otherCard.id };
       });
     },
-    exit(id, outcome) {
+    exit(id, outcome, discard) {
       const c = contact(id);
       if (c.group_jid) throw fail(400,'Группу можно отключить в её чате.');
       if (one("SELECT id FROM messages WHERE contact=? AND state='sending'", id)) throw fail(409, 'Дождись окончания отправки.');
@@ -557,7 +557,19 @@ export function openStore(file, initialPrimaryLanguage) {
       }
       assertOpen(c);
       if (!['completed','cancelled'].includes(outcome)) throw fail(400, 'Неизвестное действие.');
-      run('UPDATE contacts SET closed=?, closed_at=? WHERE id=?', outcome, Date.now(), id);
+      const drafts = all("SELECT id,revision FROM messages WHERE contact=? AND state='draft' ORDER BY id",id);
+      if (drafts.length && discard === undefined) return {pendingDrafts:drafts};
+      if (discard !== undefined && (!Array.isArray(discard) || discard.length !== drafts.length ||
+          drafts.some((d,i) => d.id !== discard[i]?.id || d.revision !== discard[i]?.revision)))
+        throw fail(409,'Черновик уже изменился или отправлен.');
+      transaction(() => {
+        for (const draft of drafts) {
+          const files = draftFiles(draft.id);
+          run('DELETE FROM messages WHERE id=?',draft.id);
+          pruneUnlinked(files);
+        }
+        run('UPDATE contacts SET closed=?, closed_at=? WHERE id=?', outcome, Date.now(), id);
+      });
     },
     chat(id) {
       const c = contact(id);

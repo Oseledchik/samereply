@@ -370,7 +370,8 @@ export function createApp(options) {
   });
   action('/contacts/:id/exit', (b, { id }) => {
     if (b.outcome === 'delete' && b.confirmed !== true) throw fail(400, 'Подтверди удаление переписки.');
-    store.exit(id, b.outcome);
+    const pending = store.exit(id, b.outcome, b.discard);
+    if (pending) return pending;
     if (b.outcome === 'delete') stopChatAI(id);
   });
   action('/chats/:id/files/:file/remove', (_b, { id, file }) => store.removeFile(id, file));

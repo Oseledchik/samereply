@@ -180,8 +180,34 @@ function openDelete(card) {
   $('delete-dialog').showModal();
 }
 async function moveOut(card, outcome, confirmed = false) {
-  await api(`/contacts/${card.id}/exit`, { outcome, confirmed });
-  if (active === card.id) chat.close();
+  const state = compositions.get(card.id);
+  const path = `/contacts/${card.id}/exit`;
+  if (state?.closing || state?.pending === 'send') throw new Error(t('Дождись окончания отправки.'));
+  if (state) state.closing = true;
+  if (active === card.id) chat.inert = true;
+  try {
+    if (state && outcome !== 'delete') {
+      await autosaveDraft(state,card.id);
+      if (state.saveFailed || state.savedVersion !== state.version || needsTranslationSave(state))
+        throw new Error(t('Черновик не сохранён. Попробуй ещё раз.'));
+    }
+    const {pendingDrafts} = await api(path,{outcome,confirmed});
+    if (pendingDrafts) {
+      const dialog = $('discard-dialog');
+      $('discard-action').textContent = outcome === 'completed' ? t('Удалить черновик и завершить') : t('Удалить черновик и отметить отменённой');
+      dialog.returnValue = '';
+      dialog.showModal();
+      await new Promise(resolve => dialog.addEventListener('close',resolve,{once:true}));
+      if (dialog.returnValue !== 'discard') return;
+      await api(path,{outcome,discard:pendingDrafts});
+    }
+    clearTimeout(state?.saveTimer);
+    compositions.delete(card.id);
+    if (active === card.id) chat.close();
+  } finally {
+    if (state) state.closing = false;
+    if (active === card.id) { chat.inert = false; schedulePreview(); }
+  }
   await refreshBoard();
 }
 $('delete-form').onsubmit = e => {
@@ -2714,7 +2740,7 @@ async function runComposition(userAction) {
   const canPreview = () => !composingText && (userAction || (!document.hidden && state?.previewDue &&
     state.previewDue <= Date.now() &&
     state.attemptedVersion !== state.version));
-  if (!chat.open || !activeContact || activeContact.closed || inactiveGroup(activeContact) || state?.pending || state?.switchingAI || dictation || !hasComposeContent(state) || !canPreview()) return;
+  if (!chat.open || !activeContact || activeContact.closed || inactiveGroup(activeContact) || state?.pending || state?.closing || state?.switchingAI || dictation || !hasComposeContent(state) || !canPreview()) return;
   const contact = activeContact;
   const direct = directCompose(contact);
   if (needsReplyLanguage(state, activeContact)) {

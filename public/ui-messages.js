@@ -1,5 +1,9 @@
 // Russian source text, then English, Spanish (Argentina), Portuguese (Brazil), and French.
 export const uiMessages = [
+  ["В переписке остался черновик","This chat has a draft","Hay un borrador en este chat","Há um rascunho nesta conversa","Un brouillon reste dans cette conversation"],
+  ["Если перенести чат в архив, черновик и его вложения удалятся. Отправленные сообщения останутся.","Archiving deletes the draft and its attachments. Sent messages are kept.","Al archivar se borrarán el borrador y sus archivos adjuntos. Se conservarán los mensajes enviados.","Ao arquivar, o rascunho e os anexos dele serão excluídos. As mensagens enviadas serão mantidas.","L’archivage supprime le brouillon et ses pièces jointes. Les messages envoyés sont conservés."],
+  ["Удалить черновик и завершить","Discard draft and complete","Descartar borrador y finalizar","Descartar rascunho e concluir","Supprimer le brouillon et terminer"],
+  ["Удалить черновик и отметить отменённой","Discard draft and mark as cancelled","Descartar borrador y marcar como cancelado","Descartar rascunho e marcar como cancelada","Supprimer le brouillon et marquer comme annulée"],
   ["Проверить обновления","Check for updates","Buscar actualizaciones","Verificar atualizações","Rechercher des mises à jour"],
   ["Обновления SameReply","SameReply updates","Actualizaciones de SameReply","Atualizações do SameReply","Mises à jour de SameReply"],
   ["Важное обновление SameReply {0}","Important SameReply update: {0}","Actualización importante: SameReply {0}","Atualização importante: SameReply {0}","Mise à jour importante : SameReply {0}"],

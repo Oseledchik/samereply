@@ -3823,6 +3823,44 @@ test('a reply binds the original mail or WhatsApp message, without changing the 
   assert.equal((await f.call('/chats/'+c.id)).contact.channel,'whatsapp');
 });
 
+test('archive requires confirmation of the exact draft and prunes only unsent files', async t => {
+  const f = await fixture(t);
+  const c = await f.call('/contacts',{number:inbound.number});
+  const url = '/contacts/'+c.id;
+  const row = await f.call(url+'/draft',{text:'Черновик',attachments:[{name:'one.pdf',base64:pdf.toString('base64')}]});
+  const outcome = 'cancelled';
+  const {pendingDrafts} = await f.call(url+'/exit',{outcome});
+  assert.equal(pendingDrafts[0].id,row.id);
+  const edit = await f.call('/drafts/'+row.id+'/edit',{revision:row.revision,text:'Изменено'});
+  await f.call(url+'/exit',{outcome,discard:pendingDrafts},409);
+  assert.equal(f.store.draftAt(row.id,edit.revision).left_text,'Изменено');
+  await f.call(url+'/exit',{outcome,discard:[{id:edit.id,revision:edit.revision}]});
+  assert.equal((await f.call('/chats/'+c.id)).messages.length,0);
+  assert.equal((await fetch(f.url+'/api/chats/'+c.id+'/files/'+row.files[0].id)).status,404);
+});
+
+test('Chrome: archive catches a just typed draft, Cancel keeps it and confirm removes it', {skip:!process.env.BROWSER_DRIVER}, async t => {
+  const {chromium} = await import(process.env.BROWSER_DRIVER);
+  const f = await fixture(t);
+  const c = await f.call('/contacts',{number:inbound.number,name:'Ana',right_lang:'ru'});
+  const browser = await chromium.launch({channel:'chrome',headless:true});
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  page.setDefaultTimeout(5000);
+  await page.goto(f.url);
+  await page.locator('#chat-list').getByText('Ana',{exact:true}).click();
+  await page.locator('#compose-text').fill('Нужно сохранить');
+  await page.locator('#move').selectOption('completed');
+  await page.locator('#discard-dialog button[value=cancel]').click();
+  assert.equal(await page.locator('#compose-text').inputValue(),'Нужно сохранить');
+  await page.locator('#move').selectOption('cancelled');
+  await page.locator('#discard-action').click();
+  await page.locator('#compose-text').waitFor({state:'hidden'});
+  const chat = await f.call('/chats/'+c.id);
+  assert.equal(chat.contact.closed,'cancelled');
+  assert.equal(chat.messages.length,0);
+});
+
 test('archive is read-only, later inbound opens a new card, and deleting requires confirmation', async t => {
   const { call, hooks, waitForIncoming } = await fixture(t);
   const c = await call('/contacts', { number:inbound.number, name:'Ana' });
