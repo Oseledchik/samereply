@@ -406,8 +406,10 @@
 <dialog id="language-dialog" aria-labelledby="language-title">
   <form class="simple-form" id="language-form" aria-labelledby="language-title">
     <h1 id="language-title">Языки новых переписок</h1>
-    <label for="primary-language">Основной язык</label>
-    <select id="primary-language" name="primary" required></select>
+    <div class="primary-language-row">
+      <label for="primary-language">Основной язык</label>
+      <select id="primary-language" name="primary" required></select>
+    </div>
     <p class="form-error" role="alert" hidden></p>
     <fieldset class="ai-method" id="fluent-languages">
       <legend>Дополнительные языки без перевода</legend>

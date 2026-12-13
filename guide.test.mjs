@@ -116,6 +116,50 @@ createInterface({input:process.stdin}).on('line', line => {
 
 const guideState = page => page.evaluate(async () => (await (await fetch('/api/guide')).json()).state);
 
+async function checkLanguageLayout(page) {
+  const layout = await page.locator('#language-dialog[open]').evaluate(dialog => {
+    const list = dialog.querySelector('#fluent-languages');
+    const controls = [...dialog.querySelectorAll('#language-form :is(h1, select, button)')];
+    const bounds = dialog.getBoundingClientRect();
+    const coach = dialog.querySelector('#context-coach:popover-open')?.getBoundingClientRect();
+    const before = controls.map(el => el.getBoundingClientRect().top);
+    list.scrollTop = list.scrollHeight;
+    const last = [...list.querySelectorAll('label:not([hidden])')].at(-1).getBoundingClientRect();
+    const visible = list.getBoundingClientRect();
+    const result = {
+      fits: dialog.scrollHeight <= dialog.clientHeight + 1 && bounds.top >= 0 && bounds.bottom <= innerHeight,
+      clear: !coach || bounds.bottom <= coach.top || bounds.right <= coach.left,
+      fixed: controls.every((el,i) => {
+        const rect = el.getBoundingClientRect();
+        return rect.top === before[i] && rect.top >= bounds.top && rect.bottom <= bounds.bottom;
+      }),
+      scrolled: list.scrollTop > 0 && last.top >= visible.top && last.bottom <= visible.bottom + 1,
+    };
+    list.scrollTop = 0;
+    return result;
+  });
+  assert.deepEqual(layout,{fits:true,clear:true,fixed:true,scrolled:true});
+}
+
+test('Mac language settings keep primary language and actions visible without the guide', native, async t => {
+  const run = await nativeGuide(t);
+  const page = await run.start();
+  await page.locator('#guide-later').click();
+  await page.locator('#settings-open').click();
+  await page.locator('#language-open').click();
+  await checkLanguageLayout(page);
+  await run.compact();
+  await page.waitForFunction(() => innerWidth <= 430);
+  await checkLanguageLayout(page);
+  const last = page.locator('#fluent-languages label:not([hidden]) input').last();
+  await last.check();
+  const code = await last.inputValue();
+  await page.locator('#language-form [type=submit]').click();
+  await page.locator('#language-dialog').waitFor({state:'hidden'});
+  await page.locator('#language-open').click();
+  assert.equal(await page.locator('#fluent-'+code).isChecked(),true);
+});
+
 test('Mac board starts in List with icons and remembers Columns with the add button', native, async t => {
   const run = await nativeGuide(t);
   let page = await run.start();
@@ -414,6 +458,12 @@ for (const locale of Object.keys(interfaceLanguages)) {
         await board.locator('#settings-open[data-coach-focus]').click();
         await board.locator('#language-open[data-coach-focus]').click();
         await board.locator('#primary-language[data-coach-focus]').selectOption('ru');
+        await checkLanguageLayout(board);
+        await run.compact();
+        await board.locator('#language-dialog[data-coach-dock="bottom"]').waitFor();
+        await checkLanguageLayout(board);
+        await run.widen();
+        await board.locator('#language-dialog[data-coach-dock="side"]').waitFor();
         await board.locator('#fluent-en').check();
         if (locale === 'en') {
           await board.locator('#language-form [type=submit]').click();
