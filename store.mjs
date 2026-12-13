@@ -41,6 +41,9 @@ const contactSchema = `(
         (group_jid IS NOT NULL AND number IS NULL AND email IS NULL AND closed IS NULL))
 )`;
 
+// The shared inbox and the unfiltered count used for column deletion must agree.
+const activeChats = 'c.closed IS NULL AND (c.group_jid IS NULL OR c.group_since IS NOT NULL)';
+
 export function openStore(file, initialPrimaryLanguage) {
   const db = new DatabaseSync(file);
   db.function('fold', { deterministic: true }, s => s?.normalize('NFKC').toLowerCase() ?? '');
@@ -373,16 +376,18 @@ export function openStore(file, initialPrimaryLanguage) {
     board(query = '', view = 'pipeline', status = 'all') {
       const q = query.trim().normalize('NFKC').toLowerCase();
       const digits = q.replace(/[\s()\-]/g, '');
-      const archiveFilters = { all:'1', active:'c.closed IS NULL', closed:'c.closed IS NOT NULL',
+      const archiveFilters = { all:'c.group_since IS NULL', active:'c.closed IS NULL AND c.group_jid IS NULL', closed:'c.closed IS NOT NULL',
+        disconnected:'c.group_jid IS NOT NULL AND c.group_since IS NULL',
         completed:"c.closed='completed'", cancelled:"c.closed='cancelled'" };
-      const filter = view === 'groups' ? 'c.group_jid IS NOT NULL' : `c.group_jid IS NULL AND (${view === 'archive' ? (Object.hasOwn(archiveFilters,status) ? archiveFilters[status] : '1') : archiveFilters.active})`;
+      const filter = view === 'archive' ? (Object.hasOwn(archiveFilters,status) ? archiveFilters[status] : archiveFilters.all)
+        : view === 'groups' ? 'c.group_jid IS NOT NULL' : activeChats;
       return {
         lanes: all(`SELECT l.*, coalesce(c.total,0) AS total FROM lanes l LEFT JOIN (
-          SELECT lane,count(*) AS total FROM contacts WHERE closed IS NULL AND group_jid IS NULL GROUP BY lane
+          SELECT lane,count(*) AS total FROM contacts c WHERE ${activeChats} GROUP BY lane
         ) c ON c.lane=l.id ORDER BY l.pos`),
         contacts: all(`SELECT c.id,c.number,c.email,c.name,c.lane,c.closed,c.closed_at,c.created,c.group_jid,c.group_since,
           m.channel,m.direction,substr(m.left_text,1,240) AS left_text,substr(m.right_text,1,240) AS right_text,
-          m.voice_state,m.mail_notice,m.created AS last_at,
+          m.voice_state,m.mail_notice,m.group_sender,m.created AS last_at,
           (SELECT count(*) FROM messages u WHERE u.contact=c.id AND u.direction='in' AND u.seen=0) AS unread
           FROM contacts c LEFT JOIN messages m ON m.id=(SELECT id FROM messages
             WHERE contact=c.id AND (direction='in' OR state IN ('sent','delivered','read'))
@@ -392,7 +397,7 @@ export function openStore(file, initialPrimaryLanguage) {
             SELECT 1 FROM messages s WHERE s.contact=c.id AND
             (s.direction='in' OR s.state IN ('sent','delivered','read')) AND
             (instr(fold(s.left_text),?) OR instr(fold(s.right_text),?) OR instr(fold(s.subject),?))))
-          ORDER BY coalesce(c.closed_at,m.created,c.created) DESC`, q, q, digits, digits, q, q, q, q),
+          ORDER BY coalesce(c.closed_at,m.created,c.created) DESC,m.rowid DESC,c.rowid DESC`, q, q, digits, digits, q, q, q, q),
       };
     },
     groupEnabled(jid,timestamp) { return !!groupContact(jid,timestamp); },
@@ -434,7 +439,7 @@ export function openStore(file, initialPrimaryLanguage) {
         lane(id);
         const first = one('SELECT id FROM lanes WHERE id<>? ORDER BY pos LIMIT 1',id);
         if (!first) throw fail(409,'Последнюю колонку удалить нельзя.');
-        const {total} = one('SELECT count(*) AS total FROM contacts WHERE lane=? AND closed IS NULL AND group_jid IS NULL',id);
+        const {total} = one(`SELECT count(*) AS total FROM contacts c WHERE lane=? AND ${activeChats}`,id);
         if (total !== expected) throw fail(409,'Количество карточек изменилось. Открой удаление заново.');
         if (total && (!destination || destination === id)) throw fail(400,'Выбери другую колонку.');
         const target = total ? lane(destination).id : first.id;
@@ -491,8 +496,8 @@ export function openStore(file, initialPrimaryLanguage) {
       assertOpen(current);
       const { name = current.name, lane: target = current.lane,
         left_lang: left = current.left_lang, right_lang: right = current.right_lang, channel_pin: pin = current.channel_pin } = changes;
-      if (current.group_jid && (changes.number || changes.email || pin || changes.lane != null || !validLanguage(right))) {
-        throw fail(400,'Для группы можно менять только название и языки.');
+      if (current.group_jid && (changes.number || changes.email || pin || !validLanguage(right))) {
+        throw fail(400,'К группе нельзя добавить другой канал.');
       }
       const number = current.number || (changes.number ? phone(changes.number) : null);
       const email = current.email || (changes.email ? emailAddress(changes.email) : null);
@@ -544,7 +549,7 @@ export function openStore(file, initialPrimaryLanguage) {
     },
     exit(id, outcome) {
       const c = contact(id);
-      if (c.group_jid) throw fail(400,'Группу можно отключить во вкладке «Группы».');
+      if (c.group_jid) throw fail(400,'Группу можно отключить в её чате.');
       if (one("SELECT id FROM messages WHERE contact=? AND state='sending'", id)) throw fail(409, 'Дождись окончания отправки.');
       if (outcome === 'delete') {
         transaction(() => { run('DELETE FROM messages WHERE contact=?', id); run('DELETE FROM contacts WHERE id=?', id); });

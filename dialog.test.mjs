@@ -2056,7 +2056,9 @@ test('selected WhatsApp groups start at opt-in, translate only new messages, and
   assert.equal(english.left_text,'');
   assert.equal(english.group_sender,'Max');
   assert.equal(f.requests.length,1);
-  assert.deepEqual((await f.call('/board')).contacts,[]);
+  const board = await f.call('/board');
+  assert.deepEqual(board.contacts.map(c => [c.id,c.group_sender,c.unread]),[[group.id,'Max',2]]);
+  assert.equal(board.lanes[0].total,1);
   assert.deepEqual((await f.call('/board?view=archive')).contacts,[]);
   await f.call(`/contacts/${group.id}`,{ email:'wrong@example.com' },400);
   const draft = await f.call(`/contacts/${group.id}/draft`,{ text:'Привет',replyTo:spanish.id });
@@ -2070,6 +2072,8 @@ test('selected WhatsApp groups start at opt-in, translate only new messages, and
   const preview = await f.call(`/drafts/${next.id}/translate`,{ revision:next.revision });
   await f.call(`/whatsapp/groups/${group.id}/disable`,{});
   assert.equal(f.hooks.groupEnabled(schoolGroup.jid),false);
+  assert.deepEqual((await f.call('/board')).contacts,[]);
+  assert.deepEqual((await f.call('/board?view=archive&status=disconnected')).contacts.map(c => c.id),[group.id]);
   f.hooks.onMessage({ ...incomingGroup,providerId:'paused',timestamp:group.group_since+10000 });
   assert.equal((await f.call(`/chats/${group.id}`)).messages.length,4);
   await f.call(`/drafts/${next.id}/send`,{ revision:preview.revision },409);
@@ -2123,6 +2127,98 @@ test('Baileys group connector lists memberships and sends a quote to the selecte
   assert.equal(wire[0].options.quoted.key.participant,sender);
 });
 
+test('Chrome: direct chats and selected groups share recency, unread counts, search, filters and columns',
+  { skip:!process.env.BROWSER_DRIVER,timeout:30000 }, async t => {
+  const { chromium } = await import(process.env.BROWSER_DRIVER);
+  const f = await fixture(t,{waGroups:[schoolGroup,neighbourGroup]});
+  await f.call('/whatsapp/connect',{});
+  const group = await f.call('/whatsapp/groups/enable',{jid:schoolGroup.jid,language:'es'});
+  const packet = {group:schoolGroup.jid,participant:'12025550102@s.whatsapp.net',name:'Lucía',
+    timestamp:group.group_since+1000,body:'Todo bien!',providerId:'school-1'};
+  f.hooks.onMessage(packet);
+  await f.waitForIncoming();
+  f.hooks.onMessage(inbound);
+  await f.waitForIncoming();
+  const browser = await chromium.launch({channel:'chrome',headless:true});
+  t.after(() => browser.close());
+  const page = await browser.newPage({viewport:{width:1200,height:760}});
+  page.setDefaultTimeout(5000);
+  await page.goto(f.url);
+  const rows = page.locator('#chat-list .chat-list-row');
+  const school = rows.filter({hasText:schoolGroup.name});
+  const filter = page.locator('#chat-filter');
+  await school.waitFor();
+  assert.equal(await page.locator('#groups-open,#needs-reply').count(),0);
+  assert.equal(await filter.inputValue(),'all');
+  assert.deepEqual(await rows.locator('b').allTextContents(),[inbound.name,schoolGroup.name]);
+  assert.equal(await school.locator('.unread-count').textContent(),'1');
+  f.hooks.onMessage({...packet,providerId:'school-2'});
+  await rows.first().getByText(schoolGroup.name,{exact:true}).waitFor();
+  assert.deepEqual(await rows.locator('.unread-count').allTextContents(),['2','1']);
+  assert.match(await school.locator('.chat-list-preview').textContent(),/^Lucía: /);
+  assert.equal(await school.getAttribute('data-tone'),'in');
+  await filter.selectOption('direct');
+  await school.waitFor({state:'detached'});
+  assert.deepEqual(await rows.locator('b').allTextContents(),[inbound.name]);
+  await filter.selectOption('groups');
+  await school.waitFor();
+  assert.equal(await rows.count(),1);
+  await filter.selectOption('all');
+  await rows.nth(1).waitFor();
+  await page.locator('#search').fill('родители');
+  await rows.nth(1).waitFor({state:'detached'});
+  assert.equal(await school.count(),1);
+  await page.locator('#search').clear();
+  await rows.nth(1).waitFor();
+  await school.click();
+  await school.locator('.unread-count').waitFor({state:'detached'});
+  assert.equal(await rows.nth(1).locator('.unread-count').textContent(),'1');
+  assert.equal(await page.locator('#move optgroup').count(),0);
+  assert.equal(await page.locator('#chat-delete').isVisible(),false);
+  await page.locator('#move').selectOption('active');
+  await school.getByText('В работе',{exact:true}).waitFor();
+  await page.locator('#layout-columns').click();
+  const active = page.locator('[data-lane="active"]');
+  const card = active.locator('[data-group]');
+  await card.getByText(schoolGroup.name,{exact:true}).waitFor();
+  assert.equal(await card.locator('small').textContent(),'Группа WhatsApp');
+  assert.equal(await page.locator('#board .contact-card').count(),2);
+  // A new message can refresh the board between pressing a card and starting the drag.
+  await card.hover();
+  const pressed = await card.elementHandle();
+  await page.mouse.down();
+  const refreshed = page.waitForResponse(res => res.url().includes('/api/board?'));
+  f.hooks.onMessage({...inbound,providerId:'direct-during-drag',body:'¿Hola?'});
+  await f.waitForIncoming();
+  await (await refreshed).finished();
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  assert.equal(await pressed.evaluate(el => el.isConnected),true);
+  const target = await page.locator('[data-lane="done"] .lane-body').boundingBox();
+  await page.mouse.move(target.x + 20,target.y + 15,{steps:8});
+  await page.mouse.up();
+  const moved = page.locator('[data-lane="done"] [data-group]');
+  await moved.waitFor();
+  await page.locator('#board .contact-card:not([data-group]) .unread-count').getByText('2',{exact:true}).waitFor();
+  await moved.click();
+  await page.locator('#group-off').click();
+  await moved.waitFor({state:'detached'});
+  await page.locator('#archive-open').click();
+  await page.locator('#archive-status').selectOption('disconnected');
+  await page.locator('#archive-rows').getByText(schoolGroup.name,{exact:true}).click();
+  await page.locator('#messages .group-sender').first().waitFor();
+  assert.equal(await page.locator('#compose-text').isVisible(),false);
+  assert.equal(await page.locator('#compose-attach').isDisabled(),true);
+  await page.keyboard.press('Escape');
+  await page.locator('#contact-open').click();
+  await page.locator('#group-add').click();
+  await page.locator('#group-choice').selectOption(schoolGroup.jid);
+  await page.locator('#group-connect').click();
+  await moved.waitFor();
+  assert.equal(await page.locator('#board [data-group]').count(),1);
+  assert.equal((await f.call('/board?view=groups')).contacts[0].id,group.id);
+  assert.equal(f.sent.length,0);
+});
+
 test('Chrome: Groups picks just one chat, shows who wrote, and only sends the current green preview',
   { skip:!process.env.BROWSER_DRIVER,timeout:35000 }, async t => {
   const { chromium } = await import(process.env.BROWSER_DRIVER);
@@ -2133,7 +2229,7 @@ test('Chrome: Groups picks just one chat, shows who wrote, and only sends the cu
   const page = await browser.newPage({ viewport:{width:1200,height:790} });
   page.setDefaultTimeout(7000);
   await page.goto(f.url);
-  await page.locator('#groups-open').click();
+  await page.locator('#contact-open').click();
   await page.locator('#group-add').click();
   await page.locator('#group-choice').selectOption(schoolGroup.jid);
   await page.locator('#group-connect').click();
@@ -2157,8 +2253,7 @@ test('Chrome: Groups picks just one chat, shows who wrote, and only sends the cu
   assert.deepEqual(f.sent.map(({number,body}) => [number,body]),[[schoolGroup.jid,'Hola, ¿cómo estás?']]);
   await page.locator('#group-off').click();
   await draft.waitFor({state:'hidden'});
-  await page.locator('#pipeline-open').click();
-  assert.equal(await page.locator('#chat').isVisible(),false);
+  await page.locator('#chat').waitFor({state:'hidden'});
   assert.equal(await page.locator('#board').getByText(schoolGroup.name,{exact:true}).count(),0);
   assert.equal(await page.locator('#chat-list li').count(),0);
 });
@@ -3633,7 +3728,7 @@ test('Chrome: list is the default, shows unread, and preserves the chosen layout
   await page.locator('#archive-status').selectOption('completed');
   await page.locator('#archive-rows').getByRole('button',{ name:'Carla' }).waitFor();
   assert.equal(await view.isVisible(),false);
-  await page.getByRole('button',{ name:'Доска' }).click();
+  await page.getByRole('button',{ name:'Чаты',exact:true }).click();
   await phone.waitFor();
   assert.equal(await list.getAttribute('aria-pressed'),'true');
   await columns.click();
@@ -3667,8 +3762,8 @@ test('Chrome: keep read-but-unanswered chats, merge explicitly, and reply to an 
   await page.getByRole('button',{ name:'Список',exact:true }).click();
   const list = page.locator('#chat-list');
   await list.getByText('No answer needed',{ exact:true }).waitFor();
-  const filter = page.getByRole('button',{ name:'Требуют ответа',exact:true });
-  await filter.click();
+  const filter = page.locator('#chat-filter');
+  await filter.selectOption('reply');
   await list.getByText('No answer needed',{ exact:true }).waitFor({ state:'detached' });
   const row = list.getByRole('button',{ name:/Ana Email/ });
   await row.click();
@@ -3699,7 +3794,7 @@ test('Chrome: keep read-but-unanswered chats, merge explicitly, and reply to an 
   await row.waitFor({ state:'detached' });
   assert.equal(f.mailed[0].thread.mail_id,'<booking@example.com>');
   assert.equal(f.sent.length,0);
-  assert.equal(await filter.getAttribute('aria-pressed'),'true');
+  assert.equal(await filter.inputValue(),'reply');
 });
 
 test('Chrome: list docks the chat, preserves drafts across rows, and turns stale chats gold at 48 hours', { skip:!process.env.BROWSER_DRIVER }, async t => {
@@ -3954,7 +4049,7 @@ test('Chrome: Enter acts like the arrow, never sends on repeat, and Shift+Enter 
   await page.getByRole('button', { name:'Подключить WhatsApp' }).click();
   await page.getByText('Подключён · +12025550100').waitFor();
   await page.getByRole('button', { name:'Закрыть настройки' }).click();
-  await page.getByRole('button', { name:'Новый контакт' }).click();
+  await page.getByRole('button', { name:'+ Новый чат' }).click();
   await page.getByRole('textbox', { name:'Имя' }).fill('Ana');
   await page.getByRole('textbox', { name:'Номер WhatsApp' }).fill(inbound.number);
   await page.locator('#contact-language').selectOption('es');
@@ -4762,7 +4857,7 @@ test('Chrome: lane tools insert on the right and require moving filtered cards',
   await lane.getByText('Напомнить',{exact:true}).waitFor();
   await call('/contacts/'+c.id,{lane:await lane.getAttribute('data-lane')});
   await lane.getByText('Ana',{exact:true}).waitFor();
-  await page.locator('#needs-reply').click();
+  await page.locator('#chat-filter').selectOption('groups');
   await lane.getByText('Ana',{exact:true}).waitFor({state:'hidden'});
   const dialog = page.locator('#lane-remove-dialog');
   await lane.locator('.lane-remove').click();
@@ -4773,7 +4868,7 @@ test('Chrome: lane tools insert on the right and require moving filtered cards',
   await dialog.locator('select').selectOption('active');
   await dialog.locator('[type=submit]').click();
   await dialog.waitFor({state:'hidden'});
-  await page.locator('#needs-reply').click();
+  await page.locator('#chat-filter').selectOption('all');
   await lane.getByText('Ana',{exact:true}).waitFor();
   await page.locator('.lane-remove').last().click();
   assert.equal(await dialog.locator('select').isVisible(),false);

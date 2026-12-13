@@ -11,7 +11,7 @@
     <img class="brand-mark" src="/samereply.svg" width="36" height="36" alt="">
     <span><b class="brand-name">Same<span>Reply</span></b><small>WHATSAPP · ПОЧТА</small></span>
   </button>
-  <nav class="board-nav" aria-label="Переписки"><button id="pipeline-open" aria-pressed="true">Доска</button><button id="groups-open" aria-pressed="false">Группы</button><button id="archive-open" aria-pressed="false">Архив</button><button id="address-book-open" aria-pressed="false">Контакты</button></nav>
+  <nav class="board-nav" aria-label="Переписки"><button id="pipeline-open" aria-pressed="true">Чаты</button><button id="archive-open" aria-pressed="false">Архив</button><button id="address-book-open" aria-pressed="false">Контакты</button></nav>
   <label class="search"><span aria-hidden="true">⌕</span><input id="search" type="search" placeholder="Найти контакт или сообщение" aria-label="Найти контакт или сообщение"></label>
   <div class="section-actions" id="pipeline-actions">
     <div id="pipeline-layout" class="pipeline-layout" role="group" aria-label="Вид переписок">
@@ -26,19 +26,21 @@
         </svg>
       </button>
     </div>
-    <button class="button quiet" type="button" id="needs-reply" aria-pressed="false">Требуют ответа</button>
+    <select id="chat-filter" aria-label="Фильтр чатов" title="Фильтр чатов">
+      <option value="all">Все</option><option value="direct">Личные</option><option value="groups">Группы</option>
+      <option value="reply">Требуют ответа</option>
+    </select>
   </div>
   <button id="translator-indicator" type="button" class="button translator-indicator" hidden><span class="dot" aria-hidden="true"></span><span id="translator-badge" aria-live="polite"></span></button>
   <button id="review-open" type="button" class="button" aria-haspopup="dialog" hidden>Демочат</button>
   <button id="tour-demo-open" type="button" class="button" hidden>Демочат</button>
   <button id="help-open" type="button" class="button icon" aria-haspopup="dialog" aria-label="Помощь" title="Помощь" hidden>?</button>
   <button id="settings-open" class="button"><span class="dot" id="connection-dot"></span>Настройки</button>
-  <button id="contact-open" class="button primary">+ Новый контакт</button>
+  <button id="contact-open" class="button primary" aria-haspopup="dialog">+ Новый чат</button>
 </header>
 <main class="workspace">
   <div id="section-bar" class="section-bar" hidden>
     <h1 id="view-heading"></h1>
-    <button class="button primary" type="button" id="group-add" aria-haspopup="dialog" hidden>Добавить группу</button>
   </div>
   <div class="board" id="board" aria-label="Колонки переписок" hidden></div>
   <section id="list-view" class="chat-list-view" hidden aria-label="Переписки">
@@ -56,7 +58,7 @@
     </div>
   </section>
   <section id="archive" hidden aria-label="Архив">
-    <label class="archive-filter">Статус <select id="archive-status"><option value="all">Все</option><option value="closed">Закрытые</option><option value="completed">Завершено</option><option value="cancelled">Отменено</option><option value="active">В работе</option></select></label>
+    <label class="archive-filter">Статус <select id="archive-status"><option value="all">Все</option><option value="closed">Закрытые</option><option value="completed">Завершено</option><option value="cancelled">Отменено</option><option value="active">В работе</option><option value="disconnected">Отключённые группы</option></select></label>
     <div class="archive-scroll"><table><thead><tr><th scope="col">Контакт</th><th scope="col">Статус</th><th scope="col">Канал</th><th scope="col">Последнее сообщение</th><th scope="col">Дата</th></tr></thead><tbody id="archive-rows"></tbody></table></div>
     <p id="archive-empty" hidden>Переписок не найдено.</p>
   </section>
@@ -161,8 +163,12 @@
   </form>
 </dialog>
 <dialog id="contact-dialog" aria-labelledby="contact-title">
+  <h1 id="contact-title" class="sr-only">Новый чат</h1>
+  <div class="pipeline-layout chat-kind">
+    <button type="button" id="contact-add" aria-controls="contact-form" aria-pressed="true">Новый контакт</button>
+    <button type="button" id="group-add" aria-controls="group-form" aria-pressed="false">Добавить группу</button>
+  </div>
   <form class="simple-form" id="contact-form">
-    <h1 id="contact-title">Новый контакт</h1>
     <label>Имя <input name="name" maxlength="100" placeholder="Как подписать контакт" autofocus></label>
     <label>Номер WhatsApp <input name="number" type="tel" placeholder="+54…" maxlength="32"></label>
     <label>Почта <input name="email" type="email" placeholder="name@example.com" maxlength="254"></label>
@@ -170,12 +176,9 @@
     <p class="form-error" role="alert" hidden></p>
     <div class="actions"><button type="button" data-close class="button">Отмена</button><button class="button primary">Открыть чат</button></div>
   </form>
-</dialog>
-<dialog id="group-dialog" aria-labelledby="group-title">
-  <form class="simple-form" id="group-form">
-    <h1 id="group-title">Добавить группу</h1>
+  <form class="simple-form" id="group-form" hidden>
     <p>SameReply будет принимать только новые сообщения выбранной группы. Для перевода текст отправляется подключённому переводчику.</p>
-    <label>Группа WhatsApp <select id="group-choice" name="jid" required autofocus></select></label>
+    <label>Группа WhatsApp <select id="group-choice" name="jid" required></select></label>
     <label>Язык ответов <select id="group-language" name="language" required></select></label>
     <p class="form-error" role="alert" hidden></p>
     <div class="actions"><button type="button" data-close class="button">Отмена</button><button type="submit" id="group-connect" class="button primary">Подключить группу</button></div>

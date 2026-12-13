@@ -4,7 +4,7 @@ import { getLanguage, localizedError, t } from './i18n.js';
 const actionLabels = {
   demo:'Демочат', language:'Настроить языки', interface:'Язык интерфейса',
   translator:'Настроить переводчик', whatsapp:'Настройки WhatsApp', contact:'Новый контакт',
-  email:'Настроить почту', contacts:'Контакты', groups:'Группы', board:'Доска', archive:'Архив',
+  email:'Настроить почту', contacts:'Контакты', groups:'Добавить группу', board:'Чаты', archive:'Архив',
   workspace:'Рабочая папка', settings:'Настройки',
 };
 const boardActions = new Set(['contact','contacts','groups','board','archive']);

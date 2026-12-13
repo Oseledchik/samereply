@@ -35,7 +35,8 @@ const draftSaveDelay = 300;
 const staleAfter = 2 * 24 * 60 * 60 * 1000;
 let previewTimer, composingText = false, composingTranslation = false;
 let lanes = [], active, dragged, boardVersion = 0, chatVersion = 0, searchTimer, noticeTimer;
-let view = 'pipeline', activeContact, deleteTarget, addressKind, onlyNeedsReply = false;
+let view = 'pipeline', activeContact, deleteTarget, addressKind;
+const chatFilter = $('chat-filter');
 let tourActive = false, tourStep = 'translator', translatorReady = false;
 const layoutKey = 'dialog.pipeline-layout';
 let pipelineLayout = 'list';
@@ -141,6 +142,19 @@ dialogButton('about-open','about-dialog');
 dialogButton('privacy-open','privacy-dialog');
 
 const exits = $('exits');
+// Keep the pressed card in the DOM until dragstart takes over or the click ends.
+let holdingCard = false, refreshOnRelease = false;
+board.addEventListener('pointerdown', event => {
+  if (event.button === 0 && event.target.closest('.contact-card')) holdingCard = true;
+});
+function releaseCard() {
+  holdingCard = false;
+  if (refreshOnRelease && !dragged) void refreshBoard();
+  refreshOnRelease = false;
+}
+document.addEventListener('pointerup',releaseCard);
+document.addEventListener('pointercancel',releaseCard);
+window.addEventListener('blur',releaseCard);
 function endDrag() {
   const card = dragged;
   dragged = undefined;
@@ -151,11 +165,13 @@ function endDrag() {
 function preview(c) {
   if (c.mail_notice === 'oversized') return t('Письмо слишком большое');
   if (c.mail_notice === 'unreadable') return t('Письмо не удалось прочитать');
-  if (c.direction && !c.left_text && !c.right_text) return c.voice_state ? t('Голосовое сообщение') : t('Вложение');
-  return (c.direction === 'in' ? c.left_text || c.right_text : c.left_text) || '';
+  const body = (c.direction === 'in' ? c.left_text || c.right_text : c.left_text)
+    || (!c.direction ? '' : c.voice_state ? t('Голосовое сообщение') : t('Вложение'));
+  return c.group_jid && c.direction === 'in' ? (c.group_sender || t('Участник группы')) + ': ' + body : body;
 }
 function emptyBoardText() {
-  return $('search').value.trim() ? t('Нет совпадений') : onlyNeedsReply ? t('Никто не ждёт ответа') : t('Переписок пока нет');
+  if ($('search').value.trim()) return t('Нет совпадений');
+  return chatFilter.value === 'reply' ? t('Никто не ждёт ответа') : t('Переписок пока нет');
 }
 function openDelete(card) {
   deleteTarget = card;
@@ -220,12 +236,13 @@ function renderBoard(contacts) {
     };
     for (const c of list) {
       const card = button(null, () => void openChat(c.id).catch(showError), 'contact-card');
+      card.toggleAttribute('data-group',!!c.group_jid);
       card.dataset.tone = c.direction || '';
       card.draggable = true;
-      card.ondragstart = e => { dragged = c; exits.hidden = false; e.dataTransfer.setData('text/plain', c.id); e.dataTransfer.effectAllowed = 'move'; };
+      card.ondragstart = e => { dragged = c; exits.hidden = !!c.group_jid; e.dataTransfer.setData('text/plain', c.id); e.dataTransfer.effectAllowed = 'move'; };
       card.ondragend = () => { endDrag(); void refreshBoard(); };
       const title = el('span', null, 'card-title');
-      const channel = c.channel || (c.number ? 'whatsapp' : 'email');
+      const channel = c.channel || (c.number || c.group_jid ? 'whatsapp' : 'email');
       title.append(channelIcon(channel), el('b', c.name || t('Без имени')));
       if (c.last_at) {
         const time = timeTag(c.last_at, messageAge(c.last_at), 'card-time');
@@ -233,10 +250,10 @@ function renderBoard(contacts) {
         title.append(time);
       }
       if (c.unread) title.append(unreadBadge(c.unread));
-      card.append(title, el('small', (c.channel === 'email' ? c.email : c.number) || c.email));
+      card.append(title, el('small', c.group_jid ? t('Группа WhatsApp') : channel === 'email' ? c.email : c.number));
       const snippet = preview(c);
       if (snippet) card.append(el('span', snippet));
-      card.title = c.direction === 'in' ? t('Требуется ответ') : c.direction === 'out' ? t('Ответ отправлен') : t('Новый контакт');
+      card.title = c.direction === 'in' ? t('Требуется ответ') : c.direction === 'out' ? t('Ответ отправлен') : c.group_jid ? t('Группа WhatsApp') : t('Новый контакт');
       holder.append(card);
     }
     if (!list.length) holder.append(el('p', emptyBoardText(), 'lane-empty'));
@@ -251,7 +268,7 @@ function updateChatListTone(row, now) {
   row.toggleAttribute('data-stale', last > 0 && now - last >= staleAfter);
 }
 const inactiveGroup = c => !!c?.group_jid && !c.group_since;
-const usesChatDock = () => !reviewDemo && (view === 'groups' || view === 'pipeline' && pipelineLayout === 'list');
+const usesChatDock = () => !reviewDemo && view === 'pipeline' && pipelineLayout === 'list';
 function listRow(id) {
   return id ? $('chat-list').querySelector(`[data-contact="${CSS.escape(id)}"] .chat-list-row`) : null;
 }
@@ -278,13 +295,14 @@ function renderChatList(contacts) {
     row.dataset.activity = c.last_at || c.created;
     updateChatListTone(row, now);
     const channel = c.channel || (c.number || c.group_jid ? 'whatsapp' : 'email');
-    const name = c.name || c.number || c.email;
-    const stage = c.group_jid ? '' : stages.get(c.lane);
+    const name = c.name || c.number || c.email || t('Без имени');
+    const stage = stages.get(c.lane);
     const snippet = preview(c);
     const text = snippet && ((c.direction === 'out' ? t('Вы: ') : '') + snippet);
     const signature = JSON.stringify([getLanguage(), name, c.number, c.email, c.group_jid, c.group_since, channel, stage, text, c.direction, c.last_at, c.unread]);
     if (item.signature !== signature) {
       item.signature = signature;
+      row.toggleAttribute('data-group',!!c.group_jid);
       row.dataset.tone = c.direction || '';
       row.toggleAttribute('data-unread', c.unread > 0);
       const initials = c.name?.trim().split(/\s+/).slice(0, 2).map(word => [...word][0]).join('').toUpperCase();
@@ -322,18 +340,18 @@ function renderChatList(contacts) {
   updateChatDock();
   if (focused?.isConnected && focused !== document.activeElement) focused.focus({ preventScroll:true });
   const empty = $('chat-list-empty');
-  empty.textContent = view === 'groups' && !$('search').value.trim() ? t('Подключённых групп пока нет.') : emptyBoardText();
+  empty.textContent = chatFilter.value === 'groups' && !$('search').value.trim() ? t('Подключённых групп пока нет.') : emptyBoardText();
   empty.hidden = !!ordered.length;
 }
 function renderArchive(contacts) {
   const rows = contacts.map(c => {
     const tr = el('tr');
     const name = el('td');
-    name.append(button(c.name || c.number || c.email, () => void openChat(c.id).catch(showError), 'archive-link'));
+    name.append(button(c.name || c.number || c.email || t('Без имени'), () => void openChat(c.id).catch(showError), 'archive-link'));
     if (c.unread) name.append(unreadBadge(c.unread));
-    const status = el('td', outcomes[c.closed] || laneLabel(lanes.find(l => l.id === c.lane)) || t('В работе'));
-    status.dataset.state = c.closed || 'active';
-    tr.append(name, status, el('td', channels[c.channel || (c.number ? 'whatsapp' : 'email')]), el('td', preview(c)),
+    const status = el('td', inactiveGroup(c) ? t('Группа отключена') : outcomes[c.closed] || laneLabel(lanes.find(l => l.id === c.lane)) || t('В работе'));
+    status.dataset.state = inactiveGroup(c) ? 'disconnected' : c.closed || 'active';
+    tr.append(name, status, el('td', c.group_jid ? t('Группа WhatsApp') : channels[c.channel || (c.number ? 'whatsapp' : 'email')]), el('td', preview(c)),
       el('td', exactMessageTime(c.closed_at || c.last_at || c.created)));
     return tr;
   });
@@ -352,8 +370,7 @@ function renderAddressBook(entries) {
       const open = button(chat_id ? t('Открыть чат') : t('В воронку'), () => void execute(open, async () => {
         const chat = await api(`/address-book/${id}/open-chat`,{});
         $('search').value = '';
-        onlyNeedsReply = false;
-        $('needs-reply').setAttribute('aria-pressed','false');
+        chatFilter.value = 'all';
         showView('pipeline');
         await openChat(chat.id);
       }));
@@ -378,11 +395,12 @@ async function refreshBoard() {
     const query = new URLSearchParams({ q:$('search').value, view, status:$('archive-status').value });
     const data = await api(`/${view === 'contacts' ? 'address-book' : 'board'}?${query}`);
     if (version !== boardVersion || dragged) return;
+    if (holdingCard && !board.hidden) { refreshOnRelease = true; return; }
     if (view === 'contacts') { renderAddressBook(data); return; }
     lanes = data.lanes;
     if (view === 'archive') renderArchive(data.contacts);
     else {
-      const contacts = view === 'pipeline' && onlyNeedsReply ? data.contacts.filter(c => c.direction === 'in') : data.contacts;
+      const contacts = data.contacts.filter(matchesChatFilter);
       if (usesChatDock()) renderChatList(contacts);
       else renderBoard(contacts);
     }
@@ -396,33 +414,26 @@ $('search').oninput = () => {
 function updateView() {
   const archived = view === 'archive';
   const contacts = view === 'contacts';
-  const groups = view === 'groups';
   const pipeline = view === 'pipeline';
   const list = pipelineLayout === 'list';
   $('pipeline-open').setAttribute('aria-pressed', pipeline);
   $('archive-open').setAttribute('aria-pressed', archived);
-  $('groups-open').setAttribute('aria-pressed',groups);
   $('address-book-open').setAttribute('aria-pressed', contacts);
   $('layout-columns').setAttribute('aria-pressed', !list);
   $('layout-list').setAttribute('aria-pressed', list);
   $('pipeline-actions').hidden = !pipeline;
   $('section-bar').hidden = pipeline;
   board.hidden = !pipeline || list;
-  $('list-view').hidden = !groups && (!pipeline || !list);
+  $('list-view').hidden = !pipeline || !list;
   $('archive').hidden = !archived;
   $('address-book').hidden = !contacts;
-  $('contact-open').hidden = contacts || groups;
-  $('group-add').hidden = !groups;
+  $('contact-open').hidden = contacts;
   const searchLabel = contacts ? t('Поиск по имени, номеру или почте') : t('Найти контакт или сообщение');
   $('search').placeholder = searchLabel;
   $('search').setAttribute('aria-label',searchLabel);
-  $('view-heading').textContent = groups ? t('Группы') : contacts ? t('Контакты') : archived ? t('Архив') : '';
+  $('view-heading').textContent = contacts ? t('Контакты') : archived ? t('Архив') : '';
 }
 function showView(selected) {
-  if (view !== selected && (view === 'groups' || selected === 'groups')) {
-    if (chat.open) chat.close();
-    $('chat-list').replaceChildren();
-  }
   view = selected;
   if (!usesChatDock() && chat.parentElement === chatDock && chat.open) chat.close();
   updateView();
@@ -446,12 +457,16 @@ if (window.dialogDesktop) void api('/layout').then(({ layout }) => {
   showView(view);
 }).catch(showError);
 $('pipeline-open').onclick = () => showView('pipeline');
-$('groups-open').onclick = () => showView('groups');
 $('archive-open').onclick = () => showView('archive');
 $('address-book-open').onclick = () => showView('contacts');
-$('needs-reply').onclick = e => {
-  onlyNeedsReply = !onlyNeedsReply;
-  e.currentTarget.setAttribute('aria-pressed', onlyNeedsReply);
+function matchesChatFilter(c) {
+  if (chatFilter.value === 'groups') return !!c.group_jid;
+  if (chatFilter.value === 'direct') return !c.group_jid;
+  if (chatFilter.value === 'reply') return c.direction === 'in';
+  return true;
+}
+chatFilter.onchange = () => {
+  if (chat.open && activeContact && ['direct','groups'].includes(chatFilter.value) && !matchesChatFilter(activeContact)) chat.close();
   void refreshBoard();
 };
 $('archive-status').onchange = refreshBoard;
@@ -493,36 +508,60 @@ function removeLane(lane) {
   };
   $('lane-remove-dialog').showModal();
 }
-dialogButton('contact-open', 'contact-dialog', () => { $('contact-form').reset(); formError($('contact-form')); });
+const groupForm = $('group-form');
+function chooseChatKind(group) {
+  $('contact-form').hidden = group;
+  groupForm.hidden = !group;
+  $('contact-add').setAttribute('aria-pressed',!group);
+  $('group-add').setAttribute('aria-pressed',group);
+}
+dialogButton('contact-open', 'contact-dialog', () => {
+  chooseChatKind(false);
+  $('contact-form').reset();
+  formError($('contact-form'));
+});
+$('contact-add').onclick = () => chooseChatKind(false);
+async function showNewChat(id) {
+  $('contact-dialog').close();
+  $('search').value = '';
+  chatFilter.value = 'all';
+  view = 'pipeline';
+  updateView();
+  await refreshBoard();
+  await openChat(id);
+}
 $('contact-form').onsubmit = e => {
   e.preventDefault();
   const form = e.currentTarget;
   void execute(form.querySelector('button:not([type])'), async () => {
     const c = await api('/contacts', Object.fromEntries(new FormData(form)));
-    $('contact-dialog').close();
-    await openChat(c.id);
+    await showNewChat(c.id);
   }, formError(form));
 };
 
-const groupForm = $('group-form');
-$('group-add').onclick = e => void execute(e.currentTarget,async () => {
-  const groups = await api('/whatsapp/groups/list',{});
-  const enabled = new Set((await api('/board?view=groups')).contacts.filter(g => g.group_since).map(g => g.group_jid));
-  const available = groups.filter(g => !enabled.has(g.jid));
-  $('group-choice').replaceChildren(new Option(t('Выбери группу WhatsApp'),''), ...available.map(g => new Option(g.name,g.jid)));
+$('group-add').onclick = e => {
+  if (!groupForm.hidden && !$('group-choice').disabled) return;
+  chooseChatKind(true);
+  const choice = $('group-choice');
+  choice.disabled = true;
+  choice.replaceChildren(new Option(t('Выбери группу WhatsApp'),''));
+  $('group-connect').disabled = true;
   $('group-language').value = 'es';
-  $('group-connect').disabled = !available.length;
   const error = formError(groupForm);
-  if (!available.length) { error.textContent = t('Нет других групп для подключения.'); error.hidden = false; }
-  $('group-dialog').showModal();
-});
+  void execute(e.currentTarget,async () => {
+    const groups = await api('/whatsapp/groups/list',{});
+    const enabled = new Set((await api('/board?view=groups')).contacts.filter(g => g.group_since).map(g => g.group_jid));
+    const available = groups.filter(g => !enabled.has(g.jid));
+    if (!available.length) { error.textContent = t('Нет других групп для подключения.'); error.hidden = false; return; }
+    choice.append(...available.map(g => new Option(g.name,g.jid)));
+    choice.disabled = $('group-connect').disabled = false;
+  },error);
+};
 groupForm.onsubmit = e => {
   e.preventDefault();
   void execute(e.submitter,async () => {
     const group = await api('/whatsapp/groups/enable',Object.fromEntries(new FormData(groupForm)));
-    $('group-dialog').close();
-    await refreshBoard();
-    await openChat(group.id);
+    await showNewChat(group.id);
   },formError(groupForm));
 };
 $('group-off').onclick = e => {
@@ -530,7 +569,8 @@ $('group-off').onclick = e => {
   const id = activeContact.id;
   void execute(e.currentTarget,async () => {
     await api(`/whatsapp/groups/${id}/disable`,{});
-    await refreshChat();
+    if (active === id) chat.close();
+    await refreshBoard();
   },$('chat-error'));
 };
 
@@ -630,7 +670,7 @@ const welcomeGuide = $('welcome-guide');
 let reviewDemo, reviewSent = false, reviewHadPreview = false, guideBusy = false;
 let reviewCoachHidden = false, tourSave = Promise.resolve(), reviewTranslatorSteps = false;
 const coach = createCoach();
-const tourDialogs = new Set(['settings','language-dialog','contact-dialog','email-dialog','group-dialog',
+const tourDialogs = new Set(['settings','language-dialog','contact-dialog','email-dialog',
   'book-file-dialog','wa-import-dialog','address-dialog','merge-dialog','lane-dialog','lane-remove-dialog','chat']);
 const editedTourDialogs = new WeakSet();
 let pendingTour;
@@ -685,7 +725,8 @@ function tourCues(step) {
         ['#voice-install-status',ready ? tip('voiceReady') : $('voice-install-status').textContent],settingsCue('voiceOpen')];
     }
     case 'groups': return wa
-      ? [['#group-choice',tip('groupChoose')],['#group-add',tip('groupAdd')],['#groups-open',tip('groups')]]
+      ? [['#group-form .form-error',groupForm.querySelector('.form-error').textContent],['#group-choice',tip('groupChoose')],
+        ['#group-add',tip('groupAdd')],['#contact-open',tip('groups')],['#pipeline-open',tip('openBoard')]]
       : [['#settings #qr',tip('waQR')],['#settings #wa-connect',tip('groupsNeedWA')],
         ['#settings #wa-status',$('wa-status').textContent],settingsCue('groupsNeedWA')];
     case 'contacts': return [
@@ -700,7 +741,7 @@ function tourCues(step) {
     case 'link': return [
       ['#merge-search',tip('merge')],['#address-form [name="address"]',tip('address')],
       ['#add-email, #add-whatsapp',tip('link')],['#chat-channel',tip('linked')],
-      ...(view === 'pipeline' ? [['.chat-list-row, .contact-card',tip('linkBoard')]] : []),
+      ...(view === 'pipeline' ? [['.chat-list-row:not([data-group]), .contact-card:not([data-group])',tip('linkBoard')]] : []),
       ['#pipeline-open',tip(view === 'pipeline' ? 'linkEmpty' : 'linkBoard')]];
     case 'board': return [['.lane-tools',tip('columns')],['#pipeline-layout',tip('board')],['#pipeline-open',tip('openBoard')]];
     case 'backup': return [['#settings #workspace-save',tip('saveBackup')],settingsCue('backup')];
@@ -785,8 +826,9 @@ const helpGuide = createHelpGuide({
     if (settings.open) settings.close();
     if (id === 'email') { $('email-open').click(); return; }
     if (chat.open) chat.close();
-    showView({contact:'pipeline',board:'pipeline',archive:'archive',contacts:'contacts',groups:'groups'}[id]);
-    if (id === 'contact') $('contact-open').click();
+    showView({contact:'pipeline',board:'pipeline',archive:'archive',contacts:'contacts',groups:'pipeline'}[id]);
+    if (id === 'contact' || id === 'groups') $('contact-open').click();
+    if (id === 'groups') $('group-add').click();
   },
 });
 if (desktop?.reviewShortcut) {
@@ -1592,13 +1634,15 @@ for (const [id, verb] of [['translation-connect','connect'], ['translation-stop'
 
 function updateLanes(selected) {
   const select = $('move');
-  const signature = JSON.stringify([getLanguage(),lanes]);
+  const isGroup = !!activeContact?.group_jid;
+  const signature = JSON.stringify([getLanguage(),isGroup,lanes.map(l => [l.id,l.name])]);
   if (select.dataset.signature !== signature) {
     const ending = new Option(t('Завершено'), 'completed'), cancelled = new Option(t('Отменено'), 'cancelled');
     const group = el('optgroup');
     group.label = t('Убрать с доски');
     group.append(ending, cancelled);
-    select.replaceChildren(...lanes.map(l => new Option(laneLabel(l), l.id)), group);
+    select.replaceChildren(...lanes.map(l => new Option(laneLabel(l), l.id)));
+    if (!isGroup) select.append(group);
     select.dataset.signature = signature;
   }
   if (selected) select.value = selected;
@@ -1959,7 +2003,7 @@ function showComposePreview() {
   $('create-draft-hint').textContent = translating ? title : needsLanguage ? t('Сначала выбери язык собеседника') :
     direct ? t('Отправить без перевода') : ready ? t('Отправить сообщение') : usesManualAgent() ? t('Перевести через {0}',manualName()) :
     state?.preview ? t('Обновить перевод без отправки') : t('Подготовить перевод без отправки');
-  $('compose-attach').disabled = !activeContact || !!activeContact.closed || !!dictation || state?.pending === 'send';
+  $('compose-attach').disabled = !activeContact || !!activeContact.closed || inactiveGroup(activeContact) || !!dictation || state?.pending === 'send';
   emojiToggle.disabled = !activeContact || !!activeContact.closed || state?.pending === 'send';
   if (emojiToggle.disabled) emojiPicker.hidePopover?.();
   showDictation();
@@ -2191,7 +2235,7 @@ document.addEventListener('drop', e => {
 });
 function showFiles(contact, files) {
   const list = $('files-list');
-  const signature = JSON.stringify([contact.id, contact.closed, files]);
+  const signature = JSON.stringify([contact.id, contact.closed, contact.group_since, files]);
   if (list.dataset.signature === signature) return;
   list.dataset.signature = signature;
   $('files-count').textContent = files.length;
@@ -2202,7 +2246,7 @@ function showFiles(contact, files) {
     const open = newTabLink(t('Открыть'), fileUrl(contact.id, file), 'button');
     open.setAttribute('aria-label', t("Открыть {0}", file.name));
     row.append(open);
-    if (!contact.closed) {
+    if (!contact.closed && !inactiveGroup(contact)) {
       const send = button(t('Отправить…'), () => stagePickedFile([file]));
       const remove = button(t('Убрать из списка'), e => void execute(e.currentTarget, async () => {
         await api(`/chats/${contact.id}/files/${file.id}/remove`, {});
@@ -2593,10 +2637,13 @@ async function refreshChat(forceScroll = false) {
     $('add-email').hidden = !!(c.email || c.closed || c.group_jid);
     $('add-whatsapp').hidden = !!(c.number || c.closed || c.group_jid);
     $('contact-merge').hidden = !!(c.closed || c.group_jid);
-    $('move').hidden = $('chat-delete').hidden = !!c.group_jid;
+    $('move').hidden = inactiveGroup(c);
+    $('move').title = t(c.group_jid ? 'Перенести группу в колонку' : 'Перенести контакт в колонку');
+    $('move').setAttribute('aria-label',$('move').title);
+    $('chat-delete').hidden = !!c.group_jid;
     $('group-off').hidden = !c.group_jid || inactiveGroup(c);
-    $('chat-name').readOnly = !!reviewDemo || !!c.closed;
-    for (const id of ['move','left-lang','right-lang']) $(id).disabled = !!c.closed || !!reviewDemo && (!reviewDemo.practice || id === 'move');
+    $('chat-name').readOnly = !!reviewDemo || !!c.closed || inactiveGroup(c);
+    for (const id of ['move','left-lang','right-lang']) $(id).disabled = !!c.closed || inactiveGroup(c) || !!reviewDemo && (!reviewDemo.practice || id === 'move');
     updateReplyPanel(composition());
     composer.closest('.compose').hidden = !!c.closed || inactiveGroup(c);
     const automatic = $('right-lang').querySelector('option[value=""]');

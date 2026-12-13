@@ -177,10 +177,10 @@ test('Mac board starts in List with icons and remembers Columns with the add but
   const add = () => page.locator('.lane-add').first();
   assert.equal(await page.locator('.section-bar').isVisible(),false);
   await page.locator('.toolbar #pipeline-layout').waitFor();
-  const filter = page.locator('.toolbar #needs-reply');
-  await filter.click();
-  assert.equal(await filter.getAttribute('aria-pressed'),'true');
-  await filter.click();
+  const filter = page.locator('.toolbar #chat-filter');
+  assert.equal(await filter.inputValue(),'all');
+  assert.equal(await page.locator('#needs-reply,#groups-open').count(),0);
+  assert.equal(await page.locator('#pipeline-open').innerText(),'Chats');
   assert.equal(await add().isVisible(),false);
   await Promise.all([
     page.waitForResponse(response => response.url().endsWith('/api/layout')
@@ -484,14 +484,14 @@ test('Mac tour walks through every step, dismisses unused windows and preserves 
   await skippedFiles.locator('#coach-next').click();
   await board.locator('#coach-count').getByText('Step 10',{exact:true}).waitFor();
   await board.locator('#coach-next').click();
-  await board.locator('#groups-open[data-coach-focus]').click();
+  await board.locator('#contact-open[data-coach-focus]').click();
   await board.route('**/api/whatsapp/groups/list',route => route.fulfill({
     json:[{jid:'12345@g.us',name:'Test group'}],
   }));
   await board.locator('#group-add[data-coach-focus]').click();
   await board.locator('#group-choice[data-coach-focus]').waitFor();
   await board.locator('#coach-next').click();
-  await board.locator('#group-dialog').waitFor({state:'hidden'});
+  await board.locator('#contact-dialog').waitFor({state:'hidden'});
   await board.locator('#address-book-open[data-coach-focus]').click();
   await board.locator('#book-import-wa[data-coach-focus]').waitFor();
   await board.locator('#book-import-file').click();
@@ -663,9 +663,12 @@ for (const locale of Object.keys(interfaceLanguages)) {
             break;
           case 'groups':
             if (connected) {
-              await cue('#groups-open','groups');
-              await click('groups-open');
+              await cue('#contact-open','groups');
+              await click('contact-open');
               await cue('#group-add','groupAdd');
+              await board.route('**/api/whatsapp/groups/list',route => route.fulfill({json:[{jid:'12345@g.us',name:'Test group'}]}));
+              await click('group-add');
+              await cue('#group-choice','groupChoose');
             } else await cue(locale === 'fr' ? '#settings-open' : '#wa-connect','groupsNeedWA');
             break;
           case 'contacts':
@@ -735,7 +738,7 @@ test('Mac tour resumes group selection when WhatsApp becomes ready during this s
   // Trigger the same status refresh as a channel event, without connecting a phone.
   await page.evaluate(() => fetch('/api/layout',{method:'POST',headers:{'Content-Type':'application/json'},
     body:JSON.stringify({layout:'list'})}).then(r => r.json()));
-  await checkCoach(page,'#groups-open',tips.groups.en);
+  await checkCoach(page,'#contact-open',tips.groups.en);
   assert.equal(await page.locator('#settings').isVisible(),false);
 });
 

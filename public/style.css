@@ -147,7 +147,10 @@ body:has(#list-view:not([hidden])) { display:flex; flex-direction:column; block-
 .pipeline-layout button { display:grid; place-items:center; inline-size:34px; block-size:30px; padding:0; border:1px solid transparent; border-radius:5px; background:transparent; color:var(--muted); }
 .pipeline-layout button:hover { color:var(--ink); }
 .pipeline-layout button[aria-pressed="true"] { border-color:var(--border); background:var(--lane); color:var(--ink); }
-#needs-reply[aria-pressed="true"] { border-color:#694052; background:#30202e; color:var(--red); }
+#chat-filter { field-sizing:content; min-inline-size:64px; height:38px; background-color:var(--base); }
+#chat-filter:not(:has([value="all"]:checked)) { color:var(--green); border-color:currentColor; }
+.chat-kind { display:grid; grid-template-columns:1fr 1fr; margin:16px 16px 0; }
+.chat-kind button { inline-size:100%; block-size:auto; min-block-size:34px; padding:4px 8px; }
 .board { display:flex; gap:11px; overflow:auto; align-items:stretch; min-height:min(70vh,760px); padding-bottom:12px; }
 .lane { flex:1 0 245px; min-width:0; border:1px solid #233346; border-top:2px solid var(--accent,#48a9ec); border-radius:9px; background:var(--bar); }
 .lane:nth-child(3n+2) { --accent:#827df1; }
@@ -350,6 +353,8 @@ dialog::backdrop { background:#050a12ba; overflow:hidden; overscroll-behavior:co
 .chat-identity,.chat-actions { display:flex; align-items:center; gap:6px; min-width:0; }
 .chat-identity { grid-area:identity; }
 .chat-actions { grid-area:actions; justify-content:flex-end; }
+#group-off { font-size:12px; line-height:1.2; white-space:normal; padding:6px 8px; }
+.chat-head:has(#group-off:not([hidden])) #move { flex-shrink:0; }
 .group-sender { display:block; margin-bottom:3px; color:var(--mint, var(--green)); font-weight:650; overflow-wrap:anywhere; }
 .contact-heading { display:grid; grid-template-columns:minmax(0,1fr); gap:1px; min-width:0; flex:1; }
 .contact-heading label { display:flex; align-items:center; gap:5px; justify-self:start; min-width:0; max-inline-size:min(100%,320px); }
