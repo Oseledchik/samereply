@@ -89,7 +89,7 @@ export async function recordInput(deviceId, signal, started, level) {
     }
     return blob;
   } catch (error) {
-    if (error.name === 'NotAllowedError') throw new Error(t('Нет доступа к микрофону. На Mac разреши SameReply доступ в разделе «Конфиденциальность и безопасность» → «Микрофон».'));
+    if (error.name === 'NotAllowedError') throw new Error(t('Нет доступа к микрофону. Разреши SameReply использовать микрофон в настройках конфиденциальности системы.'));
     if (['OverconstrainedError','NotFoundError','NotReadableError'].includes(error.name))
       throw new Error(t('Выбранный микрофон недоступен'));
     if (error instanceof DOMException) throw new Error(t('Не удалось записать звук.'));

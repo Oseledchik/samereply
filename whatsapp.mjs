@@ -245,7 +245,8 @@ export function createWhatsApp({ directory, codec, bind, onMessage, onExternalMe
       const version = await latestVersion({ signal: AbortSignal.timeout(8000) }).then(r => r.version).catch(() => undefined);
       if (epoch !== generation) return;
       const current = socket = openSocket({
-        ...(version ? { version } : {}), auth: state, logger, browser: Browsers.macOS('Chrome'),
+        ...(version ? { version } : {}), auth: state, logger,
+        browser: process.platform === 'win32' ? Browsers.windows('Chrome') : Browsers.macOS('Chrome'),
         markOnlineOnConnect: false, syncFullHistory: false, shouldSyncHistoryMessage: () => false,
         getMessage: async () => ({ conversation: '' }),
       });

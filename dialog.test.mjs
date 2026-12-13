@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { test } from 'node:test';
-import { switchVoiceModel } from './voice-install.mjs';
+import { switchVoiceModel, voiceInstaller } from './voice-install.mjs';
 import { createVoiceRecognition } from './voice.mjs';
 import { createApp } from './server.mjs';
 import { openStore } from './store.mjs';
@@ -3089,6 +3089,18 @@ test('speech review is off by default, manual for same-language voice, private w
   await f.waitForIncoming();
   assert.deepEqual([last().right_text,last().voice_state],['закиняю шуточку','translate_error']);
   assert.equal(f.sent.length,0);
+});
+
+test('Whisper uses a pinned installer for each supported desktop', () => {
+  const win = voiceInstaller('win32','x64');
+  const mac = voiceInstaller('darwin','arm64');
+  assert.equal(win.file,'uv-x86_64-pc-windows-msvc.zip');
+  assert.equal(win.member,'uv.exe');
+  assert.equal(mac.file,'uv-aarch64-apple-darwin.tar.gz');
+  assert.equal(mac.member,'uv-aarch64-apple-darwin/uv');
+  for (const entry of [win,mac]) assert.match(entry.sha256,/^[0-9a-f]{64}$/);
+  assert.notEqual(win.sha256,mac.sha256);
+  assert.equal(voiceInstaller('win32','arm64'),undefined);
 });
 
 test('Whisper preserves legacy Base on a failed swap and reloads a verified model after restart', t => {

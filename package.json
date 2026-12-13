@@ -12,6 +12,7 @@
   "scripts": {
     "start": "electron .",
     "app:mac": "bash scripts/make-mac-app.sh",
+    "app:win:dev": "node scripts/make-windows-dev.mjs",
     "app:mas": "bash scripts/make-mac-app.sh --app-store",
     "app:dev": "bash scripts/make-mac-app.sh --dev",
     "app:dev:install": "node scripts/install-mac-dev.mjs",

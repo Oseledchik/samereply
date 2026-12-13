@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { startDialog } from './server.mjs';
 import { createWebsiteLicense } from './website-license.mjs';
 import { createMacUpdates } from './mac-updates.mjs';
+import { voiceInstaller } from './voice-install.mjs';
 import { exportWorkspace, prepareWorkspace, restoreWorkspace, workspaceFile } from './workspace.mjs';
 import { isInterfaceLanguage, translate } from './public/i18n.js';
 import packageInfo from './package.json' with { type:'json' };
@@ -18,8 +19,13 @@ import packageInfo from './package.json' with { type:'json' };
 const local = path => fileURLToPath(new URL(path,import.meta.url));
 const testRoot = process.env.DIALOG_DESKTOP_TEST_ROOT;
 const appStore = packageInfo.distribution === 'mac-app-store';
-// Keep the original userData path and Safe Storage identity when changing the display name.
-app.setName(appStore ? 'SameReply' : 'Dialog');
+const windows = process.platform === 'win32';
+// Keep the original Mac userData path and Safe Storage identity.
+app.setName(appStore || windows ? 'SameReply' : 'Dialog');
+if (windows) {
+  app.setAppUserModelId('app.samereply.desktop');
+  app.setPath('userData',join(app.getPath('appData'),'SameReply'));
+}
 if (appStore) app.setPath('userData',join(app.getPath('appData'),'SameReply App Store'));
 if (testRoot) {
   if (!realpathSync(testRoot).startsWith(realpathSync(tmpdir()) + sep)) throw new Error('Expected a temporary test profile.');
@@ -30,7 +36,7 @@ process.umask(0o077);
 const profile = join(app.getPath('userData'),'Profile');
 const legacy = testRoot || app.isPackaged ? null : local('./data/');
 const voiceData = join(app.getPath('userData'),'Voice');
-const allowVoiceInstall = !appStore && process.platform === 'darwin' && process.arch === 'arm64';
+const allowVoiceInstall = !appStore && !!voiceInstaller();
 const secret = randomBytes(32).toString('base64url');
 const verifyStorage = () => {
   if (!safeStorage.isEncryptionAvailable() ||
@@ -69,6 +75,7 @@ function applePurchases() {
 
 function showWindow() { if (!exiting && window && !window.isDestroyed()) { window.show(); window.focus(); } }
 function installAppMenu() {
+  if (windows) return Menu.setApplicationMenu(null);
   if (process.platform !== 'darwin') return;
   Menu.setApplicationMenu(Menu.buildFromTemplate([
     { label:appName, submenu:[
@@ -97,12 +104,13 @@ function installAppMenu() {
 async function start(port = testRoot || appStore ? 0 : 4318) {
   if (!appStore) websiteLicense ??= createWebsiteLicense({
     directory:join(app.getPath('userData'),'Licenses'), codec,
-    version:packageInfo.version, os:process.getSystemVersion(),
+    version:packageInfo.version, os:(windows ? 'Windows ' : '') + process.getSystemVersion(),
     ...(testRoot && {http:async () => new Response(null,{status:404})}),
     openCheckout:url => shell.openExternal(url),
   });
-  const systemLanguages = process.platform === 'darwin' ? app.getPreferredSystemLanguages().map(tag => tag.split('-')[0].toLowerCase()) : [];
-  const initialLocale = process.platform === 'darwin'
+  const useSystemLanguages = process.platform === 'darwin' || windows;
+  const systemLanguages = useSystemLanguages ? app.getPreferredSystemLanguages().map(tag => tag.split('-')[0].toLowerCase()) : [];
+  const initialLocale = useSystemLanguages
     ? systemLanguages.find(isInterfaceLanguage) ?? 'en'
     : undefined;
   return startDialog({ profile, voiceData, legacyVoiceData:legacy, allowVoiceInstall, codec, sessionToken:Buffer.from(secret), port, resume:!testRoot,
@@ -146,6 +154,11 @@ function installWindow() {
   window.on('close', event => {
     if (quit) return;
     event.preventDefault();
+    // No Dock on Windows: use the normal quit path, including draft saving.
+    if (windows) {
+      if (!exiting && !busy) app.quit();
+      return;
+    }
     window.webContents.send('workspace:window-hidden');
     window.hide();
   });

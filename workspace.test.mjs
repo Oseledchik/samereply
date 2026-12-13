@@ -600,7 +600,7 @@ test('Electron opens the protected board and restores an older Workspace backup 
   assert.equal(await page.title(),'SameReply');
   assert.deepEqual(await app.evaluate(({ app, Menu }) => [app.getName(), app.getPath('userData'),
     process.platform === 'darwin' && Menu.getApplicationMenu().items[0].label]),
-  [reviewBundle ? 'SameReply' : 'Dialog',root,process.platform === 'darwin' && 'SameReply']);
+  [reviewBundle || process.platform === 'win32' ? 'SameReply' : 'Dialog',root,process.platform === 'darwin' && 'SameReply']);
   if (reviewBundle) assert.equal(await app.evaluate(() => process.mas),true);
   if (brandedExecutable?.endsWith('/MacOS/SameReply')) {
     assert.deepEqual(await app.evaluate(({app}) => [process.arch,app.isPackaged,app.getAppPath()]),

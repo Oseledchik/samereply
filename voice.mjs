@@ -16,8 +16,12 @@ const errors = {
 
 export const voiceModels = models.map(({id,name,mb,revision}) => ({id,name,mb,revision}));
 
+export function voicePython(data) {
+  return process.platform === 'win32' ? join(data,'voice-python','Scripts','python.exe') : join(data,'voice-python','bin','python');
+}
+
 export function createVoiceRecognition(data = local('./data/')) {
-  const python = join(data,'voice-python',...(process.platform === 'win32' ? ['Scripts','python.exe'] : ['bin','python']));
+  const python = voicePython(data);
   const path = join(data,'voice-model');
   const model = existsSync(path) ? path : join(data,'voice-model.previous');
   if (!existsSync(python) || !existsSync(join(model,'model.bin'))) return;
@@ -39,8 +43,9 @@ export function createVoiceRecognition(data = local('./data/')) {
     queued++;
     const job = tail.then(() => new Promise((resolve, reject) => {
       const child = execFile(python, [local('./voice.py'), format, language], {
-        timeout:entry.mb > 500 ? 360_000 : 120_000, killSignal:'SIGKILL', maxBuffer:512 * 1024,
+        timeout:entry.mb > 500 ? 360_000 : 120_000, killSignal:'SIGKILL', maxBuffer:512 * 1024, windowsHide:true,
         env:{ HOME:process.env.HOME, SystemRoot:process.env.SystemRoot, DIALOG_VOICE_MODEL_DIR:model,
+          ...(process.platform === 'win32' && { TEMP:process.env.TEMP,TMP:process.env.TMP,USERPROFILE:process.env.USERPROFILE,PYTHONUTF8:'1' }),
           DIALOG_VOICE_MODEL_ID:entry.id, DIALOG_VOICE_CONTEXT:context ? '1' : '0',
           HF_HUB_OFFLINE:'1', HF_HUB_DISABLE_TELEMETRY:'1' },
       }, (error, stdout) => {
