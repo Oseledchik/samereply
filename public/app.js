@@ -1733,7 +1733,7 @@ for (const [id, prop] of [['chat-name','name'], ['move','lane'], ['left-lang','l
     const ctrl = event.currentTarget, value = ctrl.value, opened = active;
     if (prop === 'left_lang') cancelDictation();
     const changes = { [prop]: prop === 'channel_pin' ? value || null : value };
-    if (prop.endsWith('_lang') || prop === 'channel_pin') changedComposition(composition());
+    if (prop.endsWith('_lang') || prop === 'channel_pin') changedComposition(composition(),prop === 'channel_pin');
     await execute(ctrl, () => id === 'move' && Object.hasOwn(outcomes,value) ? moveOut(activeContact, value) : api(`/contacts/${opened}`, changes));
     if (active === opened) await refreshChat();
   };
@@ -1941,10 +1941,11 @@ function schedulePreview() {
     else void runComposition(false);
   }, Math.max(1, state.previewDue - Date.now()));
 }
-function changedComposition(state) {
+function changedComposition(state,keepText=false) {
   if (state) {
+    const right = state.previewEdit ?? (state.readyAt === state.version ? state.draft?.right_text : undefined);
     state.version++;
-    state.previewEdit = undefined;
+    state.previewEdit = keepText && right?.trim() ? right : undefined;
     if (hasComposeContent(state)) {
       state.previewDue ??= Date.now() + previewIntervalMs;
     } else {
@@ -2046,7 +2047,7 @@ function showComposeFiles() {
       if (!canAttach()) return;
       state.files = files.filter((_, i) => i !== index);
       showComposeFiles();
-      changedComposition(state);
+      changedComposition(state,true);
       const controls = list.querySelectorAll('button');
       (controls[Math.min(index, controls.length - 1)] || textBox).focus();
     }, 'button icon');
@@ -2076,7 +2077,7 @@ function stagePickedFile(files) {
   if (picked.length !== previous.length) {
     state.files = picked;
     showComposeFiles();
-    changedComposition(state);
+    changedComposition(state,true);
     chatFiles.open = false;
     $('chat-error').hidden = true;
     textBox.focus();
@@ -2512,7 +2513,7 @@ async function saveComposition(state, opened, version, contact) {
         return previous ? api(`/drafts/${previous.id}/delete`,{revision:previous.revision},undefined,true).then(() => null) : null;
       }
       return api(`/contacts/${opened}/draft`,{text,attachments,replyTo:reply?.id ?? null,
-        previous:previous ? {id:previous.id,revision:previous.revision} : undefined},undefined,keepalive);
+        previous:previous ? {id:previous.id,revision:previous.revision,rightText:state.previewEdit} : undefined},undefined,keepalive);
     };
     let saved;
     try { saved = await write(draft); }
@@ -2751,7 +2752,7 @@ async function runComposition(userAction) {
       const saved = await saveComposition(state,opened,version,contact);
       if (!saved) return;
       let preview = saved;
-      if (!direct && text.trim() && usablePreview()) {
+      if (!direct && text.trim() && usablePreview() && !(saved.right_text && state.previewEdit === saved.right_text)) {
         const translated = await api(`/drafts/${saved.id}/translate`, { revision:saved.revision, fingerprint });
         preview = { ...translated, files:saved.files };
         if (state.draft?.id === saved.id && state.draft.revision < preview.revision) state.draft = preview;

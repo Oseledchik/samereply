@@ -4583,6 +4583,8 @@ test('Chrome: accumulate files from repeated picks and drops, then translate one
   const prepared = await f.call(`/chats/${c.id}`);
   assert.deepEqual(prepared.files, []);
   assert.deepEqual(await page.locator('#compose-files li span').allTextContents(), originalNames);
+  await translated.fill('A mano: '+link);
+  const callsBeforeFiles = f.requests.length;
   await page.getByRole('button', { name:'Снять вложение: Адрес.pdf' }).click();
   assert.equal(await arrow.getAttribute('data-ready'), null);
   await pick('Еще.pdf');
@@ -4590,7 +4592,10 @@ test('Chrome: accumulate files from repeated picks and drops, then translate one
   await arrow.click();
   await page.locator('#create-draft[data-ready]').waitFor();
   assert.deepEqual(await page.locator('#compose-preview li').allTextContents(), names);
+  assert.equal(await translated.inputValue(),'A mano: '+link);
+  assert.equal(f.requests.length,callsBeforeFiles);
   const updated = await f.call(`/chats/${c.id}`);
+  assert.equal(updated.messages[0].right_text,'A mano: '+link);
   assert.equal(updated.messages.length, 1);
   assert.equal(updated.messages[0].id, prepared.messages[0].id);
   assert.equal(f.sent.length, 0);

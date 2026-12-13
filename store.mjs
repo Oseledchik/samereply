@@ -618,8 +618,13 @@ export function openStore(file, initialPrimaryLanguage) {
       const text = draftText(body, !!attachments.length);
       transaction(() => {
         if (existing) {
-          run(`UPDATE messages SET left_text=?,right_text='',left_lang=?,right_lang=?,ai_locked=?,channel=?,address=?,reply_to=?,revision=revision+1 WHERE id=?`,
-            text, c.left_lang, c.right_lang, c.ai_locked, channel, addressFor(c, channel), replyTo, id);
+        const keep = previous.rightText !== undefined && existing.right_text && existing.left_text === text &&
+          existing.left_lang === c.left_lang && existing.right_lang === c.right_lang &&
+          !existing.ai_locked && !c.ai_locked && existing.reply_to === replyTo;
+        if (keep && (typeof previous.rightText !== 'string' || !previous.rightText.trim() || previous.rightText.length > 16000))
+          throw fail(400, 'Перевод: от 1 до 16000 символов.');
+        run(`UPDATE messages SET left_text=?,right_text=?,left_lang=?,right_lang=?,ai_locked=?,channel=?,address=?,reply_to=?,revision=revision+1 WHERE id=?`,
+          text, keep ? previous.rightText : '', c.left_lang, c.right_lang, c.ai_locked, channel, addressFor(c, channel), replyTo, id);
           run('DELETE FROM message_files WHERE message=?', id);
         } else {
           run(`INSERT INTO messages(id,contact,direction,left_text,right_text,left_lang,right_lang,ai_locked,state,created,channel,address,reply_to)
