@@ -1,5 +1,6 @@
 import { execFile } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import models from './public/voice-models.json' with { type:'json' };
+import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 import { fail } from './store.mjs';
@@ -13,13 +14,23 @@ const errors = {
   failed:'Не удалось распознать голос. Попробуй ещё раз.',
 };
 
+export const voiceModels = models.map(({id,name,mb,revision}) => ({id,name,mb,revision}));
+
 export function createVoiceRecognition(data = local('./data/')) {
   const python = join(data,'voice-python',...(process.platform === 'win32' ? ['Scripts','python.exe'] : ['bin','python']));
-  const model = join(data,'voice-model');
-  if (!existsSync(python) || !['model.bin','config.json','tokenizer.json','vocabulary.txt']
-    .every(name => existsSync(join(model,name)))) return;
+  const path = join(data,'voice-model');
+  const model = existsSync(path) ? path : join(data,'voice-model.previous');
+  if (!existsSync(python) || !existsSync(join(model,'model.bin'))) return;
+  // Earlier installs have no receipt and always used this pinned Base.
+  let installed = { id:'base',revision:'ebe41f70d5b6dfa9166e2c581c45c9c0cfc57b66' };
+  try {
+    const receipt = join(model,'samereply.json');
+    if (existsSync(receipt)) installed = JSON.parse(readFileSync(receipt,'utf8'));
+  } catch { return; }
+  const entry = models.find(item => item.id === installed?.id);
+  if (!entry || !['config.json','tokenizer.json',...entry.files].every(name => existsSync(join(model,name)))) return;
   let queued = 0, tail = Promise.resolve();
-  return async (audio, language = '') => {
+  const recognize = async (audio, language = '', context = false) => {
     if (!Buffer.isBuffer(audio) || !audio.length || audio.length > maxFileBytes) throw fail(400, errors.invalid);
     const format = voiceMime(audio) ? 'ogg' : audio.subarray(0, 4).toString('hex') === '1a45dfa3' ? 'webm' :
       audio.toString('ascii', 4, 8) === 'ftyp' ? 'mp4' : '';
@@ -28,8 +39,9 @@ export function createVoiceRecognition(data = local('./data/')) {
     queued++;
     const job = tail.then(() => new Promise((resolve, reject) => {
       const child = execFile(python, [local('./voice.py'), format, language], {
-        timeout:90_000, killSignal:'SIGKILL', maxBuffer:512 * 1024,
+        timeout:entry.mb > 500 ? 360_000 : 120_000, killSignal:'SIGKILL', maxBuffer:512 * 1024,
         env:{ HOME:process.env.HOME, SystemRoot:process.env.SystemRoot, DIALOG_VOICE_MODEL_DIR:model,
+          DIALOG_VOICE_MODEL_ID:entry.id, DIALOG_VOICE_CONTEXT:context ? '1' : '0',
           HF_HUB_OFFLINE:'1', HF_HUB_DISABLE_TELEMETRY:'1' },
       }, (error, stdout) => {
         let value;
@@ -45,4 +57,5 @@ export function createVoiceRecognition(data = local('./data/')) {
     tail = job.catch(() => {});
     return job;
   };
+  return Object.assign(recognize,{ modelId:entry.id,revision:installed.revision, idle:() => tail });
 }

@@ -17,7 +17,7 @@ import { createAntigravityTranslation } from './antigravity.mjs';
 import { createClaudeTranslation } from './claude-translation.mjs';
 import { createKeyTranslation } from './key-translation.mjs';
 import { maxBatchBytes, maxBatchFiles, maxFileBytes, previewType } from './attachments.mjs';
-import { createVoiceRecognition } from './voice.mjs';
+import { createVoiceRecognition, voiceModels } from './voice.mjs';
 import { voiceNote } from './voice-note.mjs';
 import { createSendGate } from './send-delay.mjs';
 import { installLocalVoice } from './voice-install.mjs';
@@ -62,7 +62,10 @@ export function createApp(options) {
   let sendsPaused = false;
   const browserSignIns = new Set();
   const change = () => { for (const stream of listeners) stream.write('data: changed\n\n'); };
-  let voiceInstallState = 'idle', voiceInstallJob, voiceInstallController;
+  let voiceInstallState = 'idle', voiceInstallJob, voiceInstallController, installingModel;
+  const voiceContext = () => store.getSetting('voice_context') === '1';
+  const activeModel = () => recognizeVoice && (recognizeVoice.modelId || 'base');
+  const currentModel = entry => entry.id === activeModel() && (!recognizeVoice.revision || recognizeVoice.revision === entry.revision);
   const queue = translationQueue();
   const methods = externalMethods.filter(([,p]) => options[p.adapter]);
   const adapters = new Map(methods.map(([id,p]) => [id,options[p.adapter]]));
@@ -177,7 +180,7 @@ export function createApp(options) {
       const allowTranslation = !store.aiLocked(row.contact);
       let result;
       const hint = isGroupJid(row.address) ? '' : row.direction === 'in' ? row.right_lang : row.external ? '' : row.left_lang;
-      try { result = await recognizeVoice?.(store.voiceAudio(row), hint); }
+      try { result = await recognizeVoice?.(store.voiceAudio(row), hint, voiceContext()); }
       catch { /* The original audio remains available. */ }
       row = store.finishVoiceRecognition(row.id, result, allowTranslation && !row.localOnly && !signal.aborted);
       change();
@@ -251,7 +254,10 @@ export function createApp(options) {
   app.get('/api/status', (_req, res) => {
     const { external, ready, fingerprint } = translatorSelection();
     res.json({ version, demo, storeAvailable:apple, websiteLicense:!!website, whatsapp:wa.status(), email:mail?.status() ?? { state:'idle' },
-    voiceReady:!!recognizeVoice, voiceInstall:installVoice ? (recognizeVoice ? 'ready' : voiceInstallState) : undefined,
+    voiceReady:!!recognizeVoice, voiceContext:voiceContext(),
+    voiceInstall:installVoice ? (recognizeVoice && voiceInstallState === 'idle' ? 'ready' : voiceInstallState) : undefined,
+    voiceModel:activeModel(), installingModel,
+    voiceModels:installVoice && voiceModels.map(entry => ({id:entry.id,name:entry.name,mb:entry.mb,current:currentModel(entry)})),
     translationConfigured:!!translation?.configured(), translatorReady:ready,
     codexLogin:translation?.authStatus?.(), openai:direct?.status(),
     translatorFingerprint:fingerprint, externalProvider:external,
@@ -260,20 +266,28 @@ export function createApp(options) {
       return [adapter,{ selection:engine.status(), ...(engine.hasKey && {key:engine.hasKey()}) }];
     })) });
   });
-  if (installVoice) action('/voice/install', () => {
-    if (recognizeVoice || voiceInstallJob) return;
+  action('/voice/preferences', b => {
+    if (typeof b.context !== 'boolean') throw fail(400,'Запрос не распознан.');
+    store.setSetting('voice_context',b.context ? '1' : '0');
+  });
+  if (installVoice) action('/voice/install', ({modelId = activeModel() || 'base'}) => {
+    const entry = voiceModels.find(item => item.id === modelId);
+    if (!entry) throw fail(400,'Запрос не распознан.');
+    if (currentModel(entry) || voiceInstallJob) return;
+    installingModel = entry.id;
     const controller = voiceInstallController = new AbortController();
     voiceInstallState = 'runtime';
-    voiceInstallJob = Promise.resolve().then(() => installVoice({ signal:controller.signal,
+    voiceInstallJob = Promise.resolve().then(() => installVoice({ signal:controller.signal, modelId, previous:recognizeVoice,
       onPhase(phase) { voiceInstallState = phase; change(); },
     })).then(recognizer => {
       if (!recognizer) throw new Error('Voice runtime unavailable.');
       recognizeVoice = recognizer;
+      voiceInstallState = 'idle';
     }).catch(error => {
       if (!controller.signal.aborted) console.error('Voice installation failed:',voiceInstallState,error.code || error.name);
       voiceInstallState = 'error';
     }).finally(() => {
-      voiceInstallJob = voiceInstallController = undefined;
+      voiceInstallJob = voiceInstallController = installingModel = undefined;
       change();
     });
   });
@@ -317,7 +331,7 @@ export function createApp(options) {
       if (!recognizeVoice) throw fail(503, 'Локальное распознавание не установлено.');
       if (!Buffer.isBuffer(req.body) || !req.body.length) throw fail(400, 'Запись пустая.');
       const language = req.params.id ? store.dictationLanguage(req.params.id) : store.languagePreferences().primary;
-      res.json(await recognizeVoice(req.body, language));
+      res.json(await recognizeVoice(req.body, language, voiceContext()));
     } catch (error) { next(error); }
   });
   app.get('/api/events', (req, res) => {

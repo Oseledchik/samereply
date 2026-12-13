@@ -1,0 +1,53 @@
+[
+  {
+    "id": "tiny",
+    "name": "Tiny",
+    "mb": 78,
+    "revision": "d90ca5fe260221311c53c58e660288d3deb8d356",
+    "sha256": "dcb76c6586fc06cbdac6dd21f14cfd129cc4cdd9dce19bf4ffa62e59cbe6e6d1",
+    "files": [
+      "vocabulary.txt"
+    ]
+  },
+  {
+    "id": "base",
+    "name": "Base",
+    "mb": 148,
+    "revision": "ebe41f70d5b6dfa9166e2c581c45c9c0cfc57b66",
+    "sha256": "d01c3014881c9c6f3133c182f3d2887eb6ca1c789a7538c5c007196857a0a6a9",
+    "files": [
+      "vocabulary.txt"
+    ]
+  },
+  {
+    "id": "small",
+    "name": "Small",
+    "mb": 486,
+    "revision": "536b0662742c02347bc0e980a01041f333bce120",
+    "sha256": "3e305921506d8872816023e4c273e75d2419fb89b24da97b4fe7bce14170d671",
+    "files": [
+      "vocabulary.txt"
+    ]
+  },
+  {
+    "id": "medium",
+    "name": "Medium",
+    "mb": 1531,
+    "revision": "08e178d48790749d25932bbc082711ddcfdfbc4f",
+    "sha256": "9b45e1009dcc4ab601eff815b61d80e60ce3fd8c74c1a14f4a282258286b51ae",
+    "files": [
+      "vocabulary.txt"
+    ]
+  },
+  {
+    "id": "large-v3",
+    "name": "Large v3",
+    "mb": 3091,
+    "revision": "edaa852ec7e145841d8ffdb056a99866b5f0a478",
+    "sha256": "69f74147e3334731bc3a76048724833325d2ec74642fb52620eda87352e3d4f1",
+    "files": [
+      "vocabulary.json",
+      "preprocessor_config.json"
+    ]
+  }
+]

@@ -1,13 +1,15 @@
 import assert from 'node:assert/strict';
 import { createCipheriv, createHash, createHmac } from 'node:crypto';
 import { EventEmitter, once } from 'node:events';
-import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { PassThrough } from 'node:stream';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { test } from 'node:test';
+import { switchVoiceModel } from './voice-install.mjs';
+import { createVoiceRecognition } from './voice.mjs';
 import { createApp } from './server.mjs';
 import { openStore } from './store.mjs';
 import { createCodexTranslation, deviceCode } from './translate.mjs';
@@ -3005,6 +3007,76 @@ test('optional voice only installs on authenticated request and can retry withou
   assert.equal((await status()).voiceReady,true);
   await f.call('/voice/install',{});
   assert.equal(calls,2);
+});
+
+test('Whisper preserves legacy Base on a failed swap and reloads a verified model after restart', t => {
+  const dir = mkdtempSync(join(tmpdir(),'sr-voice-'));
+  t.after(() => rmSync(dir,{recursive:true,force:true}));
+  const python = join(dir,'voice-python',process.platform === 'win32' ? 'Scripts' : 'bin');
+  mkdirSync(python,{recursive:true});
+  writeFileSync(join(python,process.platform === 'win32' ? 'python.exe' : 'python'),'');
+  const next = join(dir,'next');
+  for (const folder of [join(dir,'voice-model'),next]) {
+    mkdirSync(folder);
+    for (const file of ['model.bin','config.json','tokenizer.json','vocabulary.txt']) writeFileSync(join(folder,file),'');
+  }
+  assert.equal(createVoiceRecognition(dir).modelId,'base');
+  writeFileSync(join(next,'samereply.json'),JSON.stringify({id:'large-v3'}));
+  assert.throws(() => switchVoiceModel(dir,next));
+  assert.equal(createVoiceRecognition(dir).modelId,'base');
+  writeFileSync(join(next,'samereply.json'),JSON.stringify({id:'medium',revision:'pinned'}));
+  assert.equal(switchVoiceModel(dir,next).modelId,'medium');
+  assert.equal(createVoiceRecognition(dir).revision,'pinned');
+});
+
+test('Chrome: Whisper model selection needs a click, failed download keeps Base and context is optional',
+    {skip:!process.env.BROWSER_DRIVER},async t => {
+  const { chromium } = await import(process.env.BROWSER_DRIVER);
+  const calls = [], contexts = [];
+  const recognition = id => Object.assign(async (_audio,language,context) => {
+    contexts.push(context);
+    return {text:id,language};
+  },{modelId:id});
+  const f = await fixture(t,{recognizeVoice:recognition('base'),installVoice:async ({modelId}) => {
+    calls.push(modelId);
+    if (modelId === 'small') throw new Error('offline');
+    return recognition(modelId);
+  }});
+  const testMic = async () => (await (await fetch(f.url+'/api/voice/test',{method:'POST',
+    headers:{origin:f.url,'Content-Type':'application/octet-stream'},body:Buffer.from('sample')})).json()).text;
+  await f.call('/voice/install',{modelId:'../../bad'},400);
+  await f.call('/voice/preferences',{context:'false'},400);
+  assert.equal(await testMic(),'base');
+  const browser = await chromium.launch({channel:'chrome'});
+  t.after(()=>browser.close());
+  const page = await browser.newPage();
+  page.setDefaultTimeout(6000);
+  await page.goto(f.url);
+  await page.locator('#settings-open').click();
+  const model = page.locator('#voice-model'), button = page.locator('#voice-install');
+  await model.waitFor();
+  assert.equal(await model.inputValue(),'base');
+  assert.equal(await button.isVisible(),false);
+  assert.equal(await page.locator('#voice-context').isChecked(),false);
+  await model.selectOption('small');
+  assert.deepEqual(calls,[]);
+  await button.click();
+  await page.locator('#voice-install-status[data-state=error]').waitFor();
+  assert.equal(await testMic(),'base');
+  await model.selectOption('medium');
+  await button.click();
+  await page.locator('#voice-install-status[data-state=ready]').waitFor();
+  assert.deepEqual(calls,['small','medium']);
+  assert.equal((await f.call('/status')).voiceModel,'medium');
+  await page.locator('#voice-context').check();
+  await page.locator('#voice-context:enabled').waitFor();
+  await page.reload();
+  await page.locator('#settings-open').click();
+  await page.locator('#voice-context:checked').waitFor();
+  assert.equal(await model.inputValue(),'medium');
+  assert.equal(await testMic(),'medium');
+  assert.deepEqual(contexts,[false,false,true]);
+  assert.deepEqual(f.requests,[]);
 });
 
 test('stopping the service cancels the optional voice download', async t => {

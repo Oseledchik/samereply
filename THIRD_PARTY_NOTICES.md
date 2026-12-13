@@ -12,7 +12,7 @@ inventory of an installer.
 | Electron | MIT; the Electron runtime includes Chromium and third-party notices, including `LICENSES.chromium.html`. |
 | Nunito wordmark font (the letters of SameReply only) | SIL Open Font License 1.1, [font notice](public/fonts/nunito-OFL.txt). |
 | Express, Pino, QRCode, ImapFlow, Nodemailer, MailParser, jose, OpenAI SDK, tinyld | Keep each package's own notices and the notices of the transitive packages actually shipped. See the npm lockfile and the license files in the resolved packages. |
-| Optional voice: Astral uv, managed CPython, faster-whisper, CTranslate2, PyAV, FFmpeg libraries, Systran Whisper Base weights | Downloaded separately, not bundled. See the upstream uv release, the Python distribution's licenses, the pinned model card, and the notices of the exact Python wheels and linked media libraries chosen per platform. |
+| Optional voice: Astral uv, managed CPython, faster-whisper, CTranslate2, PyAV, FFmpeg libraries, Systran faster-whisper multilingual weights (Tiny, Base, Small, Medium, Large v3; revisions in public/voice-models.json) | Downloaded separately, not bundled. See the upstream uv release, the Python distribution's licenses, the pinned model card, and the notices of the exact Python wheels and linked media libraries chosen per platform. |
 
 Before distributing a binary, generate its inventory from the final artifact,
 include those license/attribution files, and make available the corresponding

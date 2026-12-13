@@ -1004,10 +1004,34 @@ function showWhatsAppStatus(wa) {
     })[wa.state];
   }
 }
-function showVoiceInstall(state) {
+function showVoiceInstall(state,{voiceModels:models,voiceModel,installingModel,voiceContext}) {
   $('voice-settings').hidden = !state && (!canRecord || !!reviewDemo);
   $('voice-install-status').hidden = !state && !voiceReady;
-  $('voice-install').hidden = state !== 'idle' && state !== 'error';
+  const select = $('voice-model'), install = $('voice-install');
+  $('voice-catalog').hidden = !models;
+  $('voice-options').hidden = !voiceReady && !models;
+  if (!$('voice-context').disabled) $('voice-context').checked = voiceContext;
+  if (models) {
+    const locale = getLocale();
+    if (select.dataset.locale !== locale) {
+      const selection = select.value || voiceModel || 'base';
+      select.replaceChildren(...models.map(({id,name,mb}) => {
+        const size = new Intl.NumberFormat(locale,{style:'unit',unit:mb >= 1000 ? 'gigabyte' : 'megabyte',
+          maximumFractionDigits:2}).format(mb >= 1000 ? mb/1000 : mb);
+        return new Option(name+' · '+size,id);
+      }));
+      select.value = selection;
+      select.dataset.locale = locale;
+    }
+    select.disabled = !!installingModel;
+    if (installingModel) select.value = installingModel;
+    select.onchange = () => {
+      const chosen = models.find(item => item.id === select.value);
+      install.hidden = !!installingModel || !chosen || chosen.current;
+      install.textContent = voiceReady ? t('Установить {0}',chosen?.name) : t('Установить распознавание');
+    };
+    select.onchange();
+  } else install.hidden = true;
   const labels = {
     idle:'Whisper скачивается по кнопке. После установки распознавание работает без интернета.',
     runtime:'Скачиваем среду распознавания…',
@@ -1019,7 +1043,9 @@ function showVoiceInstall(state) {
   };
   const status = $('voice-install-status');
   status.dataset.state = state || '';
-  const message = state ? t(labels[state]) : voiceReady ? t(labels.ready) : '';
+  const active = models?.find(item => item.id === voiceModel);
+  const message = (active ? t('Используется Whisper {0}.',active.name)+' ' : '') +
+    (state ? t(labels[state]) : voiceReady ? t(labels.ready) : '');
   if (status.textContent !== message) status.textContent = message;
 }
 async function refreshStatus() {
@@ -1050,7 +1076,7 @@ async function refreshStatus() {
     $('about-version-line').hidden = !appVersion;
     const voiceChanged = voiceReady !== readyForVoice || ($('voice-install-status').dataset.state || '') !== (voiceInstall || '');
     voiceReady = readyForVoice;
-    showVoiceInstall(voiceInstall);
+    showVoiceInstall(voiceInstall,status);
     if (voiceChanged && chat.open) void refreshChat();
     if (voiceChanged && tourActive && tourStep === 'voice') presentTour();
     showDictation();
@@ -1581,9 +1607,13 @@ for (const [id, verb] of [['wa-connect','connect'], ['wa-stop','disconnect']]) {
   $(id).onclick = () => void execute($(id), () => api(`/whatsapp/${verb}`, {}), formError(settings));
 }
 $('voice-install').onclick = () => void execute($('voice-install'),async () => {
-  await api('/voice/install',{});
+  await api('/voice/install',{modelId:$('voice-model').value});
   await refreshStatus();
 }, formError(settings));
+$('voice-context').onchange = ({target}) => void execute(target,async () => {
+  try { await api('/voice/preferences',{context:target.checked}); }
+  catch (error) { target.checked = !target.checked; throw error; }
+},formError(settings));
 const waImportDialog = $('wa-import-dialog'), waImportForm = $('wa-import-form');
 const waImportList = $('wa-import-list'), waImportSubmit = $('wa-import-submit'), waImportAll = $('wa-import-all');
 const bookFileDialog = $('book-file-dialog');

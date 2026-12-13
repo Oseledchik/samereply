@@ -1,3 +1,4 @@
+import hashlib
 import io
 import json
 import os
@@ -6,7 +7,10 @@ import sys
 
 
 MODEL = Path(os.environ.get("DIALOG_VOICE_MODEL_DIR") or Path(__file__).resolve().parent / "data" / "voice-model")
-MODEL_FILES = ["config.json", "model.bin", "tokenizer.json", "vocabulary.txt"]
+CATALOG = json.loads((Path(__file__).resolve().parent / "public" / "voice-models.json").read_text())
+MODEL_ID = os.environ.get("DIALOG_VOICE_MODEL_ID", "base")
+ENTRY = next(item for item in CATALOG if item["id"] == MODEL_ID)
+MODEL_FILES = ["config.json", "model.bin", "tokenizer.json", *ENTRY["files"]]
 SECONDS = 120
 RATE = 16000
 
@@ -47,7 +51,7 @@ def transcribe(container, language):
     model = load_model()
     segments, info = model.transcribe(
         np.concatenate(samples), language=language or None,
-        vad_filter=True, condition_on_previous_text=False,
+        vad_filter=True, condition_on_previous_text=os.environ.get("DIALOG_VOICE_CONTEXT") == "1",
     )
     text = " ".join(segment.text.strip() for segment in segments).strip()
     if not text:
@@ -60,14 +64,17 @@ if __name__ == "__main__":
         from huggingface_hub import snapshot_download
 
         snapshot_download(
-            "Systran/faster-whisper-base",
-            revision="ebe41f70d5b6dfa9166e2c581c45c9c0cfc57b66",
+            f"Systran/faster-whisper-{MODEL_ID}",
+            revision=ENTRY["revision"],
             allow_patterns=MODEL_FILES,
             local_dir=MODEL,
         )
     elif sys.argv[1:] == ["--verify"]:
         if not all((MODEL / name).is_file() for name in MODEL_FILES):
             raise ValueError("Incomplete voice model")
+        with (MODEL / "model.bin").open("rb") as weights:
+            if hashlib.file_digest(weights, "sha256").hexdigest() != ENTRY["sha256"]:
+                raise ValueError("Invalid voice model checksum")
         load_model()
     else:
         try:

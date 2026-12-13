@@ -1,5 +1,11 @@
 // Russian source text, then English, Spanish (Argentina), Portuguese (Brazil), and French.
 export const uiMessages = [
+  ["Модель Whisper","Whisper model","Modelo de Whisper","Modelo do Whisper","Modèle Whisper"],
+  ["Более крупная модель может распознавать речь точнее, но работает медленнее. После проверки новая модель заменит старую.","Larger models may be more accurate but take longer. The new model replaces the old one only after verification.","Un modelo más grande puede ser más preciso, pero tarda más. El nuevo reemplaza al anterior solo después de la verificación.","Um modelo maior pode ser mais preciso, mas demora mais. O novo só substitui o anterior após a verificação.","Un modèle plus lourd peut être plus précis, mais aussi plus lent. Il ne remplacera l’ancien qu’après vérification."],
+  ["Установить {0}","Install {0}","Instalar {0}","Instalar {0}","Installer {0}"],
+  ["Используется Whisper {0}.","Using Whisper {0}.","En uso: Whisper {0}.","Em uso: Whisper {0}.","Modèle actif : Whisper {0}."],
+  ["Учитывать начало записи","Use context within the recording","Usar el contexto de la grabación","Usar o contexto da gravação","Utiliser le contexte de l’enregistrement"],
+  ["Whisper учитывает предыдущий фрагмент длинной записи. Другие голосовые и переписка не используются.","Whisper uses the previous part of a long recording, not other voice messages or chats.","Whisper tiene en cuenta el fragmento anterior de una grabación larga, no otros audios ni el chat.","O Whisper considera o trecho anterior de uma gravação longa, sem usar outros áudios ou conversas.","Whisper tient compte du passage précédent d’un long enregistrement, sans utiliser les autres vocaux ni la discussion."],
   ["Системный микрофон","System microphone","Micrófono del sistema","Microfone do sistema","Micro du système"],
   ["Микрофон","Microphone","Micrófono","Microfone","Micro"],
   ["Выбранный микрофон недоступен","Selected microphone unavailable","El micrófono elegido no está disponible","Microfone selecionado indisponível","Micro sélectionné indisponible"],

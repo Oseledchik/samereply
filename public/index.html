@@ -392,8 +392,17 @@
     </section>
     <section class="setting" id="voice-settings" hidden>
       <h2>Распознавание речи</h2>
+      <div class="voice-options" id="voice-catalog" hidden>
+        <label for="voice-model">Модель Whisper</label>
+        <select id="voice-model"></select>
+        <p>Более крупная модель может распознавать речь точнее, но работает медленнее. После проверки новая модель заменит старую.</p>
+      </div>
       <p id="voice-install-status" role="status"></p>
       <button id="voice-install" type="button" class="button primary">Установить распознавание</button>
+      <div class="voice-options" id="voice-options" hidden>
+        <label><input type="checkbox" id="voice-context"> Учитывать начало записи</label>
+        <p>Whisper учитывает предыдущий фрагмент длинной записи. Другие голосовые и переписка не используются.</p>
+      </div>
       <div class="mic-check" id="mic-check">
         <label for="mic-input">Микрофон</label>
         <select id="mic-input"></select>
