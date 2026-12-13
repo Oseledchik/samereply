@@ -2127,7 +2127,7 @@ test('Baileys group connector lists memberships and sends a quote to the selecte
   assert.equal(wire[0].options.quoted.key.participant,sender);
 });
 
-test('Chrome: direct chats and selected groups share recency, unread counts, search, filters and columns',
+test('Chrome: direct chats and selected groups share recency, unread counts, search and columns',
   { skip:!process.env.BROWSER_DRIVER,timeout:30000 }, async t => {
   const { chromium } = await import(process.env.BROWSER_DRIVER);
   const f = await fixture(t,{waGroups:[schoolGroup,neighbourGroup]});
@@ -2146,10 +2146,8 @@ test('Chrome: direct chats and selected groups share recency, unread counts, sea
   await page.goto(f.url);
   const rows = page.locator('#chat-list .chat-list-row');
   const school = rows.filter({hasText:schoolGroup.name});
-  const filter = page.locator('#chat-filter');
   await school.waitFor();
-  assert.equal(await page.locator('#groups-open,#needs-reply').count(),0);
-  assert.equal(await filter.inputValue(),'all');
+  assert.equal(await page.locator('#groups-open,#needs-reply,#chat-filter').count(),0);
   assert.deepEqual(await rows.locator('b').allTextContents(),[inbound.name,schoolGroup.name]);
   assert.equal(await school.locator('.unread-count').textContent(),'1');
   f.hooks.onMessage({...packet,providerId:'school-2'});
@@ -2157,14 +2155,6 @@ test('Chrome: direct chats and selected groups share recency, unread counts, sea
   assert.deepEqual(await rows.locator('.unread-count').allTextContents(),['2','1']);
   assert.match(await school.locator('.chat-list-preview').textContent(),/^Lucía: /);
   assert.equal(await school.getAttribute('data-tone'),'in');
-  await filter.selectOption('direct');
-  await school.waitFor({state:'detached'});
-  assert.deepEqual(await rows.locator('b').allTextContents(),[inbound.name]);
-  await filter.selectOption('groups');
-  await school.waitFor();
-  assert.equal(await rows.count(),1);
-  await filter.selectOption('all');
-  await rows.nth(1).waitFor();
   await page.locator('#search').fill('родители');
   await rows.nth(1).waitFor({state:'detached'});
   assert.equal(await school.count(),1);
@@ -3762,15 +3752,12 @@ test('Chrome: keep read-but-unanswered chats, merge explicitly, and reply to an 
   await page.getByRole('button',{ name:'Список',exact:true }).click();
   const list = page.locator('#chat-list');
   await list.getByText('No answer needed',{ exact:true }).waitFor();
-  const filter = page.locator('#chat-filter');
-  await filter.selectOption('reply');
-  await list.getByText('No answer needed',{ exact:true }).waitFor({ state:'detached' });
   const row = list.getByRole('button',{ name:/Ana Email/ });
   await row.click();
   const chat = page.locator('#chat');
   await chat.getByText('Payment',{ exact:true }).waitFor();
   await row.locator('.unread-count').waitFor({ state:'detached' });
-  assert.equal(await row.isVisible(),true);
+  assert.equal(await row.getAttribute('data-tone'),'in');
   await chat.getByRole('button',{ name:'Тот же человек' }).click();
   const dialog = page.getByRole('dialog',{ name:'Тот же человек' });
   await dialog.getByRole('searchbox',{ name:'Найти вторую карточку' }).fill('555 0101');
@@ -3791,10 +3778,10 @@ test('Chrome: keep read-but-unanswered chats, merge explicitly, and reply to an 
   await chat.locator('#compose-text').fill('The booking is confirmed.');
   await chat.getByRole('button',{ name:'Отправить',exact:true }).click();
   await chat.getByText('Ответ на: Booking',{ exact:true }).waitFor();
-  await row.waitFor({ state:'detached' });
+  await list.locator('.chat-list-row[data-tone="out"]').filter({hasText:'Ana Email'}).waitFor();
   assert.equal(f.mailed[0].thread.mail_id,'<booking@example.com>');
   assert.equal(f.sent.length,0);
-  assert.equal(await filter.inputValue(),'reply');
+  assert.equal(await list.getByText('No answer needed',{exact:true}).isVisible(),true);
 });
 
 test('Chrome: list docks the chat, preserves drafts across rows, and turns stale chats gold at 48 hours', { skip:!process.env.BROWSER_DRIVER }, async t => {
@@ -4836,7 +4823,7 @@ test('Chrome: detect email providers, clear obsolete credentials and connect a m
   assert.equal(mailed.length,0);
 });
 
-test('Chrome: lane tools insert on the right and require moving filtered cards', {skip:!process.env.BROWSER_DRIVER}, async t => {
+test('Chrome: lane tools insert on the right and require moving cards hidden by search', {skip:!process.env.BROWSER_DRIVER}, async t => {
   const { chromium } = await import(process.env.BROWSER_DRIVER);
   const { url, call } = await fixture(t);
   const browser = await chromium.launch({channel:'chrome',headless:true});
@@ -4857,7 +4844,7 @@ test('Chrome: lane tools insert on the right and require moving filtered cards',
   await lane.getByText('Напомнить',{exact:true}).waitFor();
   await call('/contacts/'+c.id,{lane:await lane.getAttribute('data-lane')});
   await lane.getByText('Ana',{exact:true}).waitFor();
-  await page.locator('#chat-filter').selectOption('groups');
+  await page.locator('#search').fill('нет такого контакта');
   await lane.getByText('Ana',{exact:true}).waitFor({state:'hidden'});
   const dialog = page.locator('#lane-remove-dialog');
   await lane.locator('.lane-remove').click();
@@ -4868,7 +4855,7 @@ test('Chrome: lane tools insert on the right and require moving filtered cards',
   await dialog.locator('select').selectOption('active');
   await dialog.locator('[type=submit]').click();
   await dialog.waitFor({state:'hidden'});
-  await page.locator('#chat-filter').selectOption('all');
+  await page.locator('#search').clear();
   await lane.getByText('Ana',{exact:true}).waitFor();
   await page.locator('.lane-remove').last().click();
   assert.equal(await dialog.locator('select').isVisible(),false);

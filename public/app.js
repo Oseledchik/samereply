@@ -36,7 +36,6 @@ const staleAfter = 2 * 24 * 60 * 60 * 1000;
 let previewTimer, composingText = false, composingTranslation = false;
 let lanes = [], active, dragged, boardVersion = 0, chatVersion = 0, searchTimer, noticeTimer;
 let view = 'pipeline', activeContact, deleteTarget, addressKind;
-const chatFilter = $('chat-filter');
 let tourActive = false, tourStep = 'translator', translatorReady = false;
 const layoutKey = 'dialog.pipeline-layout';
 let pipelineLayout = 'list';
@@ -170,8 +169,7 @@ function preview(c) {
   return c.group_jid && c.direction === 'in' ? (c.group_sender || t('Участник группы')) + ': ' + body : body;
 }
 function emptyBoardText() {
-  if ($('search').value.trim()) return t('Нет совпадений');
-  return chatFilter.value === 'reply' ? t('Никто не ждёт ответа') : t('Переписок пока нет');
+  return $('search').value.trim() ? t('Нет совпадений') : t('Переписок пока нет');
 }
 function openDelete(card) {
   deleteTarget = card;
@@ -340,7 +338,7 @@ function renderChatList(contacts) {
   updateChatDock();
   if (focused?.isConnected && focused !== document.activeElement) focused.focus({ preventScroll:true });
   const empty = $('chat-list-empty');
-  empty.textContent = chatFilter.value === 'groups' && !$('search').value.trim() ? t('Подключённых групп пока нет.') : emptyBoardText();
+  empty.textContent = emptyBoardText();
   empty.hidden = !!ordered.length;
 }
 function renderArchive(contacts) {
@@ -370,7 +368,6 @@ function renderAddressBook(entries) {
       const open = button(chat_id ? t('Открыть чат') : t('В воронку'), () => void execute(open, async () => {
         const chat = await api(`/address-book/${id}/open-chat`,{});
         $('search').value = '';
-        chatFilter.value = 'all';
         showView('pipeline');
         await openChat(chat.id);
       }));
@@ -399,11 +396,8 @@ async function refreshBoard() {
     if (view === 'contacts') { renderAddressBook(data); return; }
     lanes = data.lanes;
     if (view === 'archive') renderArchive(data.contacts);
-    else {
-      const contacts = data.contacts.filter(matchesChatFilter);
-      if (usesChatDock()) renderChatList(contacts);
-      else renderBoard(contacts);
-    }
+    else if (usesChatDock()) renderChatList(data.contacts);
+    else renderBoard(data.contacts);
     if (chat.open && activeContact) updateLanes(activeContact.lane);
   } catch (error) { showError(error); }
 }
@@ -459,16 +453,6 @@ if (window.dialogDesktop) void api('/layout').then(({ layout }) => {
 $('pipeline-open').onclick = () => showView('pipeline');
 $('archive-open').onclick = () => showView('archive');
 $('address-book-open').onclick = () => showView('contacts');
-function matchesChatFilter(c) {
-  if (chatFilter.value === 'groups') return !!c.group_jid;
-  if (chatFilter.value === 'direct') return !c.group_jid;
-  if (chatFilter.value === 'reply') return c.direction === 'in';
-  return true;
-}
-chatFilter.onchange = () => {
-  if (chat.open && activeContact && ['direct','groups'].includes(chatFilter.value) && !matchesChatFilter(activeContact)) chat.close();
-  void refreshBoard();
-};
 $('archive-status').onchange = refreshBoard;
 function openLane(lane,after) {
   const form = $('lane-form');
@@ -493,7 +477,7 @@ function removeLane(lane) {
   const select = form.elements.destination;
   $('lane-remove-title').textContent = t('Удалить колонку «{0}»?',laneLabel(lane));
   $('lane-remove-note').textContent = lane.total
-    ? t('Карточек для переноса: {0}, включая скрытые фильтрами. Переписки сохранятся.',lane.total)
+    ? t('Карточек для переноса: {0}, включая скрытые поиском. Переписки сохранятся.',lane.total)
     : t('Переписки и архив сохранятся.');
   select.disabled = select.parentElement.hidden = !lane.total;
   select.replaceChildren(new Option(t('Выбери колонку'),''),...lanes.filter(l => l.id !== lane.id).map(l => new Option(laneLabel(l),l.id)));
@@ -524,7 +508,6 @@ $('contact-add').onclick = () => chooseChatKind(false);
 async function showNewChat(id) {
   $('contact-dialog').close();
   $('search').value = '';
-  chatFilter.value = 'all';
   view = 'pipeline';
   updateView();
   await refreshBoard();

@@ -363,11 +363,11 @@ export const tips = {
     'Antes de unir os cartões, confira se são da mesma pessoa.',
     'Avant de fusionner, vérifiez que les fiches concernent la même personne.']),
   board: localized([
-    'В «Чатах» личные переписки и группы идут вместе. Переключайся между списком и колонками. Фильтр «Все» рядом позволяет выбрать только личные чаты или группы.',
-    'Chats brings direct chats and groups together. Switch between List and Columns. Use the All filter to show just direct chats or groups.',
-    'Chats reúne conversaciones privadas y grupos. Alterná entre Lista y Columnas. Usá el filtro Todos para ver solo chats privados o grupos.',
-    'Conversas reúne chats individuais e grupos. Alterne entre Lista e Colunas. Use o filtro Todos para ver só conversas individuais ou grupos.',
-    'Discussions réunit les échanges privés et les groupes. Alternez entre liste et colonnes. Le filtre Tous permet de les afficher séparément.']),
+    'В «Чатах» личные переписки и группы идут вместе. Переключайся между списком и колонками.',
+    'Chats brings direct chats and groups together. Switch between List and Columns.',
+    'Chats reúne conversaciones privadas y grupos. Alterná entre Lista y Columnas.',
+    'Conversas reúne chats individuais e grupos. Alterne entre Lista e Colunas.',
+    'Discussions réunit les échanges privés et les groupes. Alternez entre liste et colonnes.']),
   columns: localized([
     '«+» добавит колонку справа. Карандаш меняет название, а «−» убирает колонку. Переписки сохранятся.',
     'Use “+” to add a column on the right, the pencil to rename it, and “−” to remove it. Your chats are kept.',

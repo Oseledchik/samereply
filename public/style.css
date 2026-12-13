@@ -147,8 +147,6 @@ body:has(#list-view:not([hidden])) { display:flex; flex-direction:column; block-
 .pipeline-layout button { display:grid; place-items:center; inline-size:34px; block-size:30px; padding:0; border:1px solid transparent; border-radius:5px; background:transparent; color:var(--muted); }
 .pipeline-layout button:hover { color:var(--ink); }
 .pipeline-layout button[aria-pressed="true"] { border-color:var(--border); background:var(--lane); color:var(--ink); }
-#chat-filter { field-sizing:content; min-inline-size:64px; height:38px; background-color:var(--base); }
-#chat-filter:not(:has([value="all"]:checked)) { color:var(--green); border-color:currentColor; }
 .chat-kind { display:grid; grid-template-columns:1fr 1fr; margin:16px 16px 0; }
 .chat-kind button { inline-size:100%; block-size:auto; min-block-size:34px; padding:4px 8px; }
 .board { display:flex; gap:11px; overflow:auto; align-items:stretch; min-height:min(70vh,760px); padding-bottom:12px; }

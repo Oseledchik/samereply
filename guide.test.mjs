@@ -177,9 +177,7 @@ test('Mac board starts in List with icons and remembers Columns with the add but
   const add = () => page.locator('.lane-add').first();
   assert.equal(await page.locator('.section-bar').isVisible(),false);
   await page.locator('.toolbar #pipeline-layout').waitFor();
-  const filter = page.locator('.toolbar #chat-filter');
-  assert.equal(await filter.inputValue(),'all');
-  assert.equal(await page.locator('#needs-reply,#groups-open').count(),0);
+  assert.equal(await page.locator('#needs-reply,#groups-open,.toolbar select').count(),0);
   assert.equal(await page.locator('#pipeline-open').innerText(),'Chats');
   assert.equal(await add().isVisible(),false);
   await Promise.all([
