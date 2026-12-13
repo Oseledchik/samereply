@@ -10,12 +10,12 @@ case "$target" in
   --dev)
     dev="${2:-}"
     [[ "$dev" =~ ^[1-9][0-9]*$ ]] || { echo "Pass a positive dev number." >&2; exit 1; }
-    [[ -z "$(git status --porcelain)" ]] || { echo "Commit your changes before building a dev update." >&2; exit 1; }
-    revision="$(git rev-parse --verify HEAD)"
     ;;
   *) echo "Usage: $0 [--dmg|--app-store|--dev NUMBER]" >&2; exit 1 ;;
 esac
-version="$(node -p 'require("./package.json").version')"
+revision="$(git rev-parse --verify HEAD)"
+[[ -z "$(git status --porcelain)" ]] || { echo "Commit your changes before building SameReply." >&2; exit 1; }
+version="$(git show "$revision:package.json" | node -p 'JSON.parse(require("fs").readFileSync(0)).version')"
 image="SameReply-$version-mac-arm64.dmg"
 artifact="$image"
 if [[ "$target" == --app-store ]]; then artifact="SameReply-$version-mac-arm64-AppStore.app"; fi
@@ -24,17 +24,17 @@ if [[ "$target" == --dev ]]; then
   artifact="SameReply-dev.$dev-mac-arm64.app"
   release_dir="${SAMEREPLY_RELEASE_DIR:-$project/release/dev}"
 fi
+[[ "$release_dir" == /* ]] || release_dir="$project/$release_dir"
 destination="$release_dir/$artifact"
 [[ ! -e "$destination" ]] || { echo "The build already exists: $destination" >&2; exit 1; }
 
 scratch="$(mktemp -d)"
 trap 'rm -rf -- "$scratch"' EXIT
-source_tree="$project"
-if [[ "$target" == --dev ]]; then
-  source_tree="$scratch/source"
-  mkdir "$source_tree"
-  git archive "$revision" | tar -xf - -C "$source_tree"
-fi
+source_tree="$scratch/source"
+mkdir "$source_tree"
+git archive "$revision" | tar -xf - -C "$source_tree"
+[[ "$(node -p 'require("electron/package.json").version')" == "$(node -p 'require(process.argv[1]).packages["node_modules/electron"].version' "$source_tree/package-lock.json")" ]] ||
+  { echo "Electron does not match the committed lockfile. Run npm ci first." >&2; exit 1; }
 dist="$project/node_modules/electron/dist"
 if [[ "$target" == --app-store ]]; then
   build_number="${SAMEREPLY_MAS_BUILD:-1}"
@@ -76,8 +76,10 @@ mkdir "$runtime"
   cd "$runtime"
   npm ci --omit=dev --no-audit --no-fund
   if [[ "$target" == --app-store ]]; then npm pkg set distribution=mac-app-store; fi
-  if [[ "$target" == --dev ]]; then npm pkg set "devBuild=dev.$dev" "sourceRevision=$revision"; fi
+  npm pkg set "sourceRevision=$revision"
+  if [[ "$target" == --dev ]]; then npm pkg set "devBuild=dev.$dev"; fi
 )
+cd "$source_tree"
 cp "$dist/LICENSE" "$resources/LICENSE.electron.txt"
 cp "$dist/LICENSES.chromium.html" "$resources/"
 if [[ "$target" == --app-store ]]; then
