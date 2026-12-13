@@ -237,7 +237,8 @@ export function createApp(options) {
       if (!req.body || Array.isArray(req.body) || typeof req.body !== 'object') throw fail(400, 'Запрос не распознан.');
       const result = await handler(req.body, req.params,res);
       if (res.destroyed) return;
-      change();
+      // Local draft edits already update the only composer. They do not change the board.
+      if (path !== '/contacts/:id/draft' && (!path.startsWith('/drafts/') || path.endsWith('/send'))) change();
       res.json(result ?? { ok: true });
     } catch (error) { if (!res.destroyed) next(error); }
   });
@@ -274,7 +275,12 @@ export function createApp(options) {
   });
   app.get('/api/board', (req, res) => res.json(store.board(typeof req.query.q === 'string' ? req.query.q.slice(0, 150) : '',
     req.query.view, req.query.status)));
-  app.get('/api/chats/:id', (req, res) => res.json(store.chat(req.params.id)));
+  app.get('/api/chats/:id', (req, res) => {
+    const {before,after,from,tail,files} = req.query;
+    if ([before,after,from].some(v=>v !== undefined && (typeof v !== 'string' || !v || v.length>128)))
+      throw fail(400,'Запрос не распознан.');
+    res.json(store.chat(req.params.id,{before,after,from,tail:tail==='1',files:files==='1'}));
+  });
   app.get('/api/chats/:id/files/:file', (req, res) => {
     const file = store.file(req.params.id, req.params.file);
     const type = previewType(file.content);
@@ -467,7 +473,7 @@ export function createApp(options) {
         }
         store.uncertain(id);
       }
-      return store.chat(row.contact).messages.find(m => m.id === id);
+      return store.sentMessage(id);
     } finally {
       sending.delete(id);
       resolve();

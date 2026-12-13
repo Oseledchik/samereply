@@ -4024,6 +4024,61 @@ test('Chrome: the card ages in place and the chat shows local dates and message 
   assert.deepEqual(await page.locator('.chat-day time').allTextContents(), ['4 декабря', '6 декабря', 'Вчера']);
 });
 
+test('Chrome: chat pages keep replies, old drafts, file links and the scroll anchor', {skip:!process.env.BROWSER_DRIVER},async t => {
+  const {chromium} = await import(process.env.BROWSER_DRIVER);
+  const f = await fixture(t);
+  const c = await f.call('/contacts',{number:inbound.number,name:'Ana',right_lang:'ru'});
+  const path = '/chats/'+c.id;
+  const add = i => f.store.inbound({...inbound,providerId:'page'+i,body:'Сообщение '+i,
+    files:i === 0 ? [{name:'original.pdf',content:pdf}] : [],replyProviderId:i === 239 ? 'page0' : undefined});
+  const first = add(0);
+  f.store.draft(c.id,'Черновик',[],null,first.id);
+  for (let i=1;i<240;i++) add(i);
+  const last = f.store.chat(c.id).messages.at(-1);
+  f.store.markRead(c.id,last.id);
+  const pageOne = await f.call(path);
+  assert.equal(pageOne.messages.length,101);
+  assert.equal(pageOne.replies[0].id,first.id);
+  assert.equal(pageOne.replies[0].files[0].name,'original.pdf');
+  assert.equal(pageOne.messages[1].provider_id,'page140');
+  const browser = await chromium.launch({channel:'chrome',headless:true});
+  t.after(()=>browser.close());
+  const page = await browser.newPage();
+  page.setDefaultTimeout(5000);
+  await page.goto(f.url);
+  await page.locator('#chat-list').getByText('Ana',{exact:true}).click();
+  const list = page.locator('#messages');
+  await list.getByText('Сообщение 239',{exact:true}).waitFor();
+  await list.locator('.message-reply-context').filter({hasText:'Сообщение 0'}).waitFor();
+  assert.equal(await page.locator('#compose-text').inputValue(),'Черновик');
+  assert.equal(await list.locator('[data-arrival]').count(),100);
+  const y = await list.evaluate(node => { node.scrollTop=0; return node.querySelector('[data-arrival]').getBoundingClientRect().top; });
+  await list.getByText('Сообщение 40',{exact:true}).waitFor();
+  const anchored = await list.locator('[data-id="'+pageOne.messages[1].id+'"]').evaluate(node=>node.getBoundingClientRect().top);
+  assert.ok(Math.abs(anchored-y)<2);
+  await list.evaluate(node=>{node.scrollTop=0;});
+  await list.getByText('original.pdf',{exact:true}).waitFor();
+  assert.equal(await list.locator('[data-arrival]').count(),240);
+});
+
+test('chat pages begin with the first unread even when more than 100 are unread', async t => {
+  const f = await fixture(t);
+  const c = await f.call('/contacts',{number:inbound.number,right_lang:'ru'});
+  for (let i=0;i<225;i++) {
+    const row = f.store.inbound({...inbound,providerId:'page'+i});
+    if (i===4) f.store.markRead(c.id,row.id);
+  }
+  const path = '/chats/'+c.id;
+  const first = await f.call(path);
+  assert.equal(first.messages[0].provider_id,'page5');
+  assert.ok(first.newer && first.older);
+  const next = await f.call(path+'?after='+first.messages.at(-1).id);
+  const last = await f.call(path+'?after='+next.messages.at(-1).id);
+  assert.equal(last.newer,false);
+  assert.deepEqual([...first.messages,...next.messages,...last.messages].map(row=>row.provider_id),
+    Array.from({length:220},(_,i)=>'page'+(i+5)));
+});
+
 test('Chrome: open at the first unread message and keep unseen messages unread', { skip:!process.env.BROWSER_DRIVER }, async t => {
   const { chromium } = await import(process.env.BROWSER_DRIVER);
   const f = await fixture(t);

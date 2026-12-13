@@ -155,6 +155,8 @@ export function openStore(file, initialPrimaryLanguage) {
     if (!fileColumns.has(column)) db.exec(`ALTER TABLE message_files ADD COLUMN ${column} TEXT`);
   }
   db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS wa_file_receipt ON message_files(wa_id) WHERE wa_id IS NOT NULL;
+    CREATE INDEX IF NOT EXISTS drafts_by_contact ON messages(contact) WHERE state='draft';
+    CREATE INDEX IF NOT EXISTS unread_by_contact ON messages(contact,created) WHERE direction='in' AND seen=0;
     UPDATE message_files SET wa_state='uncertain' WHERE wa_state='sending';
     UPDATE messages SET voice_state='recognize_error' WHERE voice_state='recognizing';
     UPDATE messages SET voice_state='translate_error' WHERE voice_state='translating';`);
@@ -315,6 +317,48 @@ export function openStore(file, initialPrimaryLanguage) {
   const pruneUnlinked = files => {
     for (const file of files) run('DELETE FROM files WHERE id=? AND listed=0 AND NOT EXISTS (SELECT 1 FROM message_files WHERE file=?)', file, file);
   };
+  function withFiles(rows) {
+    const byId = new Map(rows.map(row => [row.id,row]));
+    for (const {message:id,wa_state,...file} of all(`SELECT mf.message,mf.wa_state,f.id,f.name,f.size
+        FROM message_files mf JOIN files f ON f.id=mf.file
+        WHERE mf.message IN (SELECT value FROM json_each(?)) ORDER BY mf.rowid`,JSON.stringify([...byId.keys()]))) {
+      (byId.get(id).files ??= []).push(wa_state ? {...file,state:wa_state} : file);
+    }
+    return rows;
+  }
+  function chatPage(id,{before,after,from,tail}) {
+    // Use the same tie-breaker as the timeline, including merged conversations.
+    const scope = "FROM messages WHERE contact=? AND state!='draft'";
+    const cursor = before || after || from;
+    let anchor = cursor && one('SELECT created,rowid FROM messages WHERE contact=? AND id=?',id,cursor);
+    if (cursor && !anchor) throw fail(404,'Сообщение не найдено.');
+    let rows, older, newer;
+    if (!anchor && !tail) {
+      const unread = one("SELECT created,rowid FROM messages WHERE contact=? AND direction='in' AND seen=0 ORDER BY created,rowid LIMIT 1",id);
+      if (unread && one(`SELECT 1 ${scope} AND (created,rowid)>(?,?) LIMIT 1 OFFSET 99`,id,unread.created,unread.rowid)) anchor = unread;
+    }
+    if (anchor && !before) {
+      rows = all(`SELECT * ${scope} AND (created,rowid)${after ? '>' : '>='}(?,?) ORDER BY created,rowid LIMIT 101`,id,anchor.created,anchor.rowid);
+      newer = rows.length > 100;
+      if (newer) rows.pop();
+      older = !!after || !!one(`SELECT 1 ${scope} AND (created,rowid)<(?,?) LIMIT 1`,id,anchor.created,anchor.rowid);
+    } else {
+      rows = anchor ? all(`SELECT * ${scope} AND (created,rowid)<(?,?) ORDER BY created DESC,rowid DESC LIMIT 101`,id,anchor.created,anchor.rowid)
+        : all(`SELECT * ${scope} ORDER BY created DESC,rowid DESC LIMIT 101`,id);
+      older = rows.length > 100;
+      if (older) rows.pop();
+      rows.reverse();
+      newer = !!anchor;
+    }
+    const drafts = all("SELECT * FROM messages WHERE contact=? AND state='draft' ORDER BY created,rowid",id);
+    const visible = new Set(rows.map(r=>r.id));
+    const quoted = [...new Set([...rows,...drafts].map(r=>r.reply_to).filter(key=>key && !visible.has(key)))];
+    const replies = quoted.length ? all(`SELECT id,contact,direction,channel,external,subject,voice_state,
+      substr(left_text,1,180) AS left_text,substr(right_text,1,180) AS right_text FROM messages
+      WHERE contact=? AND id IN (SELECT value FROM json_each(?))`,id,JSON.stringify(quoted)) : [];
+    withFiles([...rows,...drafts,...replies]);
+    return {messages:[...rows,...drafts].sort((a,b)=>a.created-b.created),older,newer,replies};
+  }
   function syncWhatsAppBatch(id) {
     const parts = all('SELECT wa_state FROM message_files WHERE message=? AND wa_id IS NOT NULL', id).map(row => row.wa_state);
     if (!parts.length) return false;
@@ -573,18 +617,15 @@ export function openStore(file, initialPrimaryLanguage) {
         run('UPDATE contacts SET closed=?, closed_at=? WHERE id=?', outcome, Date.now(), id);
       });
     },
-    chat(id) {
+    sentMessage(id) { return withFiles([message(id)])[0]; },
+    chat(id, page) {
       const c = contact(id);
-      const linked = new Map();
-      for (const { message: key, wa_state, ...file } of all(`SELECT mf.message,mf.wa_state,f.id,f.name,f.size FROM message_files mf
-        JOIN files f ON f.id=mf.file WHERE f.contact=? ORDER BY mf.rowid`, id)) {
-        if (!linked.has(key)) linked.set(key, []);
-        linked.get(key).push(wa_state ? { ...file, state:wa_state } : file);
-      }
-      return { contact: { ...c, channel: routeFor(c) },
-        messages: all('SELECT * FROM messages WHERE contact=? ORDER BY created,rowid', id)
-          .map(row => linked.has(row.id) ? { ...row, files:linked.get(row.id) } : row),
-        files: all('SELECT id,name,size FROM files WHERE contact=? AND listed=1 ORDER BY rowid DESC', id) };
+      const history = page ? chatPage(id,page)
+        : {messages:withFiles(all('SELECT * FROM messages WHERE contact=? ORDER BY created,rowid',id))};
+      const fileCount = one('SELECT count(*) AS n FROM files WHERE contact=? AND listed=1',id).n;
+      const files = page && !page.files && fileCount > 100 ? undefined :
+        all('SELECT id,name,size FROM files WHERE contact=? AND listed=1 ORDER BY rowid DESC',id);
+      return {contact:{...c,channel:routeFor(c)}, ...history, files, fileCount};
     },
     markRead(id, messageId) {
       const c = contact(id);

@@ -25,6 +25,7 @@ const translationBox = $('compose-translation');
 let lastComposeBox = textBox;
 for (const field of [textBox,translationBox]) field.onfocus = () => { lastComposeBox = field; };
 const chatFiles = $('chat-files');
+chatFiles.addEventListener('toggle', () => { if (chatFiles.open && reading?.lazyFiles) void refreshChat(); });
 const emojiPicker = $('emoji-picker'), emojiToggle = $('compose-emoji');
 const mic = $('compose-mic'), dictationStatus = $('dictation-status');
 const canRecord = !!(navigator.mediaDevices?.getUserMedia && window.MediaRecorder);
@@ -2510,7 +2511,13 @@ function queueVisibleRead() {
     }
   });
 }
-messages.addEventListener('scroll', queueVisibleRead, { passive:true });
+messages.addEventListener('scroll', () => {
+  queueVisibleRead();
+  if (!reading || reading.opening || reading.loading || !chat.open) return;
+  if (reading.older && messages.scrollTop < 80) void refreshChat(false,'before');
+  else if (reading.newer && messages.scrollHeight - messages.scrollTop - messages.clientHeight < 80)
+    void refreshChat(false,'after');
+}, { passive:true });
 chat.addEventListener('focusin', queueVisibleRead);
 window.addEventListener('focus', queueVisibleRead);
 window.addEventListener('resize', queueVisibleRead);
@@ -2627,6 +2634,7 @@ function restoreComposition(rows, listedFiles) {
       else Object.assign(state, { draft:null, preview:null, previewEdit:undefined, readyAt:null });
     }
   }
+  if (!listedFiles) return;
   const available = new Set([...listedFiles, ...(state.draft?.files || [])].map(file => file.id));
   const files = state.files.filter(file => !file.id || available.has(file.id));
   if (files.length !== state.files.length) {
@@ -2635,20 +2643,51 @@ function restoreComposition(rows, listedFiles) {
     showComposeFiles();
   }
 }
-async function refreshChat(forceScroll = false) {
-  if (!chat.open || !active) return;
+async function refreshChat(forceScroll = false, direction = '') {
+  if (!chat.open || !active || !reading) return;
   const version = ++chatVersion;
+  const current = reading;
+  const existing = current.rows || [];
+  const query = new URLSearchParams();
+  if (direction === 'before') query.set('before',existing[0].id);
+  else if (direction === 'after') query.set('after',existing.at(-1).id);
+  else if (!current.opening && current.newer && !forceScroll) query.set('from',current.pageStart);
+  else if (!current.opening) query.set('tail','1');
+  if (chatFiles.open) query.set('files','1');
+  current.loading = true;
   try {
-    const data = await api(`/chats/${active}`);
-    if (version !== chatVersion || !chat.open) return;
-    const { contact: c, messages: rows } = data;
+    const data = await api(`/chats/${active}` + (query.size ? '?'+query : ''));
+    if (version !== chatVersion || !chat.open || current !== reading) return;
+    const c = data.contact;
+    const page = data.messages.filter(row => row.state !== 'draft');
+    const drafts = data.messages.filter(row => row.state === 'draft');
+    const updates = new Map(page.map(row => [row.id,row]));
+    const anchor = direction === 'before' && [...messages.children].find(n => n.dataset.id === existing[0].id);
+    const anchorY = anchor && anchor.getBoundingClientRect().top;
+    const reset = !existing.length || (!direction && !existing.some(row=>updates.has(row.id)));
+    if (reset) {
+      current.rows = page;
+      current.quotes = new Map();
+    } else if (!direction && !data.newer && !data.older) {
+      current.rows = page;
+      current.older = false;
+    } else if (direction === 'before') current.rows = [...page,...existing];
+    else current.rows = [...existing.filter(row=>!updates.has(row.id)),...page];
+    if (reset || direction === 'before') current.older = data.older;
+    if (direction !== 'before') {
+      current.newer = data.newer;
+      current.pageStart = page[0]?.id;
+    }
+    for (const quote of data.replies) current.quotes.set(quote.id,quote);
+    const rows = current.rows;
     activeContact = c;
     if (c.closed) cancelDictation();
-    const current = reading;
     current.firstUnread ??= rows.find(row => row.direction === 'in' && !row.seen)?.id;
-    restoreComposition(rows, data.files ?? []);
+    restoreComposition([...current.quotes.values(),...rows,...drafts],data.files);
     showComposePreview();
+    current.lazyFiles = !data.files;
     showFiles(c, data.files ?? []);
+    $('files-count').textContent = data.fileCount;
     if (document.activeElement !== $('chat-name')) $('chat-name').value = c.name;
     const addresses = $('chat-number');
     addresses.replaceChildren(...contactEndpoints(c));
@@ -2715,7 +2754,7 @@ async function refreshChat(forceScroll = false) {
         lastPair = pair;
       }
       if (row.id === current.firstUnread) place('unread', unreadDivider,getLanguage());
-      const reply = originals.get(row.reply_to);
+      const reply = originals.get(row.reply_to) || current.quotes.get(row.reply_to);
       place(row.id, previous => messageRow(row, reply, previous), JSON.stringify([row,c.closed,c.group_since,c.ai_locked,getLanguage(),
         row.voice_state && [voiceReady,$('voice-install-status').dataset.state]]));
     }
@@ -2724,22 +2763,27 @@ async function refreshChat(forceScroll = false) {
       place('language:current', () => languageDivider(currentPair), `${getLanguage()}:${currentPair}`);
     }
     for (const node of old.values()) node.remove();
-    chat.inert = false;
+    chat.inert = !!composition()?.closing;
     const marker = current.opening && messages.querySelector('.unread-divider');
     if (marker) {
       messages.scrollTop += marker.getBoundingClientRect().top - messages.getBoundingClientRect().top;
       marker.focus({ preventScroll:true });
-    } else if (follow) messages.scrollTop = messages.scrollHeight;
+    } else if (anchor) messages.scrollTop += anchor.getBoundingClientRect().top - anchorY;
+    else if (follow && !direction) messages.scrollTop = messages.scrollHeight;
     if (current.opening && !marker && !c.closed) textBox.focus({ preventScroll:true });
+    const needsEarlier = current.opening && marker && current.older && messages.scrollTop < 80;
     current.opening = false;
     queueVisibleRead();
     schedulePreview();
+    if (needsEarlier) void refreshChat(false,'before');
   } catch (error) {
     if (version !== chatVersion) return;
     if (chat.inert) {
       chat.close();
       showError(error, $('notice'));
     } else showError(error);
+  } finally {
+    if (version === chatVersion) current.loading = false;
   }
 }
 const composer = $('composer');
@@ -2804,7 +2848,11 @@ async function runComposition(userAction) {
     if (active === opened && state.version === version && !state.switchingAI && !(activeContact?.ai_locked && !sending)) showError(error);
   } finally {
     state.pending = null;
-    if (active === opened) { showComposePreview(); await refreshChat(sending); schedulePreview(); }
+    if (active === opened) {
+      showComposePreview();
+      if (sending) await refreshChat(true);
+      schedulePreview();
+    }
   }
 }
 composer.onsubmit = e => {
