@@ -396,7 +396,8 @@ function updateView() {
   $('address-book-open').setAttribute('aria-pressed', contacts);
   $('layout-columns').setAttribute('aria-pressed', !list);
   $('layout-list').setAttribute('aria-pressed', list);
-  $('pipeline-layout').hidden = $('needs-reply').hidden = !pipeline;
+  $('pipeline-actions').hidden = !pipeline;
+  $('section-bar').hidden = pipeline;
   board.hidden = $('lane-open').hidden = !pipeline || list;
   $('list-view').hidden = !groups && (!pipeline || !list);
   $('archive').hidden = !archived;
@@ -406,7 +407,7 @@ function updateView() {
   const searchLabel = contacts ? t('Поиск по имени, номеру или почте') : t('Найти контакт или сообщение');
   $('search').placeholder = searchLabel;
   $('search').setAttribute('aria-label',searchLabel);
-  $('view-heading').textContent = groups ? t('Группы') : contacts ? t('Контакты') : archived ? t('Архив') : t('Переписки');
+  $('view-heading').textContent = groups ? t('Группы') : contacts ? t('Контакты') : archived ? t('Архив') : '';
 }
 function showView(selected) {
   if (view !== selected && (view === 'groups' || selected === 'groups')) {

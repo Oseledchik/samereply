@@ -174,6 +174,12 @@ test('Mac board starts in List with icons and remembers Columns with the add but
     assert.equal((await button.textContent()).trim(),'');
   }
   const add = () => page.locator('#lane-open');
+  assert.equal(await page.locator('.section-bar').isVisible(),false);
+  await page.locator('.toolbar #pipeline-layout').waitFor();
+  const filter = page.locator('.toolbar #needs-reply');
+  await filter.click();
+  assert.equal(await filter.getAttribute('aria-pressed'),'true');
+  await filter.click();
   assert.equal(await add().isVisible(),false);
   await Promise.all([
     page.waitForResponse(response => response.url().endsWith('/api/layout')
@@ -723,9 +729,9 @@ test('Mac resumes the tutorial from Help after restarting, without a banner abov
     assert.equal(await board.locator('#guide-link').count(),0);
     await board.locator('#'+id).waitFor();
     assert.ok(await board.evaluate(id => {
-      const toolbar = document.querySelector('.section-bar');
+      const toolbar = document.querySelector('.toolbar');
       const gap = document.getElementById(id).getBoundingClientRect().top - toolbar.getBoundingClientRect().bottom;
-      return Math.abs(gap - parseFloat(getComputedStyle(toolbar).marginBottom)) <= 1;
+      return gap >= 0 && gap <= 12 && !document.querySelector('.section-bar').checkVisibility();
     },id));
   };
   await noBanner('list-view');

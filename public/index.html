@@ -13,6 +13,26 @@
   </button>
   <nav class="board-nav" aria-label="Переписки"><button id="pipeline-open" aria-pressed="true">Доска</button><button id="groups-open" aria-pressed="false">Группы</button><button id="archive-open" aria-pressed="false">Архив</button><button id="address-book-open" aria-pressed="false">Контакты</button></nav>
   <label class="search"><span aria-hidden="true">⌕</span><input id="search" type="search" placeholder="Найти контакт или сообщение" aria-label="Найти контакт или сообщение"></label>
+  <div class="section-actions" id="pipeline-actions">
+    <div id="pipeline-layout" class="pipeline-layout" role="group" aria-label="Вид переписок">
+      <button type="button" id="layout-columns" aria-pressed="false" aria-label="Колонки" title="Колонки">
+        <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linejoin="round" aria-hidden="true">
+          <rect x="2" y="4" width="4" height="12" rx="1"/><rect x="8" y="4" width="4" height="12" rx="1"/><rect x="14" y="4" width="4" height="12" rx="1"/>
+        </svg>
+      </button>
+      <button type="button" id="layout-list" aria-pressed="true" aria-label="Список" title="Список">
+        <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true">
+          <path d="M7 5h11M7 10h11M7 15h11"/><path d="M2 5h.5M2 10h.5M2 15h.5" stroke-width="2.1"/>
+        </svg>
+      </button>
+    </div>
+    <button class="button quiet" type="button" id="needs-reply" aria-pressed="false">Требуют ответа</button>
+    <button type="button" class="button quiet icon" id="lane-open" aria-label="Добавить колонку" title="Добавить колонку" hidden>
+      <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true">
+        <path d="M4 10h12M10 4v12"/>
+      </svg>
+    </button>
+  </div>
   <button id="translator-indicator" type="button" class="button translator-indicator" hidden><span class="dot" aria-hidden="true"></span><span id="translator-badge" aria-live="polite"></span></button>
   <button id="review-open" type="button" class="button" aria-haspopup="dialog" hidden>Демочат</button>
   <button id="tour-demo-open" type="button" class="button" hidden>Демочат</button>
@@ -21,29 +41,9 @@
   <button id="contact-open" class="button primary">+ Новый контакт</button>
 </header>
 <main class="workspace">
-  <div class="section-bar">
-    <h1 id="view-heading">Переписки</h1>
-    <div class="section-actions">
-      <div id="pipeline-layout" class="pipeline-layout" role="group" aria-label="Вид переписок">
-        <button type="button" id="layout-columns" aria-pressed="false" aria-label="Колонки" title="Колонки">
-          <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linejoin="round" aria-hidden="true">
-            <rect x="2" y="4" width="4" height="12" rx="1"/><rect x="8" y="4" width="4" height="12" rx="1"/><rect x="14" y="4" width="4" height="12" rx="1"/>
-          </svg>
-        </button>
-        <button type="button" id="layout-list" aria-pressed="true" aria-label="Список" title="Список">
-          <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true">
-            <path d="M7 5h11M7 10h11M7 15h11"/><path d="M2 5h.5M2 10h.5M2 15h.5" stroke-width="2.1"/>
-          </svg>
-        </button>
-      </div>
-      <button class="button quiet" type="button" id="needs-reply" aria-pressed="false">Требуют ответа</button>
-      <button type="button" class="button quiet icon" id="lane-open" aria-label="Добавить колонку" title="Добавить колонку" hidden>
-        <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true">
-          <path d="M4 10h12M10 4v12"/>
-        </svg>
-      </button>
-      <button class="button primary" type="button" id="group-add" aria-haspopup="dialog" hidden>Добавить группу</button>
-    </div>
+  <div id="section-bar" class="section-bar" hidden>
+    <h1 id="view-heading"></h1>
+    <button class="button primary" type="button" id="group-add" aria-haspopup="dialog" hidden>Добавить группу</button>
   </div>
   <div class="board" id="board" aria-label="Колонки переписок" hidden></div>
   <section id="list-view" class="chat-list-view" hidden aria-label="Переписки">

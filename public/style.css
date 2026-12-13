@@ -118,11 +118,31 @@ h2 { font-size:15px; }
 .translator-indicator[data-reconnect] .dot { background:#e7bd76; }
 #translator-badge { overflow:hidden; text-overflow:ellipsis; }
 .workspace { padding:18px clamp(12px,2vw,24px); }
+.workspace:has(> #section-bar[hidden]) { padding-block-start:12px; }
+body:has(#board:not([hidden])) { display:flex; flex-direction:column; min-block-size:100dvh; }
+.workspace:has(> #board:not([hidden])) { display:flex; flex-direction:column; flex:1; min-inline-size:0; padding-block-end:0; }
+.workspace > .board { flex:1; }
 body:has(#list-view:not([hidden])) { display:flex; flex-direction:column; block-size:100dvh; }
 .workspace:has(> #list-view:not([hidden])) { display:flex; flex-direction:column; flex:1; min-block-size:0;
   inline-size:100%; max-inline-size:1360px; margin-inline:auto; padding-block-end:12px; }
 .section-bar { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px; margin-bottom:14px; }
-.section-actions { display:flex; flex-wrap:wrap; align-items:center; gap:9px; }
+.section-actions { display:flex; align-items:center; gap:7px; }
+.toolbar:has(#pipeline-actions:not([hidden])) {
+  gap:clamp(5px,calc(2vw - 19px),10px);
+  padding-inline:clamp(12px,calc(4vw - 36px),24px);
+  & .brand { margin-inline-end:0; }
+  & .search { flex-basis:120px; }
+  & .translator-indicator { flex:2 1 145px; min-inline-size:0; max-inline-size:max-content; }
+  & #translator-badge { white-space:normal; text-wrap:balance; line-height:1.2; overflow-wrap:anywhere; }
+  @media (max-width:1490px) {
+    font-size:clamp(12px,1vw,14px);
+    & .board-nav button { padding-inline:5px; }
+    & .button:not(.icon) { padding-inline:7px; }
+  }
+  @media (max-width:760px) {
+    & #pipeline-actions { order:4; }
+  }
+}
 .pipeline-layout { display:inline-flex; gap:2px; padding:3px; border:1px solid var(--border); border-radius:8px; background:var(--base); }
 .pipeline-layout button { display:grid; place-items:center; inline-size:34px; block-size:30px; padding:0; border:1px solid transparent; border-radius:5px; background:transparent; color:var(--muted); }
 .pipeline-layout button:hover { color:var(--ink); }
