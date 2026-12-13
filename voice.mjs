@@ -28,7 +28,7 @@ export function createVoiceRecognition(data = local('./data/')) {
     queued++;
     const job = tail.then(() => new Promise((resolve, reject) => {
       const child = execFile(python, [local('./voice.py'), format, language], {
-        timeout:90_000, killSignal:'SIGKILL', maxBuffer:64 * 1024,
+        timeout:90_000, killSignal:'SIGKILL', maxBuffer:512 * 1024,
         env:{ HOME:process.env.HOME, SystemRoot:process.env.SystemRoot, DIALOG_VOICE_MODEL_DIR:model,
           HF_HUB_OFFLINE:'1', HF_HUB_DISABLE_TELEMETRY:'1' },
       }, (error, stdout) => {

@@ -52,7 +52,7 @@ def transcribe(container, language):
     text = " ".join(segment.text.strip() for segment in segments).strip()
     if not text:
         raise ValueError("empty")
-    return {"text": text[:4000], "language": info.language}
+    return {"text": text, "language": info.language}
 
 
 if __name__ == "__main__":

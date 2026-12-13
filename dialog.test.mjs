@@ -2970,6 +2970,50 @@ test('stopping the service cancels the optional voice download', async t => {
   assert.equal(signal.aborted,true);
 });
 
+test('group voice detects each language and preserves complete long transcripts', async t => {
+  const hints = [];
+  const speech = [{language:'en',text:'I am already here.'},{language:'es',text:'Hola'},
+    {language:'es',text:'X'.repeat(maxIncomingTranslationChars)+' fin'}];
+  const f = await fixture(t,{recognizeVoice:async (_,hint) => { hints.push(hint); return speech[hints.length-1]; }});
+  const group = '123456789@g.us';
+  const c = f.store.enableGroup({jid:group,name:'School'},'es');
+  for (const [i,item] of speech.entries()) {
+    f.hooks.onMessage({group,timestamp:Date.now()+5000,participant:'123456@s.whatsapp.net',providerId:'speech'+i,
+      voice:true,files:[{name:'memo.ogg',content:Buffer.from('OggS')}]});
+    await f.waitForIncoming();
+    assert.equal(f.store.chat(c.id).messages[i].right_text,item.text);
+  }
+  assert.deepEqual(hints,['','','']);
+  assert.deepEqual(f.requests.map(r=>r.message),['Hola']);
+  assert.equal(f.store.chat(c.id).messages[0].left_lang,'en');
+});
+
+test('Chrome: a missing speech model offers installation, not a broken retry', {skip:!process.env.BROWSER_DRIVER},async t => {
+  const {chromium} = await import(process.env.BROWSER_DRIVER);
+  let installs = 0;
+  const f = await fixture(t,{installVoice:async () => {
+    installs++;
+    return async () => ({language:'es',text:'Buenas noches'});
+  }});
+  await f.call('/contacts',{name:'Ana',number:inbound.number});
+  f.hooks.onMessage({...inbound,body:'',voice:true,files:[{name:'memo.ogg',content:Buffer.from('OggS')}]});
+  await f.waitForIncoming();
+  const browser = await chromium.launch({channel:'chrome',headless:true});
+  t.after(()=>browser.close());
+  const page = await browser.newPage();
+  page.setDefaultTimeout(5000);
+  await page.goto(f.url);
+  await page.locator('#chat-list').getByText('Ana',{exact:true}).click();
+  const history = page.locator('#messages');
+  await history.getByText('Установить распознавание',{exact:true}).waitFor();
+  assert.equal(await history.getByText('Повторить распознавание').count(),0);
+  assert.equal(installs,0);
+  await history.getByText('Установить распознавание',{exact:true}).click();
+  await history.getByText('Повторить распознавание').click();
+  await history.getByText('Buenas noches').waitFor();
+  assert.equal(installs,1);
+});
+
 test('WhatsApp voice notes use both language pairs and keep the original audio; own notes are never sent again', async t => {
   const audio = Buffer.from('OggS\0OpusHead-test-speech');
   const hints = [];

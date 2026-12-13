@@ -185,6 +185,8 @@ export function openStore(file, initialPrimaryLanguage) {
   const languageDefaults = validLanguage(initialPrimaryLanguage) ? { ...defaultLanguagePreferences,primary:initialPrimaryLanguage } : defaultLanguagePreferences;
   const languagePreferences = () => JSON.parse(one("SELECT value FROM settings WHERE name='language_preferences'")?.value ?? 'null') ||
     languageDefaults;
+  const readingLanguage = (c,source,preferred) =>
+    c.group_jid && languagePreferences().fluent.includes(source) ? source : preferred;
   function setDetectedLanguage(c, detected) {
     if (c.right_lang || !validLanguage(detected)) return;
     const { primary, fluent } = languagePreferences();
@@ -780,7 +782,7 @@ export function openStore(file, initialPrimaryLanguage) {
       return transaction(() => {
         if (!c.right_lang && text) setDetectedLanguage(c, detectLanguage(text.slice(0,4000)));
         const right = selectedGroup && text ? detectLanguage(text.slice(0,4000)) || c.right_lang : c.right_lang;
-        const left = selectedGroup && languagePreferences().fluent.includes(right) ? right : c.left_lang;
+        const left = readingLanguage(c,right,c.left_lang);
         const translate = !c.ai_locked && !voice && text && text.length <= maxIncomingTranslationChars && right && right !== left;
         const changed = run(`INSERT INTO messages(id,contact,direction,left_text,right_text,left_lang,right_lang,state,provider_id,created,
           channel,address,subject,mail_id,mail_refs,missing_files,voice_state,mail_notice,group_sender,group_participant,ai_locked,reply_to)
@@ -850,9 +852,10 @@ export function openStore(file, initialPrimaryLanguage) {
         const inbound = row.direction === 'in';
         const c = contact(row.contact);
         if (inbound && !row.right_lang) setDetectedLanguage(c, source);
-        const target = inbound ? (!row.right_lang ? c.left_lang : row.left_lang) :
+        const target = inbound ? readingLanguage(c,source,!row.right_lang ? c.left_lang : row.left_lang) :
           source === row.left_lang ? row.right_lang : row.left_lang;
-        const translate = allowTranslation && !row.ai_locked && !c.ai_locked && !!(source && target && source !== target);
+        const translate = allowTranslation && text.length <= maxIncomingTranslationChars &&
+          !row.ai_locked && !c.ai_locked && !!(source && target && source !== target);
         run('UPDATE messages SET left_text=?, right_text=?, left_lang=?, right_lang=?, voice_state=? WHERE id=?',
           inbound ? '' : text, inbound ? text : '', inbound ? target : source, inbound ? source : target,
           translate ? 'translating' : 'ready', id);

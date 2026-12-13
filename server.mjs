@@ -172,7 +172,8 @@ export function createApp(options) {
     if (row.voice_state === 'recognizing') {
       const allowTranslation = !store.aiLocked(row.contact);
       let result;
-      try { result = await recognizeVoice?.(store.voiceAudio(row), row.direction === 'in' ? row.right_lang : ''); }
+      const hint = row.direction === 'in' && !isGroupJid(row.address) ? row.right_lang : '';
+      try { result = await recognizeVoice?.(store.voiceAudio(row), hint); }
       catch { /* The original audio remains available. */ }
       row = store.finishVoiceRecognition(row.id, result, allowTranslation && !signal.aborted);
       change();

@@ -1021,8 +1021,10 @@ async function refreshStatus() {
     translatorReady = readyForPractice;
     $('about-version').textContent = appVersion;
     $('about-version-line').hidden = !appVersion;
+    const voiceChanged = voiceReady !== readyForVoice || ($('voice-install-status').dataset.state || '') !== (voiceInstall || '');
     voiceReady = readyForVoice;
     showVoiceInstall(voiceInstall);
+    if (voiceChanged && chat.open) void refreshChat();
     showDictation();
     $('connection-dot').dataset.online = wa.state === 'connected' || email.state === 'connected';
     showWhatsAppStatus(wa);
@@ -2404,11 +2406,18 @@ function messageRow(row, reply, previous) {
     const voiceError = row.voice_state === 'recognize_error', translateError = !activeContact.ai_locked && row.voice_state === 'translate_error';
     const detail = ({ recognizing:t('Распознаём речь…'), recognize_error:t('Не удалось распознать речь.'),
       unavailable:t('Не удалось скачать голосовое. Оригинал можно проверить в WhatsApp.') })[row.voice_state];
-    if (detail) original.append(el('small', detail));
+    const install = $('voice-install-status');
+    if (voiceError && !voiceReady) {
+      original.append(el('small', install.textContent || t('Локальное распознавание не установлено')));
+      if (!$('voice-install').hidden) original.append(button(t('Установить распознавание'), e =>
+        void execute(e.currentTarget,async () => { await api('/voice/install',{}); await refreshStatus(); })));
+    } else if (detail) original.append(el('small', detail));
+    if (!activeContact.ai_locked && row.left_lang !== row.right_lang && originalText.length > maxIncomingTranslationChars)
+      original.append(el('small',t('Оригинал сохранён целиком. Сообщение слишком длинное для перевода в SameReply.')));
     const translationText = translatedText || (translateError ? t('Не удалось перевести') :
       row.voice_state === 'translating' ? t('Переводим…') : '');
     const translated = translationText ? bubble(outgoing ? right : left, translationText) : null;
-    if ((voiceError || translateError) && !activeContact?.closed && !inactiveGroup(activeContact)) {
+    if ((voiceError && voiceReady || translateError) && !activeContact?.closed && !inactiveGroup(activeContact)) {
       (translateError ? translated : original).append(button(translateError ?
         t('Повторить перевод') : t('Повторить распознавание'),
         e => void execute(e.currentTarget, () => api(`/messages/${row.id}/retry-voice`, {}))));
@@ -2707,7 +2716,8 @@ async function refreshChat(forceScroll = false) {
       }
       if (row.id === current.firstUnread) place('unread', unreadDivider,getLanguage());
       const reply = originals.get(row.reply_to);
-      place(row.id, previous => messageRow(row, reply, previous), JSON.stringify([row,c.closed,c.group_since,c.ai_locked,getLanguage()]));
+      place(row.id, previous => messageRow(row, reply, previous), JSON.stringify([row,c.closed,c.group_since,c.ai_locked,getLanguage(),
+        row.voice_state && [voiceReady,$('voice-install-status').dataset.state]]));
     }
     const currentPair = languagePair(c);
     if (hasExchange && currentPair && currentPair !== lastPair) {
