@@ -922,6 +922,8 @@ async function refreshStatus() {
     $('about-license').hidden = !websiteLicense;
     if (demo && !reviewDemo) showReviewDemo(demo);
     const practiceChanged = translatorReady !== readyForPractice;
+    const waConnected = waState !== 'connected' && wa.state === 'connected';
+    const mailConnected = mailState !== 'connected' && email.state === 'connected';
     waState = wa.state;
     mailState = email.state;
     translatorReady = readyForPractice;
@@ -990,7 +992,12 @@ async function refreshStatus() {
       else showAIStep(1);
     }
     if (!reviewTranslatorSteps && aiDialog.open && aiMode === 'chatgpt' && aiStep === 2 && aiState?.chatgptReconnect) showAIStep(1);
-    if (tourActive && !(practiceChanged && advanceFromTranslator())) presentTour();
+    if (tourActive && !(practiceChanged && advanceFromTranslator())) {
+      const returnToBoard = tourStep === 'groups' && waConnected ||
+        tourStep === 'reply' && (waConnected || mailConnected);
+      if (returnToBoard && activeModal() === settings && !editedTourDialogs.has(settings)) settings.close();
+      presentTour();
+    }
     if (was !== previewProvider() && chat.open) { showComposePreview(); schedulePreview(); }
     return aiState;
   } catch (error) { showError(error, settings.open ? settings.querySelector('.form-error') : $('notice')); }

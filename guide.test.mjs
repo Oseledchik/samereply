@@ -717,6 +717,26 @@ for (const locale of Object.keys(interfaceLanguages)) {
   }
 }
 
+test('Mac tour resumes group selection when WhatsApp becomes ready during this step',native,async t => {
+  const run = await nativeGuide(t);
+  const page = await run.start();
+  await setTestStatus(page,{voiceInstall:'idle',whatsapp:{state:'idle'}});
+  await page.locator('#welcome-language').selectOption('en');
+  await page.locator('#guide-try').click();
+  await page.locator('#openai-tour-skip').click();
+  for (let step=5;step<11;step++) {
+    await page.locator('#coach-count').getByText('Step '+step,{exact:true}).waitFor();
+    await page.locator('#coach-next').click();
+  }
+  await checkCoach(page,'#wa-connect',tips.groupsNeedWA.en);
+  await setTestStatus(page,{whatsapp:{state:'connected',number:'12025550136'}});
+  // Trigger the same status refresh as a channel event, without connecting a phone.
+  await page.evaluate(() => fetch('/api/layout',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({layout:'list'})}).then(r => r.json()));
+  await checkCoach(page,'#groups-open',tips.groups.en);
+  assert.equal(await page.locator('#settings').isVisible(),false);
+});
+
 test('Mac resumes the tutorial from Help after restarting, without a banner above the board', native, async t => {
   const run = await nativeGuide(t);
   let board = await run.start();
