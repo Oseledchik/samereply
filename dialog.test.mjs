@@ -434,7 +434,7 @@ test('Chrome: Dodo is independent of Telegram in five languages; card activation
   await page.locator('#create-draft[data-ready]').click();
   await page.locator('#license-choose').click();
   await page.locator('#license-checkout').waitFor();
-  assert.equal(await page.locator('#license-checkout').innerText(),'Оплатить через Tribute (Telegram) · $5');
+  assert.equal(await page.locator('#license-checkout').innerText(),'Оплатить через Tribute (Telegram) · от $5');
   assert.deepEqual(visits,[]);
   await card.click();
   await page.locator('#license-check').waitFor();
@@ -451,7 +451,7 @@ test('Chrome: Dodo is independent of Telegram in five languages; card activation
   assert.deepEqual(errors,[]);
 });
 
-test('Chrome: Dodo and Tribute are alternative $5 checkouts in the same window in all five languages',
+test('Chrome: Dodo and Tribute LinkHub are alternative checkouts in the same window in all five languages',
   {skip:!process.env.BROWSER_DRIVER,timeout:25000}, async t => {
   const visits = [];
   const f = await fixture(t,{websiteLicense:{async request(action,dollars) {
@@ -475,7 +475,7 @@ test('Chrome: Dodo and Tribute are alternative $5 checkouts in the same window i
     assert.equal(await buttons.count(),2);
     const [card,telegram] = await buttons.allTextContents();
     assert.match(card,/Dodo.*(\$5|5 \$)/);
-    assert.match(telegram,/Tribute.*Telegram.*(\$5|5 \$)/);
+    assert.match(telegram,/Tribute.*Telegram.*(от \$5|from \$5|desde US\$5|a partir de US\$ 5|à partir de 5 \$ US)/);
     if (lang !== 'ru') assert.doesNotMatch(await dialog.innerText(),/[а-яё]/i);
     const box = await dialog.boundingBox();
     for (const button of await buttons.all()) {
@@ -485,7 +485,7 @@ test('Chrome: Dodo and Tribute are alternative $5 checkouts in the same window i
     assert.deepEqual(visits,[]);
     if (lang !== 'ru') await page.keyboard.press('Escape');
   }
-  await dialog.getByRole('button',{name:'Оплатить через Tribute (Telegram) · $5',exact:true}).click();
+  await dialog.getByRole('button',{name:'Оплатить через Tribute (Telegram) · от $5',exact:true}).click();
   await dialog.locator('#license-key:enabled').waitFor();
   assert.deepEqual(visits,[['buy',5]]);
 });
@@ -518,7 +518,7 @@ test('Chrome: Dodo checks on return from the browser even after closing the lice
   assert.equal(await page.locator('#send-delay').isVisible(),false);
 });
 
-test('Chrome: Tribute starts only on confirmation, offers only $5, keeps key entry when sales are off',
+test('Chrome: Tribute starts only on confirmation, shows only the starting price, keeps key entry when sales are off',
   {skip:!process.env.BROWSER_DRIVER,timeout:25000}, async t => {
   const visits = [];
   let enabled = true;
@@ -549,7 +549,8 @@ test('Chrome: Tribute starts only on confirmation, offers only $5, keeps key ent
     await page.locator('#license-key:visible').waitFor();
     assert.equal(await page.locator('#delay-title').innerText(),'SameReply Plus');
     assert.match(await page.locator('#license-summary').innerText(),/SameReply Plus.*10/);
-    assert.equal(await page.locator('#license-choose').innerText(),'SameReply Plus · $5');
+    const price = {ru:'от $5',en:'from $5',es:'desde US$5',pt:'a partir de US$ 5',fr:'à partir de 5 $ US'}[lang];
+    assert.equal(await page.locator('#license-choose').innerText(),'SameReply Plus · '+price);
     const delivery = page.locator('#license-delivery');
     await delivery.waitFor();
     assert.match(await delivery.innerText(),/\? .+ Telegram$/);
@@ -558,7 +559,7 @@ test('Chrome: Tribute starts only on confirmation, offers only $5, keeps key ent
     assert.equal(await checkout.isVisible(),false);
     await page.locator('#license-choose').click();
     await checkout.waitFor();
-    assert.equal(await checkout.innerText(),label+' · $5');
+    assert.equal(await checkout.innerText(),label+' · '+price);
     assert.equal(await page.locator('#license-options button:visible').count(),1);
     assert.match(await page.locator('#delay-terms').innerText(),/\b15\b.*\b10\b/);
     const instructions = await page.locator('#license-options').innerText();
@@ -758,7 +759,7 @@ test('Chrome: direct download sends the 16th after ten seconds, cancels the 17th
   assert.equal(await page.locator('#delay-footer').isVisible(),false);
   assert.equal(await page.locator('#license-draft').isVisible(),true);
   assert.equal(visits,0);
-  await page.getByRole('button',{name:'Перейти в Tribute · $5'}).click();
+  await page.getByRole('button',{name:'Перейти в Tribute · от $5'}).click();
   await page.locator('#license-key:enabled').waitFor();
   assert.equal(visits,1);
   assert.equal(await page.locator('#delay-footer').isVisible(),false);

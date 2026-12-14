@@ -9,27 +9,27 @@ const pricing = {
   ru: {
     menu:'Бесплатная версия и Plus', question:'Сколько ждать после 15-го сообщения за день?', wait:'10 секунд',
     benefits:'Критические обновления доступны бесплатно. С Plus вы отправляете сообщения без паузы, получаете все обновления и можете обратиться в техподдержку прямо из приложения.',
-    price:'$5 за одну установку. Один раз, без подписки.',
+    price:'От $5 за одну установку. Один раз, без подписки.',
   },
   en: {
     menu:'Free and Plus', question:'How long is the wait after 15 messages in a day?', wait:'10 seconds',
     benefits:'Get critical updates for free. With Plus, send without waiting, get all updates and request technical support in the app.',
-    price:'$5 for one installation. One payment, no subscription.',
+    price:'From $5 for one installation. One payment, no subscription.',
   },
   es: {
     menu:'Versión gratuita y Plus', question:'¿Cuánto hay que esperar después de 15 mensajes en un día?', wait:'10 segundos',
     benefits:'Las actualizaciones críticas son gratuitas. Con Plus enviás sin espera, recibís todas las actualizaciones y podés pedir soporte técnico desde la app.',
-    price:'US$5 por una instalación. Un solo pago, sin suscripción.',
+    price:'Desde US$5 por una instalación. Un solo pago, sin suscripción.',
   },
   pt: {
     menu:'Versão gratuita e Plus', question:'Quanto tempo é preciso esperar após 15 mensagens no dia?', wait:'10 segundos',
     benefits:'Receba atualizações críticas gratuitamente. Com o Plus, envie sem espera, receba todas as atualizações e solicite suporte técnico no aplicativo.',
-    price:'US$ 5 por instalação. Pagamento único, sem assinatura.',
+    price:'A partir de US$ 5 por instalação. Pagamento único, sem assinatura.',
   },
   fr: {
     menu:'Version gratuite et Plus', question:'Combien de temps faut-il attendre après 15 messages dans la journée ?', wait:'10 secondes',
     benefits:'Les mises à jour critiques sont gratuites. Avec Plus, envoyez sans attendre, recevez toutes les mises à jour et demandez une assistance technique dans l’application.',
-    price:'5 $ US pour une installation. Paiement unique, sans abonnement.',
+    price:'À partir de 5 $ US pour une installation. Paiement unique, sans abonnement.',
   },
 };
 const version = /^\d{1,8}\.\d{1,8}\.\d{1,8}$/;

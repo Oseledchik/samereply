@@ -10,6 +10,19 @@ const id = value => Number.isSafeInteger(value) && value > 0;
 const issueKey = async (env,purchase) => 'SR-'+(await sign(env.LICENSE_SECRET,'remove-delay:'+purchase)).slice(0,32);
 
 const priceUSD = 5;
+// Only these three listings grant Plus. The separate comparison listing is not for sale.
+const tributePlus = new Map([
+  [192054,{name:'Standard', cents:500}],
+  [192056,{name:'Supporter', cents:1000}],
+  [192057,{name:'Patron', cents:2000}],
+]);
+
+function linkHub(env) {
+  const url = env.TRIBUTE_LINKHUB_URL;
+  if (env.SALES_ENABLED !== 'true' || typeof url !== 'string') return;
+  if (/^https:\/\/(?:web\.)?tribute\.tg\/[a-zA-Z0-9_-]+(?:\/[a-zA-Z0-9_-]+)*\/?$/.test(url) &&
+      !url.startsWith('https://web.tribute.tg/p/')) return url;
+}
 
 // The browser is only a payment surface. Never accept a redirect or a client-supplied
 // payment ID as evidence of payment. Test receipts cannot be issued on the public host.
@@ -145,27 +158,38 @@ async function moderation(product,env,http) {
   return 'Не удалось получить статус ('+errors.join('; ')+').';
 }
 
-async function checkout(dollars,product,env,http) {
-  if (env.SALES_ENABLED !== 'true' || dollars !== priceUSD) return reject(403);
-  const {item} = await readProduct(product,env,http);
-  if (!item) return reject(503);
-  if (item.id !== product || item.type !== 'digital' || item.isCustom !== false ||
-      item.status !== 'approved' || item.acceptCards !== true ||
-      item.amount !== priceUSD*100 || item.currency?.toLowerCase() !== 'usd') return reject(409);
-  const slug = /^https:\/\/web\.tribute\.tg\/p\/([A-Za-z0-9_-]{1,100})\/?$/.exec(item.webLink)?.[1];
-  return slug ? reply({slug}) : reject(409);
+async function checkout(input,env,http) {
+  const hub = linkHub(env);
+  if (!hub || input?.dollars !== priceUSD) return reject(403);
+  // Older clients only know the fixed $5 checkout and a single product slug.
+  const listings = [...tributePlus].filter(([,offer])=>input.linkHub === true || offer.cents === priceUSD*100);
+  const results = await Promise.all(listings.map(([number])=>readProduct(number,env,http)));
+  let standard;
+  for (const {item} of results) {
+    if (!item) return reject(503);
+    const offer = tributePlus.get(item.id);
+    const slug = /^https:\/\/web\.tribute\.tg\/p\/([A-Za-z0-9_-]{1,100})\/?$/.exec(item.webLink)?.[1];
+    if (!offer || !slug || item.type !== 'digital' || item.isCustom !== false ||
+        item.status !== 'approved' || item.acceptCards !== true ||
+        item.amount !== offer.cents || item.currency?.toLowerCase() !== 'usd') return reject(409);
+    if (offer.cents === priceUSD*100) standard = slug;
+  }
+  return reply(input.linkHub === true ? {linkHub:hub} : {slug:standard});
 }
 
-async function tribute(request,raw,env,product) {
+async function tribute(request,raw,env) {
   const signature = request.headers.get('trbt-signature') || '';
   if (!/^[a-f0-9]{64}$/i.test(signature)) return reject(401);
   const mac = Uint8Array.from(signature.match(/../g),part => parseInt(part,16));
   if (!await crypto.subtle.verify('HMAC',await keyFor(env.TRIBUTE_API_KEY,'verify'),mac,raw)) return reject(401);
   const {name,payload:p} = JSON.parse(new TextDecoder().decode(raw));
   const refund = name === 'digital_product_refunded';
-  if ((!refund && name !== 'new_digital_product') || p?.product_id !== product) return reply({ok:true});
+  const offer = tributePlus.get(p?.product_id);
+  // Accept refunds on the previous listing, but do not issue new licenses for it.
+  const oldRefund = refund && id(p?.product_id) && p.product_id === Number(env.TRIBUTE_PRODUCT_5);
+  if ((!refund && name !== 'new_digital_product') || (!offer && !oldRefund)) return reply({ok:true});
   if (!id(p.purchase_id)) return reject(400);
-  if (!refund && (p.amount !== priceUSD*100 || p.currency?.toLowerCase() !== 'usd')) return reject(422);
+  if (!refund && (p.amount !== offer.cents || p.currency?.toLowerCase() !== 'usd')) return reject(422);
   // An email-only checkout has no verified Telegram identity. Never guess a match.
   const buyer = id(p.telegram_user_id) ? await sign(env.LICENSE_SECRET,'buyer:'+p.telegram_user_id) : null;
   const purchase = String(p.purchase_id);
@@ -298,13 +322,13 @@ async function telegram(request,raw,env,ready,now,http) {
   if (env.TELEGRAM_ADMIN_ID === String(m.from.id) && m.text !== '/start license' && !challenge) {
     if (m.text === '/status') {
       const product = Number(env.TRIBUTE_PRODUCT_5);
-      // Historical IDs are for comparison only, never used for payment or key issuance.
-      const listings = [[product,'SameReply Plus'],[192054,'Standard'],[192056,'Supporter'],[192057,'Patron']];
+      const listings = Array.from(tributePlus,([number,offer])=>[number,offer.name]);
+      if (id(product) && !tributePlus.has(product)) listings.unshift([product,'SameReply Plus']);
       const lines = await Promise.all(listings.map(async ([number,name]) => {
         const title = id(number) ? name+' №'+number : name;
         return title+': '+await moderation(number,env,http);
       }));
-      const sales = env.SALES_ENABLED === 'true' ? 'включены' : 'выключены';
+      const sales = ready && linkHub(env) ? 'включены' : 'выключены';
       return reply({method:'sendMessage',chat_id:m.chat.id,
         text:'Tribute\n'+lines.join('\n')+'\nПродажи через Tribute в приложении: '+sales+'.'});
     }
@@ -399,14 +423,13 @@ export async function handle(request,env,http = fetch,clock = Date.now) {
   if ((!local && url.origin !== 'https://samereply.impria.app') || !url.pathname.startsWith('/api/license/')) return reject(404);
   const action = url.pathname.slice('/api/license/'.length);
   if (action === 'open' && request.method === 'GET') return activationPage(url.searchParams.get('lang'));
-  const product = Number(env.TRIBUTE_PRODUCT_5);
   const installed = env.LICENSES && env.LICENSE_SECRET?.length >= 32;
-  const configured = installed && env.TELEGRAM_WEBHOOK_SECRET?.length >= 32 && env.TRIBUTE_API_KEY && id(product);
+  const configured = installed && env.TELEGRAM_WEBHOOK_SECRET?.length >= 32 && !!env.TRIBUTE_API_KEY;
   const card = !!installed && dodoReady(env,local) && env.DODO_ENABLED === 'true' && (local || !!env.CARD_LIMIT);
   const bot = configured && /^[a-zA-Z0-9_]{2,29}bot$/i.test(env.TELEGRAM_BOT || '') ? env.TELEGRAM_BOT : null;
   if (action === 'product' && request.method === 'GET') {
     const store = env.APP_STORE_LIVE === 'true' && /^[1-9][0-9]{5,14}$/.test(env.APP_STORE_ID) ? env.APP_STORE_ID : null;
-    return reply({enabled:!!bot && env.SALES_ENABLED === 'true',bot,store,activationLink:!!bot,...(card && {card:true})});
+    return reply({enabled:!!bot && !!linkHub(env),bot,store,activationLink:!!bot,...(card && {card:true})});
   }
   if (!installed) return reject(503);
   if (request.method !== 'POST' || !['check','activate','checkout','tribute','telegram','card','card-check'].includes(action)) return reject(404);
@@ -425,10 +448,10 @@ export async function handle(request,env,http = fetch,clock = Date.now) {
       chunks.push(chunk);
     }
     const raw = await new Blob(chunks).arrayBuffer();
-    if (action === 'tribute') return await tribute(request,raw,env,product);
+    if (action === 'tribute') return await tribute(request,raw,env);
     if (action === 'telegram') return await telegram(request,raw,env,configured,clock(),http);
     const input = JSON.parse(new TextDecoder().decode(raw));
-    if (action === 'checkout') return bot ? await checkout(input.dollars,product,env,http) : reject(503);
+    if (action === 'checkout') return bot ? await checkout(input,env,http) : reject(503);
     if (action === 'card') {
       // Limit new sessions only. Checking an existing purchase must still work.
       const key = request.headers.get('CF-Connecting-IP') || 'unknown';

@@ -23,7 +23,7 @@ function setup(t) {
   const env = {
     LICENSE_SECRET:randomBytes(32).toString('hex'),TRIBUTE_API_KEY:randomBytes(32).toString('hex'),
     TELEGRAM_WEBHOOK_SECRET:randomBytes(32).toString('hex'),TRIBUTE_PRODUCT_5:'456',
-    TELEGRAM_BOT:'SRSampleBot',SALES_ENABLED:'true',
+    TELEGRAM_BOT:'SRSampleBot',SALES_ENABLED:'true',TRIBUTE_LINKHUB_URL:'https://web.tribute.tg/test/plus',
     LICENSES:{prepare:sql => ({bind:(...args) => ({
       first:() => db.prepare(sql).get(...args),run:() => db.prepare(sql).run(...args),
       all:() => ({results:db.prepare(sql).all(...args)}),
@@ -34,7 +34,7 @@ function setup(t) {
     assert.equal(opts.headers['Api-Key'],env.TRIBUTE_API_KEY);
     assert.equal(opts.redirect,'manual');
     const id = Number(url.split('/').pop());
-    return Response.json({id,amount:500,currency:'USD',status:'approved',type:'digital',
+    return Response.json({id,amount:({192054:500,192056:1000,192057:2000})[id],currency:'USD',status:'approved',type:'digital',
       acceptCards:true,isCustom:false,webLink:'https://web.tribute.tg/p/t'+id,...product});
   };
   let time = Date.now(), messageId = 1;
@@ -43,7 +43,7 @@ function setup(t) {
   const http = (url,opts) => handle(new Request(url,opts),env,catalog,now);
   const post = (path,body,headers) => http(endpoint+path,{method:'POST',headers,body});
   function tribute(payload = {},name = 'new_digital_product',tamper = false) {
-    const body = JSON.stringify({name,payload:{purchase_id:712,product_id:456,telegram_user_id:1111,amount:500,currency:'usd',...payload}});
+    const body = JSON.stringify({name,payload:{purchase_id:712,product_id:192054,telegram_user_id:1111,amount:500,currency:'usd',...payload}});
     const mac = createHmac('sha256',env.TRIBUTE_API_KEY).update(body).digest('hex');
     return post('tribute',tamper ? body+' ' : body,{'trbt-signature':mac});
   }
@@ -538,8 +538,8 @@ test('Tribute: only a signed purchase of this product grants a key, only in the 
   assert.equal(await getKey(),key);
 });
 
-test('Only $5 opens the approved Plus checkout; App Store requires a live ID',async t => {
-  const {app,env,opened,product} = setup(t);
+test('Tribute LinkHub checks all offers; legacy checkout stays on Standard; App Store requires a live ID',async t => {
+  const {app,env,opened,product,http} = setup(t);
   const blocked = await handle(new Request(endpoint+'checkout',{method:'POST',body:'{"dollars":5}'}),env,
     async () => Response.redirect('https://example.org/'));
   assert.equal(blocked.status,503);
@@ -553,7 +553,9 @@ test('Only $5 opens the approved Plus checkout; App Store requires a live ID',as
     assert.equal((await handle(request,env,()=>assert.fail('No checkout for other prices'))).status,403);
   }
   await a.request('delivery');
-  assert.equal(opened[0],'https://web.tribute.tg/p/t456');
+  assert.equal(opened[0],env.TRIBUTE_LINKHUB_URL);
+  const legacy = await http(endpoint+'checkout',{method:'POST',body:'{"dollars":5}'});
+  assert.deepEqual(await legacy.json(),{slug:'t192054'});
   assert.match(opened[1],/^https:\/\/t\.me\/SRSampleBot\?start=[a-f0-9]{64}$/);
   await a.request('buy',4);
   for (const changes of [{currency:'RUB'},{amount:1000},{acceptCards:false},{status:'pending'},{status:'new'},
@@ -574,6 +576,34 @@ test('Only $5 opens the approved Plus checkout; App Store requires a live ID',as
   assert.equal(opened.at(-1),'https://apps.apple.com/app/id123456789');
 });
 
+test('LinkHub stays closed for missing or unsafe links and any unapproved or mispriced option',async t=>{
+  const {app,env,http,opened} = setup(t);
+  const client = app();
+  const hub = env.TRIBUTE_LINKHUB_URL;
+  for (const url of [undefined,'http://web.tribute.tg/test','https://web.tribute.tg.evil.test/x',
+      'https://web.tribute.tg/p/standard','https://web.tribute.tg/test?next=https://example.org']) {
+    env.TRIBUTE_LINKHUB_URL = url;
+    assert.equal((await client.request('product')).enabled,false);
+    const forged = app({http:(path,opts)=>path.endsWith('/checkout') ? Response.json({linkHub:url}) : http(path,opts)});
+    env.TRIBUTE_LINKHUB_URL = hub;
+    await forged.request('product');
+    assert.equal((await forged.request('buy',5)).status,'unavailable');
+  }
+  for (const bad of [192054,192056,192057]) {
+    for (const change of [{status:'new'},{amount:1},{acceptCards:false},{currency:'eur'}]) {
+      const request = new Request(endpoint+'checkout',{method:'POST',body:'{"dollars":5,"linkHub":true}'});
+      const res = await handle(request,env,async url=>{
+        const id = Number(url.split('/').pop());
+        return Response.json({id,type:'digital',isCustom:false,status:'approved',acceptCards:true,
+          amount:({192054:500,192056:1000,192057:2000})[id],currency:'usd',webLink:'https://web.tribute.tg/p/t'+id,
+          ...(id===bad ? change : {})});
+      });
+      assert.equal(res.status,409);
+    }
+  }
+  assert.deepEqual(opened,[]);
+});
+
 test('Repeat purchases of the same product grant one key each, never a donation, wrong amount or email-only identity',async t => {
   const {db,app,directory,tribute,getKey} = setup(t);
   assert.equal((await tribute({amount:499})).status,422);
@@ -582,12 +612,12 @@ test('Repeat purchases of the same product grant one key each, never a donation,
   assert.equal(await getKey(),undefined);
   assert.equal(db.prepare('SELECT buyer_hash FROM samereply_purchases').get().buyer_hash,null);
   const keys = new Set();
-  for (const [product_id,amount] of [[457,1000],[458,2000],[459,500]]) {
+  for (const [product_id,amount] of [[456,500],[457,1000],[458,2000],[459,500],[192095,500],[191915,500]]) {
     await tribute({purchase_id:product_id,product_id,amount});
     assert.equal(await getKey(),undefined);
   }
   for (let index=0; index<3; index++) {
-    const purchase = {purchase_id:712+index,product_id:456,amount:500};
+    const purchase = {purchase_id:712+index,product_id:192054,amount:500};
     await tribute(purchase);
     const key = await getKey();
     keys.add(key);
@@ -599,13 +629,26 @@ test('Repeat purchases of the same product grant one key each, never a donation,
   assert.equal(keys.size,3);
 });
 
-test('Shared Tribute webhook: buyer gets the same key in five languages; paid and refunded events are idempotent',async t=>{
-  const {env,db,http,getKey,telegram,app,directory} = setup(t);
-  env.SALES_ENABLED = 'false';
+test('The previous listing accepts refunds but no new sales',async t=>{
+  const {env,db,tribute,getKey} = setup(t);
   const product_id = Number(env.TRIBUTE_PRODUCT_5);
-  const router = {SAMEREPLY_PRODUCTS:[product_id],SAME_REPLY:{fetch:http}};
+  await tribute({product_id});
+  assert.equal(await getKey(),undefined);
+  await tribute({product_id},'digital_product_refunded');
+  assert.equal(db.prepare('SELECT refunded FROM samereply_purchases WHERE product_id=?').get(product_id).refunded,1);
+});
+
+test('Shared Tribute webhook: buyer gets the same key in five languages; paid and refunded events are idempotent',async t=>{
+  const {env,db,http,getKey,telegram,app,directory,tribute} = setup(t);
+  env.SALES_ENABLED = 'false';
+  const listings = [[192054,500],[192056,1000],[192057,2000]];
+  const router = {SAMEREPLY_PRODUCTS:listings.map(([id])=>id),SAME_REPLY:{fetch:http}};
   for (let i=0; i<3; i++) {
-    const payload = {product_id,purchase_id:500+i,telegram_user_id:1111,amount:500,currency:'usd'};
+    const [product_id,amount] = listings[i];
+    const payload = {product_id,purchase_id:500+i,telegram_user_id:1111,amount,currency:'usd'};
+    assert.equal((await tribute({...payload,amount:listings[(i+1)%3][1]})).status,422);
+    assert.equal((await tribute({...payload,currency:'eur'})).status,422);
+    assert.equal(await getKey(),undefined);
     const notify = async(name='new_digital_product')=>{
       const body = JSON.stringify({name,payload},null,2);
       const signature = createHmac('sha256',env.TRIBUTE_API_KEY).update(body).digest('hex');

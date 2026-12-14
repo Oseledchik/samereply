@@ -247,9 +247,10 @@ export function createWebsiteLicense({ directory, codec, openCheckout, http = fe
         if (operation === 'card') return await openCard(input);
         // Only construct allowlisted URLs here; never open arbitrary service data.
         if (operation === 'buy' && !pendingCard && offer?.enabled && input === 5) {
-          const {slug} = await query('checkout',{dollars:input});
-          if (typeof slug !== 'string' || !/^[a-zA-Z0-9_-]{1,100}$/.test(slug)) return result('unavailable');
-          await openCheckout('https://web.tribute.tg/p/'+slug);
+          const {linkHub} = await query('checkout',{dollars:input,linkHub:true});
+          if (typeof linkHub !== 'string' || !/^https:\/\/(?:web\.)?tribute\.tg\/[a-zA-Z0-9_-]+(?:\/[a-zA-Z0-9_-]+)*\/?$/.test(linkHub)
+              || linkHub.startsWith('https://web.tribute.tg/p/')) return result('unavailable');
+          await openCheckout(linkHub);
           return result('checkout');
         }
         if (operation === 'delivery' && offer?.bot) {

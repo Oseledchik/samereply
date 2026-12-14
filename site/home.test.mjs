@@ -39,7 +39,7 @@ test('Both downloads in five languages, no checkout, no unknown files, no change
     assert.match(html, /class="priceIntro"><h2>[^<]*15[^<]*<\/h2>\s*<div class="ten">10 /);
     const plus = html.match(/class="directVersion">([\s\S]*?)<\/div>/)?.[1] || '';
     assert.match(plus, /<h2>SameReply Plus<\/h2><p>[^<]+<\/p><p>[^<]*5[^<]*<\/p><small class="sale-note">[^<]+<\/small>/);
-    assert.match(plus, /<p>(?:US)?\$ ?5 |<p>5 \$ US /);
+    assert.match(plus, /<p>(?:От \$5|From \$5|Desde US\$5|A partir de US\$ 5|À partir de 5 \$ US) /);
     assert.match(plus, /Критические|critical|críticas|critiques/);
     assert.doesNotMatch(plus, /10|20|Tribute|Supporter|Patron|<a\b|<button|Remove Send Delay/);
     assert.doesNotMatch(html,/web\.tribute\.tg|t\.me\/|\/api\/license|undefined|<title>SameReply (?:for|para|для|pour) Mac\s*:/);
