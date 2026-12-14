@@ -1,10 +1,10 @@
 {
   "critical": false,
   "notes": {
-    "ru": "SameReply Plus теперь можно оплатить картой через Dodo Payments без Telegram. Введите код скидки на странице оплаты. Вернитесь в приложение на этом компьютере для автоматической активации.",
-    "en": "Pay for SameReply Plus by card via Dodo Payments without Telegram. Enter any discount code at checkout. Return to the app on this computer for automatic activation.",
-    "es": "Ahora podés pagar SameReply Plus con tarjeta por Dodo Payments sin Telegram. Si tenés un código de descuento, ingresalo al pagar. Volvé a la app en esta computadora para activar Plus automáticamente.",
-    "pt": "Pague o SameReply Plus com cartão pelo Dodo Payments, sem Telegram. Se tiver um código de desconto, use-o na página de pagamento. Volte ao aplicativo neste computador para ativar o Plus automaticamente.",
-    "fr": "Payez SameReply Plus par carte via Dodo Payments, sans Telegram. Saisissez votre éventuel code de réduction au paiement. Revenez dans l’application sur cet ordinateur pour activer Plus automatiquement."
+    "ru": "SameReply Plus от $5. Выберите витрину Tribute в Telegram или оплатите картой через Dodo Payments. Любая сумма на витрине даёт одну и ту же лицензию.",
+    "en": "SameReply Plus from $5. Choose the Tribute storefront in Telegram or pay by card via Dodo Payments. All amounts on the storefront give you the same license.",
+    "es": "SameReply Plus desde US$5. Elegí la tienda de Tribute en Telegram o pagá con tarjeta por Dodo Payments. Todos los importes de la tienda dan la misma licencia.",
+    "pt": "SameReply Plus a partir de US$ 5. Escolha a loja do Tribute no Telegram ou pague com cartão pelo Dodo Payments. Todos os valores da loja dão direito à mesma licença.",
+    "fr": "SameReply Plus à partir de 5 $ US. Choisissez la boutique Tribute dans Telegram ou payez par carte via Dodo Payments. Quel que soit le montant choisi en boutique, la licence est la même."
   }
 }
