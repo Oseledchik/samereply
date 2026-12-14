@@ -33,7 +33,11 @@ test('Both downloads in five languages, no checkout, no unknown files, no change
   for (const path of Object.keys(locales)) {
     const html = await (await live(path)).text();
     assert.match(html,/href="#CTA"/);
-    assert.ok(html.includes('class="sale-note"'));
+    assert.match(html, /data-dest="PRICE">[^<]*Plus<\/button>/);
+    assert.match(html, /class="priceIntro"><h2>[^<]*15[^<]*<\/h2>\s*<div class="ten">10 /);
+    const plus = html.match(/class="directVersion">([\s\S]*?)<\/div>/)?.[1] || '';
+    assert.match(plus, /<h2>SameReply Plus<\/h2><p>[^<]+<\/p><p>[^<]*5[^<]*<\/p><small class="sale-note">[^<]+<\/small>/);
+    assert.doesNotMatch(plus, /10|20|Tribute|Supporter|Patron|<a\b|<button|Remove Send Delay/);
     assert.doesNotMatch(html,/web\.tribute\.tg|t\.me\/|\/api\/license|undefined|<title>SameReply (?:for|para|для|pour) Mac\s*:/);
     const links = [...html.matchAll(/href="([^"]+)" download/g)].map(m=>m[1]);
     assert.deepEqual(links,['/downloads/mac-arm64/0.2.4.dmg','/updates/win-x64/0.2.5.exe']);
@@ -160,6 +164,8 @@ test('Chrome: local worker, cold page and full scroll, desktop and phone', {skip
       assert.ok(photos.every(([url]) => url.endsWith('.avif')));
       assert.ok(size() < 500000);
       assert.equal(await page.locator('.directVersion a,.directVersion button').count(),0);
+      assert.equal(await page.locator('.directVersion h2').innerText(),'SameReply Plus');
+      assert.equal(await page.locator('.directVersion').evaluate(el=>el.scrollWidth<=el.clientWidth),true);
       assert.equal(await page.locator('#CTA a[download]').count(),2);
       assert.equal(await page.evaluate(()=>[...document.querySelectorAll('#CTA a[download]')].every(el=>{
         const r=el.getBoundingClientRect();
