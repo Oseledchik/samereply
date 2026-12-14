@@ -64,7 +64,7 @@ function setup(t) {
 }
 
 const day = 86400000;
-function dodoFixture(t) {
+function dodoFixture(t,provider) {
   const f = setup(t);
   const {env,now} = f;
   delete env.TELEGRAM_WEBHOOK_SECRET;
@@ -100,9 +100,37 @@ function dodoFixture(t) {
     if (path === '/payments/pay_example') return Response.json(payment);
     throw new Error('Unexpected request');
   };
-  const http = (url,opts) => handle(new Request(url.replace('https://samereply.impria.app','http://127.0.0.1:8787'),opts),env,fake,now);
+  const http = (url,opts) => handle(new Request(url.replace('https://samereply.impria.app','http://127.0.0.1:8787'),opts),env,provider ?? fake,now);
   const post = (name,data) => http(endpoint+name,{method:'POST',body:JSON.stringify(data)});
   return {...f,http,post,pay,product,checkout,session,payment,calls,app:(extra={})=>f.app({http,...extra})};
+}
+
+// Explicit operator check only. Create an unpaid session with the real test
+// provider, but never open, log or charge it. No production bindings are used.
+if (process.env.SAMEREPLY_DODO_CHECKOUT_TEST === '1') {
+  test('Dodo Test Mode: open and recheck an unpaid SameReply Plus session',async t => {
+    const token = process.env.SAMEREPLY_DODO_TEST_KEY;
+    assert.ok(token?.startsWith('dodo_test_'),'A Dodo test key is required');
+    const f = dodoFixture(t,async (url,options) => {
+      const {origin,pathname} = new URL(url);
+      if (origin !== 'https://test.dodopayments.com' ||
+          (options.method === 'POST' && pathname !== '/checkouts')) throw Error('Unexpected Dodo request');
+      const response = await fetch(url,options);
+      if (!response.ok) t.diagnostic('Dodo Test Mode: '+(options.method || 'GET')+' HTTP '+response.status);
+      return response;
+    });
+    Object.assign(f.env,{DODO_PAYMENTS_API_KEY:token,DODO_BRAND_ID:'brnd_0Nu4hs02n7bt1lfoiFymf',
+      DODO_PRODUCT_ID:'pdt_0Nu4i41qB768CpgRzbK60'});
+    const client = f.app();
+    assert.equal((await client.request('product')).card,true);
+    assert.equal((await client.request('card',5)).status,'cardOpen');
+    assert.equal(f.opened.length,1);
+    assert.equal(new URL(f.opened[0]).origin,'https://test.checkout.dodopayments.com');
+    const check = await client.request('card-check');
+    assert.equal(check.status,'cardOpen');
+    assert.equal(check.owned,false);
+    assert.equal(f.db.prepare('SELECT count(*) n FROM samereply_purchases').get().n,0);
+  });
 }
 
 test('Dodo: one payment, no Telegram, no browser proof, recover after lost response and restart, refund',
