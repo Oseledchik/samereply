@@ -1,10 +1,10 @@
 {
   "critical": false,
   "notes": {
-    "ru": "SameReply Plus: одна лицензия за $5. Без паузы перед отправкой, все обновления и техподдержка прямо в приложении.",
-    "en": "SameReply Plus: one $5 license. Send without waiting, get all updates and request technical support in the app.",
-    "es": "SameReply Plus: una licencia por US$5. Enviá sin espera, recibí todas las actualizaciones y pedí soporte técnico desde la app.",
-    "pt": "SameReply Plus: uma licença por US$ 5. Envie sem espera, receba todas as atualizações e solicite suporte técnico no aplicativo.",
-    "fr": "SameReply Plus : une licence à 5 $ US. Envoyez sans attendre, recevez toutes les mises à jour et demandez une assistance technique dans l’application."
+    "ru": "SameReply Plus теперь можно оплатить картой через Dodo Payments без Telegram. Введите код скидки на странице оплаты. Вернитесь в приложение на этом компьютере для автоматической активации.",
+    "en": "Pay for SameReply Plus by card via Dodo Payments without Telegram. Enter any discount code at checkout. Return to the app on this computer for automatic activation.",
+    "es": "Ahora podés pagar SameReply Plus con tarjeta por Dodo Payments sin Telegram. Si tenés un código de descuento, ingresalo al pagar. Volvé a la app en esta computadora para activar Plus automáticamente.",
+    "pt": "Pague o SameReply Plus com cartão pelo Dodo Payments, sem Telegram. Se tiver um código de desconto, use-o na página de pagamento. Volte ao aplicativo neste computador para ativar o Plus automaticamente.",
+    "fr": "Payez SameReply Plus par carte via Dodo Payments, sans Telegram. Saisissez votre éventuel code de réduction au paiement. Revenez dans l’application sur cet ordinateur pour activer Plus automatiquement."
   }
 }
