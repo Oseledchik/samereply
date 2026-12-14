@@ -417,6 +417,9 @@ test('Chrome: Dodo is independent of Telegram in five languages; card activation
     assert.ok((await card.innerText()).includes(label));
     const copy = await page.locator('#send-delay').innerText();
     assert.match(copy,/Dodo Payments/);
+    const discountHint = {en:'discount code at checkout',es:'código de descuento',pt:'código de desconto',
+      fr:'code de réduction',ru:'Код скидки, если есть, введите на странице оплаты'};
+    assert.ok((await page.locator('#license-card-note').innerText()).includes(discountHint[lang]),lang);
     assert.doesNotMatch(copy,/Tribute/);
     if (lang !== 'ru') assert.doesNotMatch(copy,/[а-яё]/i);
     assert.equal(await page.locator('#license-delivery').isVisible(),false);
