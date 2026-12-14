@@ -25,7 +25,8 @@ export async function routeTribute(request, env) {
   catch { return status(400); }
   if (typeof event?.name !== 'string') return status(400);
   const ids = env.SAMEREPLY_PRODUCTS;
-  if (!Array.isArray(ids) || ids.length !== 3 || new Set(ids).size !== ids.length ||
+  // Retired listings still belong to SameReply, not to the other service.
+  if (!Array.isArray(ids) || ids.length === 0 || new Set(ids).size !== ids.length ||
       !ids.every(id => Number.isSafeInteger(id) && id > 0)) return status(503);
   const forSameReply = digital.has(event.name) && ids.includes(event.payload?.product_id);
   try {

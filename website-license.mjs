@@ -145,7 +145,7 @@ export function createWebsiteLicense({ directory, codec, openCheckout, http = fe
         }
         if (record) return result('pending');
         // Only construct allowlisted URLs here; never open arbitrary service data.
-        if (operation === 'buy' && offer?.enabled && [5,10,20].includes(input)) {
+        if (operation === 'buy' && offer?.enabled && input === 5) {
           const {slug} = await query('checkout',{dollars:input});
           if (typeof slug !== 'string' || !/^[a-zA-Z0-9_-]{1,100}$/.test(slug)) return result('unavailable');
           await openCheckout('https://web.tribute.tg/p/'+slug);

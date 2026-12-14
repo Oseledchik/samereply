@@ -20,7 +20,7 @@ function setup(t) {
   db.exec(readFileSync(new URL('licenses.sql',import.meta.url),'utf8'));
   const env = {
     LICENSE_SECRET:randomBytes(32).toString('hex'),TRIBUTE_API_KEY:randomBytes(32).toString('hex'),
-    TELEGRAM_WEBHOOK_SECRET:randomBytes(32).toString('hex'),TRIBUTE_PRODUCT_5:'456',TRIBUTE_PRODUCT_10:'457',TRIBUTE_PRODUCT_20:'458',
+    TELEGRAM_WEBHOOK_SECRET:randomBytes(32).toString('hex'),TRIBUTE_PRODUCT_5:'456',
     TELEGRAM_BOT:'SRSampleBot',SALES_ENABLED:'true',
     LICENSES:{prepare:sql => ({bind:(...args) => ({
       first:() => db.prepare(sql).get(...args),run:() => db.prepare(sql).run(...args),
@@ -32,7 +32,7 @@ function setup(t) {
     assert.equal(opts.headers['Api-Key'],env.TRIBUTE_API_KEY);
     assert.equal(opts.redirect,'manual');
     const id = Number(url.split('/').pop());
-    return Response.json({id,amount:[500,1000,2000][id-456],currency:'USD',status:'approved',type:'digital',
+    return Response.json({id,amount:500,currency:'USD',status:'approved',type:'digital',
       acceptCards:true,isCustom:false,webLink:'https://web.tribute.tg/p/t'+id,...product});
   };
   let time = Date.now(), messageId = 1;
@@ -139,7 +139,7 @@ for (const days of [7,30]) test('Promo '+days+' days: starts on activation, surv
   const {env,app,http,admin,directory,advance,now,opened} = setup(t);
   env.TELEGRAM_ADMIN_ID = '123';
   env.SALES_ENABLED = 'false';
-  delete env.TRIBUTE_PRODUCT_10;
+  delete env.TRIBUTE_PRODUCT_5;
   const code = gift(await admin(days+' дней'));
   advance(45*day);
   const expiresAt = now()+days*day;
@@ -226,7 +226,7 @@ test('Tribute: only a signed purchase of this product grants a key, only in the 
   assert.equal(await getKey(),key);
 });
 
-test('Three dollar amounts open only the matching approved card checkout; App Store requires a live ID',async t => {
+test('Only $5 opens the approved Plus checkout; App Store requires a live ID',async t => {
   const {app,env,opened,product} = setup(t);
   const blocked = await handle(new Request(endpoint+'checkout',{method:'POST',body:'{"dollars":5}'}),env,
     async () => Response.redirect('https://example.org/'));
@@ -234,9 +234,14 @@ test('Three dollar amounts open only the matching approved card checkout; App St
   const a = app();
   assert.equal((await a.request('product')).store,false);
   await a.request('store');
-  for (const amount of [5,10,20]) assert.equal((await a.request('buy',amount)).status,'checkout');
+  assert.equal((await a.request('buy',5)).status,'checkout');
+  for (const dollars of [10,20,4,'5']) {
+    assert.equal((await a.request('buy',dollars)).status,'unavailable');
+    const request = new Request(endpoint+'checkout',{method:'POST',body:JSON.stringify({dollars})});
+    assert.equal((await handle(request,env,()=>assert.fail('No checkout for other prices'))).status,403);
+  }
   await a.request('delivery');
-  assert.deepEqual(opened,['456','457','458'].map(id=>'https://web.tribute.tg/p/t'+id)
+  assert.deepEqual(opened,['https://web.tribute.tg/p/t456']
     .concat('https://t.me/SRSampleBot?start=license'));
   await a.request('buy',4);
   for (const changes of [{currency:'RUB'},{amount:1000},{acceptCards:false},{status:'pending'},
@@ -248,7 +253,7 @@ test('Three dollar amounts open only the matching approved card checkout; App St
   env.SALES_ENABLED = 'false';
   await a.request('buy',5);
   assert.equal((await a.request('product')).enabled,false);
-  assert.equal(opened.length,4);
+  assert.equal(opened.length,2);
   env.APP_STORE_ID = '123456789';
   assert.equal((await a.request('product')).store,false);
   env.APP_STORE_LIVE = 'true';
@@ -257,7 +262,7 @@ test('Three dollar amounts open only the matching approved card checkout; App St
   assert.equal(opened.at(-1),'https://apps.apple.com/app/id123456789');
 });
 
-test('All three purchases grant one key each, never a donation, wrong amount or email-only identity',async t => {
+test('Repeat purchases of the same product grant one key each, never a donation, wrong amount or email-only identity',async t => {
   const {db,app,directory,tribute,getKey} = setup(t);
   assert.equal((await tribute({amount:499})).status,422);
   assert.equal((await tribute({currency:'eur'})).status,422);
@@ -265,8 +270,12 @@ test('All three purchases grant one key each, never a donation, wrong amount or 
   assert.equal(await getKey(),undefined);
   assert.equal(db.prepare('SELECT buyer_hash FROM samereply_purchases').get().buyer_hash,null);
   const keys = new Set();
-  for (const [index,dollars] of [5,10,20].entries()) {
-    const purchase = {purchase_id:712+index,product_id:456+index,amount:100*dollars};
+  for (const [product_id,amount] of [[457,1000],[458,2000],[459,500]]) {
+    await tribute({purchase_id:product_id,product_id,amount});
+    assert.equal(await getKey(),undefined);
+  }
+  for (let index=0; index<3; index++) {
+    const purchase = {purchase_id:712+index,product_id:456,amount:500};
     await tribute(purchase);
     const key = await getKey();
     keys.add(key);
@@ -281,12 +290,10 @@ test('All three purchases grant one key each, never a donation, wrong amount or 
 test('Shared Tribute webhook: buyer gets the same key in five languages; paid and refunded events are idempotent',async t=>{
   const {env,db,http,getKey,telegram,app,directory} = setup(t);
   env.SALES_ENABLED = 'false';
-  const products = [191915,191916,191917];
-  const amounts = [5,10,20];
-  const router = {SAMEREPLY_PRODUCTS:products,SAME_REPLY:{fetch:http}};
-  for (const [i,product_id] of products.entries()) {
-    env['TRIBUTE_PRODUCT_'+amounts[i]] = String(product_id);
-    const payload = {product_id,purchase_id:500+i,telegram_user_id:1111,amount:100*amounts[i],currency:'usd'};
+  const product_id = Number(env.TRIBUTE_PRODUCT_5);
+  const router = {SAMEREPLY_PRODUCTS:[product_id],SAME_REPLY:{fetch:http}};
+  for (let i=0; i<3; i++) {
+    const payload = {product_id,purchase_id:500+i,telegram_user_id:1111,amount:500,currency:'usd'};
     const notify = async(name='new_digital_product')=>{
       const body = JSON.stringify({name,payload},null,2);
       const signature = createHmac('sha256',env.TRIBUTE_API_KEY).update(body).digest('hex');

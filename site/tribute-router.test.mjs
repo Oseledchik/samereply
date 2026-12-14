@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {createHmac, randomBytes} from 'node:crypto';
 import {routeTribute} from './tribute-router.mjs';
 
-const env = {SAMEREPLY_PRODUCTS:[191915,191916,191917]};
+const env = {SAMEREPLY_PRODUCTS:[191915,191916,191917,191918]};
 const secret = randomBytes(32);
 const sign = raw => createHmac('sha256',secret).update(raw).digest('hex');
 function request(body, signature = sign(body)) {
@@ -43,6 +43,8 @@ test('Tribute router refuses invalid requests and never reroutes a failed paymen
   assert.equal((await routeTribute(request('{'),setup)).status,400);
   assert.equal((await routeTribute(request(' '.repeat(65537)),setup)).status,413);
   assert.equal((await routeTribute(request(body),{...setup,SAMEREPLY_PRODUCTS:null})).status,503);
+  assert.equal((await routeTribute(request(body),{...setup,SAMEREPLY_PRODUCTS:[]})).status,503);
+  assert.equal((await routeTribute(request(body),{...setup,SAMEREPLY_PRODUCTS:[42,42]})).status,503);
   assert.deepEqual(calls,[]);
   assert.equal((await routeTribute(request(body),setup)).status,502);
   assert.deepEqual(calls,['https://samereply.impria.app/api/license/tribute']);

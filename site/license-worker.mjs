@@ -9,11 +9,10 @@ const reject = status => reply({ok:false},status);
 const id = value => Number.isSafeInteger(value) && value > 0;
 const issueKey = async (env,purchase) => 'SR-'+(await sign(env.LICENSE_SECRET,'remove-delay:'+purchase)).slice(0,32);
 
-const tiers = [5,10,20];
+const priceUSD = 5;
 
-async function checkout(dollars,products,env,http) {
-  if (env.SALES_ENABLED !== 'true' || !tiers.includes(dollars)) return reject(403);
-  const id = products[tiers.indexOf(dollars)];
+async function checkout(dollars,id,env,http) {
+  if (env.SALES_ENABLED !== 'true' || dollars !== priceUSD) return reject(403);
   const response = await http('https://tribute.tg/api/v1/products/'+id,{
     headers:{'Api-Key':env.TRIBUTE_API_KEY},redirect:'manual',signal:AbortSignal.timeout(5500),
   });
@@ -21,22 +20,21 @@ async function checkout(dollars,products,env,http) {
   const item = await response.json();
   if (item.id !== id || item.type !== 'digital' || item.isCustom !== false ||
       item.status !== 'approved' || item.acceptCards !== true ||
-      item.amount !== dollars*100 || item.currency?.toLowerCase() !== 'usd') return reject(409);
+      item.amount !== priceUSD*100 || item.currency?.toLowerCase() !== 'usd') return reject(409);
   const slug = /^https:\/\/web\.tribute\.tg\/p\/([A-Za-z0-9_-]{1,100})\/?$/.exec(item.webLink)?.[1];
   return slug ? reply({slug}) : reject(409);
 }
 
-async function tribute(request,raw,env,products) {
+async function tribute(request,raw,env,product) {
   const signature = request.headers.get('trbt-signature') || '';
   if (!/^[a-f0-9]{64}$/i.test(signature)) return reject(401);
   const mac = Uint8Array.from(signature.match(/../g),part => parseInt(part,16));
   if (!await crypto.subtle.verify('HMAC',await keyFor(env.TRIBUTE_API_KEY,'verify'),mac,raw)) return reject(401);
   const {name,payload:p} = JSON.parse(new TextDecoder().decode(raw));
   const refund = name === 'digital_product_refunded';
-  const tier = tiers[products.indexOf(p?.product_id)];
-  if ((!refund && name !== 'new_digital_product') || !tier) return reply({ok:true});
+  if ((!refund && name !== 'new_digital_product') || p?.product_id !== product) return reply({ok:true});
   if (!id(p.purchase_id)) return reject(400);
-  if (!refund && (p.amount !== tier*100 || p.currency?.toLowerCase() !== 'usd')) return reject(422);
+  if (!refund && (p.amount !== priceUSD*100 || p.currency?.toLowerCase() !== 'usd')) return reject(422);
   // An email-only checkout has no verified Telegram identity. Never guess a match.
   const buyer = id(p.telegram_user_id) ? await sign(env.LICENSE_SECRET,'buyer:'+p.telegram_user_id) : null;
   const purchase = String(p.purchase_id);
@@ -180,9 +178,9 @@ export async function handle(request,env,http = fetch,clock = Date.now) {
   const url = new URL(request.url);
   if (url.origin !== 'https://samereply.impria.app' || !url.pathname.startsWith('/api/license/')) return reject(404);
   const action = url.pathname.slice('/api/license/'.length);
-  const products = tiers.map(tier => Number(env['TRIBUTE_PRODUCT_'+tier]));
+  const product = Number(env.TRIBUTE_PRODUCT_5);
   const installed = env.LICENSES && env.LICENSE_SECRET?.length >= 32 && env.TELEGRAM_WEBHOOK_SECRET?.length >= 32;
-  const configured = installed && env.TRIBUTE_API_KEY && products.every(id) && new Set(products).size === tiers.length;
+  const configured = installed && env.TRIBUTE_API_KEY && id(product);
   const bot = configured && /^[a-zA-Z0-9_]{2,29}bot$/i.test(env.TELEGRAM_BOT || '') ? env.TELEGRAM_BOT : null;
   if (action === 'product' && request.method === 'GET') {
     const store = env.APP_STORE_LIVE === 'true' && /^[1-9][0-9]{5,14}$/.test(env.APP_STORE_ID) ? env.APP_STORE_ID : null;
@@ -202,10 +200,10 @@ export async function handle(request,env,http = fetch,clock = Date.now) {
       chunks.push(chunk);
     }
     const raw = await new Blob(chunks).arrayBuffer();
-    if (action === 'tribute') return await tribute(request,raw,env,products);
+    if (action === 'tribute') return await tribute(request,raw,env,product);
     if (action === 'telegram') return await telegram(request,raw,env,configured,clock());
     const input = JSON.parse(new TextDecoder().decode(raw));
-    if (action === 'checkout') return bot ? await checkout(input.dollars,products,env,http) : reject(503);
+    if (action === 'checkout') return bot ? await checkout(input.dollars,product,env,http) : reject(503);
     return await license(env,action,input,clock());
   } catch (error) { return reject(error instanceof SyntaxError ? 400 : 503); }
 }

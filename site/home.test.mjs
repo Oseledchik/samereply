@@ -24,7 +24,7 @@ const ASSETS = {
 };
 const local = (path, method = 'GET') => worker.fetch(new Request(new URL(path, origin), {method}), {ASSETS});
 const launch = {
-  ASSETS,MAC_DOWNLOAD:{version:'0.2.4',size:4},WINDOWS_RELEASES:[{version:'0.2.5',size:4}],
+  ASSETS,MAC_DOWNLOAD:{version:'0.2.6',size:4},WINDOWS_RELEASES:[{version:'0.2.6',size:4}],
   UPDATES:{get:async()=>({size:4,body:'test'}),head:async()=>({size:4})},
 };
 const live = (path,method='GET') => worker.fetch(new Request(new URL(path,origin),{method}),launch);
@@ -34,15 +34,17 @@ test('Both downloads in five languages, no checkout, no unknown files, no change
     const html = await (await live(path)).text();
     assert.match(html,/href="#CTA"/);
     assert.doesNotMatch(html,/downloads-note|Unsigned installer/);
-    assert.match(html,/<div class="windows"><h2>Windows<\/h2><p>x64 · 0\.2\.5<\/p><a [^>]+ download>[^<]+ EXE<\/a><\/div>/);
+    assert.match(html,/<div class="windows"><h2>Windows<\/h2><p>x64 · 0\.2\.6<\/p><a [^>]+ download>[^<]+ EXE<\/a><\/div>/);
     assert.match(html, /data-dest="PRICE">[^<]*Plus<\/button>/);
     assert.match(html, /class="priceIntro"><h2>[^<]*15[^<]*<\/h2>\s*<div class="ten">10 /);
     const plus = html.match(/class="directVersion">([\s\S]*?)<\/div>/)?.[1] || '';
     assert.match(plus, /<h2>SameReply Plus<\/h2><p>[^<]+<\/p><p>[^<]*5[^<]*<\/p><small class="sale-note">[^<]+<\/small>/);
+    assert.match(plus, /<p>(?:US)?\$ ?5 |<p>5 \$ US /);
+    assert.match(plus, /Критические|critical|críticas|critiques/);
     assert.doesNotMatch(plus, /10|20|Tribute|Supporter|Patron|<a\b|<button|Remove Send Delay/);
     assert.doesNotMatch(html,/web\.tribute\.tg|t\.me\/|\/api\/license|undefined|<title>SameReply (?:for|para|для|pour) Mac\s*:/);
     const links = [...html.matchAll(/href="([^"]+)" download/g)].map(m=>m[1]);
-    assert.deepEqual(links,['/downloads/mac-arm64/0.2.4.dmg','/updates/win-x64/0.2.5.exe']);
+    assert.deepEqual(links,['/downloads/mac-arm64/0.2.6.dmg','/updates/win-x64/0.2.6.exe']);
     for (const link of links) {
       const head = await live(link,'HEAD');
       assert.equal(head.status,200);
@@ -51,7 +53,7 @@ test('Both downloads in five languages, no checkout, no unknown files, no change
     }
   }
   assert.equal((await live('/downloads/mac-arm64/0.2.5.dmg')).status,404);
-  assert.equal((await live('/downloads/mac-arm64/0.2.4.dmg','POST')).status,405);
+  assert.equal((await live('/downloads/mac-arm64/0.2.6.dmg','POST')).status,405);
   assert.equal((await live('/updates/mac-arm64.json')).status,404);
 });
 

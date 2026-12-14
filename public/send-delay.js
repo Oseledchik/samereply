@@ -24,7 +24,6 @@ export function createSendDialog(api) {
   const title = $('delay-title'), productName = title.textContent;
   const form = $('license-form'), key = $('license-key'), enter = $('license-enter');
   const delivery = $('license-delivery'), store = $('license-store');
-  const prices = $('license-prices').querySelectorAll('button');
   const choose = $('license-choose'), checkout = $('license-checkout');
   let current, website = false;
 
@@ -66,7 +65,6 @@ export function createSendDialog(api) {
     $('license-help').href = 'https://samereply.impria.app/'+(getLanguage()==='en' ? '' : getLanguage()+'/')+'support';
     $('license-options').hidden = !choosing || !state.enabled || !state.options;
     checkout.disabled = choose.disabled = !!state.busy || !state.enabled;
-    for (const button of prices) button.disabled = !!state.busy;
     store.hidden = !choosing || !state.store;
     store.disabled = !!state.busy;
     form.hidden = !available || !!state.ticket || !!state.options;
@@ -177,23 +175,17 @@ export function createSendDialog(api) {
     renderStore(state,message ? t(message) : '');
   }
   enter.onclick = () => startActivation(current);
-  function selectAmount(state,dollars) {
-    state.dollars = dollars;
-    for (const button of prices) button.setAttribute('aria-pressed',String(Number(button.dataset.usd) === dollars));
-    checkout.textContent = t('Перейти в Tribute · ${0}',dollars);
-  }
   choose.onclick = () => {
     if (!current?.website || !current.enabled || current.busy || current.dispatching || current.owned) return;
     leaveCountdown(current);
     current.options = true;
-    selectAmount(current,5);
+    checkout.textContent = t('Перейти в Tribute · ${0}',5);
     renderStore(current,'');
-    prices[0].focus();
+    checkout.focus();
   };
-  for (const button of prices) button.onclick = () => selectAmount(current,Number(button.dataset.usd));
   checkout.onclick = () => {
     if (current?.website && current.enabled && current.options && !current.ticket)
-      void websiteAction(current,'buy',current.dollars);
+      void websiteAction(current,'buy',5);
   };
   delivery.onclick = () => websiteAction(current,'delivery');
   store.onclick = () => websiteAction(current,'store');

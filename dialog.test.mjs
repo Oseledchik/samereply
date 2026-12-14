@@ -386,7 +386,7 @@ test('Chrome: website support and updates, one startup check, manual check and e
   assert.deepEqual(errors,[]);
 });
 
-test('Chrome: Tribute starts only on confirmation, resets to $5, keeps key entry when sales are off',
+test('Chrome: Tribute starts only on confirmation, offers only $5, keeps key entry when sales are off',
   {skip:!process.env.BROWSER_DRIVER,timeout:25000}, async t => {
   const visits = [];
   let enabled = true;
@@ -404,7 +404,6 @@ test('Chrome: Tribute starts only on confirmation, resets to $5, keeps key entry
   const open = page.locator('#license-open');
   const checkout = page.locator('#license-checkout');
   const close = page.locator('#delay-close');
-  const selected = page.locator('#license-prices button[aria-pressed=true]');
   for (const [lang,label,free,refund] of [
     ['en','Go to Tribute',/for free/,/After activation.*refunds.*required by law/],
     ['es','Ir a Tribute',/gratuitas/,/Después de la activación.*reembolsos.*la ley/],
@@ -418,13 +417,13 @@ test('Chrome: Tribute starts only on confirmation, resets to $5, keeps key entry
     await page.locator('#license-key:visible').waitFor();
     assert.equal(await page.locator('#delay-title').innerText(),'SameReply Plus');
     assert.match(await page.locator('#license-summary').innerText(),/SameReply Plus.*10/);
-    assert.match(await page.locator('#license-choose').innerText(),/^SameReply Plus .*5/);
+    assert.equal(await page.locator('#license-choose').innerText(),'SameReply Plus · $5');
     assert.doesNotMatch(await page.locator('#send-delay').innerText(),/Supporter|Patron|\$10|\$20/);
     assert.equal(await checkout.isVisible(),false);
     await page.locator('#license-choose').click();
     await checkout.waitFor();
     assert.equal(await checkout.innerText(),label+' · $5');
-    assert.equal(await selected.textContent(),'Standard $5');
+    assert.equal(await page.locator('#license-options button').count(),1);
     assert.match(await page.locator('#delay-terms').innerText(),/\b15\b.*\b10\b/);
     const instructions = await page.locator('#license-options').innerText();
     assert.match(instructions,/Telegram/);
@@ -435,33 +434,24 @@ test('Chrome: Tribute starts only on confirmation, resets to $5, keeps key entry
     const dialog = await page.locator('#send-delay').boundingBox();
     assert.ok(terms.y >= dialog.y && terms.y+terms.height <= button.y &&
       button.y+button.height <= dialog.y+dialog.height,lang+': refund terms and checkout visible before scrolling');
+    assert.doesNotMatch(instructions,/Standard|Supporter|Patron|\$10|\$20/);
     if (lang !== 'ru') assert.doesNotMatch(instructions,/[а-яё]/i);
-    await page.locator('#license-prices [data-usd="20"]').click();
-    assert.equal(await checkout.innerText(),label+' · $20');
     await page.keyboard.press('Escape');
   }
+  await open.click();
+  await page.locator('#license-choose').click();
+  await checkout.waitFor();
   assert.deepEqual(visits,[]);
-  for (const dollars of [20,10,5]) {
-    await open.click();
-    await page.locator('#license-choose').click();
-    await checkout.waitFor();
-    assert.equal(await selected.textContent(),'Standard $5');
-    const before = visits.length;
-    await page.locator('#license-prices [data-usd="'+dollars+'"]').click();
-    assert.equal(await selected.textContent(),({5:'Standard',10:'Supporter',20:'Patron'})[dollars]+' $'+dollars);
-    assert.equal(visits.length,before);
-    await checkout.click();
-    await page.locator('#license-key:enabled').waitFor();
-    assert.equal(visits.length,before+1);
-    assert.equal(visits.at(-1),dollars);
-    await close.click();
-  }
+  await checkout.click();
+  await page.locator('#license-key:enabled').waitFor();
+  assert.deepEqual(visits,[5]);
+  await close.click();
   enabled = false;
   await open.click();
   await page.locator('#delay-store-status').getByText(/Покупка пока недоступна/).waitFor();
   assert.equal(await checkout.isVisible(),false);
   await page.locator('#license-key:enabled').waitFor();
-  assert.deepEqual(visits,[20,10,5]);
+  assert.deepEqual(visits,[5]);
   assert.equal(f.sent.length,0);
 });
 
@@ -530,7 +520,7 @@ test('Chrome: direct download sends the 16th after ten seconds, cancels the 17th
   let owned = false, visits = 0;
   const f = await storeFixture(t,{},{
     async request(action,key) {
-      if (action === 'buy') { assert.equal(key,10); visits++; }
+      if (action === 'buy') { assert.equal(key,5); visits++; }
       if (action === 'activate') owned = key === 'test-activation';
       return {owned,enabled:true,delivery:true,status:action === 'buy' ? 'checkout' : 'product'};
     },
@@ -557,7 +547,7 @@ test('Chrome: direct download sends the 16th after ten seconds, cancels the 17th
   await arrow.click();
   await page.locator('#delay-count').waitFor();
   await page.locator('#license-choose').waitFor();
-  assert.equal(await page.locator('#license-prices').isVisible(),false);
+  assert.equal(await page.locator('#license-checkout').isVisible(),false);
   assert.doesNotMatch(await page.locator('#send-delay').innerText(),/\$10|\$20/);
   assert.equal(await page.locator('#license-store').isVisible(),false);
   assert.equal(await page.locator('#delay-restore').isVisible(),false);
@@ -569,12 +559,11 @@ test('Chrome: direct download sends the 16th after ten seconds, cancels the 17th
   await arrow.click();
   await page.locator('#license-choose').click();
   assert.equal(await page.locator('#license-refund').isVisible(),true);
-  assert.deepEqual(await page.locator('#license-prices button').allTextContents(),['Standard $5','Supporter $10','Patron $20']);
+  assert.equal(await page.locator('#license-options button').count(),1);
   assert.equal(await page.locator('#delay-footer').isVisible(),false);
   assert.equal(await page.locator('#license-draft').isVisible(),true);
-  await page.locator('#license-prices [data-usd="10"]').click();
   assert.equal(visits,0);
-  await page.getByRole('button',{name:'Перейти в Tribute · $10'}).click();
+  await page.getByRole('button',{name:'Перейти в Tribute · $5'}).click();
   await page.locator('#license-key:enabled').waitFor();
   assert.equal(visits,1);
   assert.equal(await page.locator('#delay-footer').isVisible(),false);
