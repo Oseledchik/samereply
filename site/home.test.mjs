@@ -23,6 +23,31 @@ const ASSETS = {
   }
 };
 const local = (path, method = 'GET') => worker.fetch(new Request(new URL(path, origin), {method}), {ASSETS});
+const launch = {
+  ASSETS,MAC_DOWNLOAD:{version:'0.2.4',size:4},WINDOWS_RELEASES:[{version:'0.2.5',size:4}],
+  UPDATES:{get:async()=>({size:4,body:'test'}),head:async()=>({size:4})},
+};
+const live = (path,method='GET') => worker.fetch(new Request(new URL(path,origin),{method}),launch);
+
+test('Both downloads in five languages, no checkout, no unknown files, no changes to Mac feed',async()=>{
+  for (const path of Object.keys(locales)) {
+    const html = await (await live(path)).text();
+    assert.match(html,/href="#CTA"/);
+    assert.ok(html.includes('class="sale-note"'));
+    assert.doesNotMatch(html,/web\.tribute\.tg|t\.me\/|\/api\/license|undefined|<title>SameReply (?:for|para|для|pour) Mac\s*:/);
+    const links = [...html.matchAll(/href="([^"]+)" download/g)].map(m=>m[1]);
+    assert.deepEqual(links,['/downloads/mac-arm64/0.2.4.dmg','/updates/win-x64/0.2.5.exe']);
+    for (const link of links) {
+      const head = await live(link,'HEAD');
+      assert.equal(head.status,200);
+      assert.match(head.headers.get('content-disposition'),/attachment; filename="SameReply-/);
+      assert.equal(await (await live(link)).text(),'test');
+    }
+  }
+  assert.equal((await live('/downloads/mac-arm64/0.2.5.dmg')).status,404);
+  assert.equal((await live('/downloads/mac-arm64/0.2.4.dmg','POST')).status,405);
+  assert.equal((await live('/updates/mac-arm64.json')).status,404);
+});
 
 test('Home: five real pages before release, no checkout, working navigation and no indexing', async () => {
   for (const [path, lang] of Object.entries(locales)) {
@@ -101,7 +126,7 @@ test('Chrome: local worker, cold page and full scroll, desktop and phone', {skip
           errors.push(url.href);
           return route.abort();
         }
-        const response = await local(url);
+        const response = await live(url);
         if (!response.ok) errors.push(url.pathname);
         const body = Buffer.from(await response.arrayBuffer());
         requests.push([url.pathname, body.length]);
@@ -134,7 +159,12 @@ test('Chrome: local worker, cold page and full scroll, desktop and phone', {skip
       assert.equal(photos.length,4);
       assert.ok(photos.every(([url]) => url.endsWith('.avif')));
       assert.ok(size() < 500000);
-      assert.equal(await page.locator('.directVersion a,.directVersion button,.mac a,.mac button').count(), 0);
+      assert.equal(await page.locator('.directVersion a,.directVersion button').count(),0);
+      assert.equal(await page.locator('#CTA a[download]').count(),2);
+      assert.equal(await page.evaluate(()=>[...document.querySelectorAll('#CTA a[download]')].every(el=>{
+        const r=el.getBoundingClientRect();
+        return r.width>80 && r.left>=0 && r.right<=innerWidth;
+      })),true);
       await page.locator('#chooseAI').click();
       await page.locator('#advisor .options button').last().click();
       assert.equal(await page.locator('#advisor .options button').last().getAttribute('aria-pressed'), 'true');

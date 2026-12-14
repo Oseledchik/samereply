@@ -1,5 +1,6 @@
 import { privacyPage } from './privacy.mjs';
 import { desktopUpdate } from './updates.mjs';
+import { downloadPage } from './downloads.mjs';
 
 const host = 'samereply.impria.app';
 const pages = ['', 'support', 'privacy'];
@@ -125,15 +126,17 @@ const homeHeaders = {
   'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'; font-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'"
 };
 
-async function homeFile(request, assets, filename, isPage = false) {
-  const file = await assets.fetch(new Request(new URL(filename, request.url), {method:request.method}));
+async function homeFile(request, env, filename, lang) {
+  const isPage = !!lang;
+  const file = await env.ASSETS.fetch(new Request(new URL(filename, request.url), {method:request.method}));
   if (file.status !== 200) return new Response(null, {status:isPage ? 503 : 404, headers});
   const metadata = new Headers(homeHeaders);
   if (!isPage) {
     metadata.set('Content-Type', file.headers.get('Content-Type') || 'application/octet-stream');
     if (immutable.test(filename)) metadata.set('Cache-Control', 'public, max-age=31536000, immutable');
   }
-  return new Response(request.method === 'HEAD' ? null : file.body, {headers:metadata});
+  return new Response(request.method === 'HEAD' ? null :
+    isPage ? downloadPage(await file.text(),lang,env) : file.body, {headers:metadata});
 }
 
 async function contact(request,env,lang,inApp = false) {
@@ -202,14 +205,14 @@ export default {
     const url = new URL(request.url);
     const {pathname} = url;
     if (url.hostname !== host) return new Response(null,{status:404,headers});
-    if (pathname.startsWith('/updates/')) return desktopUpdate(request,env);
+    if (pathname.startsWith('/updates/') || pathname.startsWith('/downloads/')) return desktopUpdate(request,env);
     if (pathname === '/api/feedback' && request.method === 'POST') {
       const language = url.searchParams.get('lang');
       return contact(request,env,Object.hasOwn(languages,language) ? language : 'en',true);
     }
     if (env.ASSETS && (immutable.test(pathname) || pathname === '/nunito-OFL.txt')) {
       if (!['GET','HEAD'].includes(request.method)) return new Response(null,{status:405,headers});
-      return homeFile(request,env.ASSETS,pathname);
+      return homeFile(request,env,pathname);
     }
     const parts = pathname.slice(1).split('/');
     const lang = Object.hasOwn(languages,parts[0]) ? parts.shift() : 'en';
@@ -217,7 +220,7 @@ export default {
     if (!pages.includes(page) || pathname !== path(lang,page)) return new Response(null,{status:404,headers});
     if (request.method === 'POST' && page === 'support') return contact(request,env,lang);
     if (!['GET','HEAD'].includes(request.method)) return new Response(null,{status:405,headers});
-    if (!page && env.ASSETS) return homeFile(request,env.ASSETS,'/home-'+lang+'.html',true);
+    if (!page && env.ASSETS) return homeFile(request,env,'/home-'+lang+'.html',lang);
     const notice = url.searchParams.get('sent') === '1' ? 'sent' : '';
     return new Response(request.method === 'HEAD' ? null : render(lang,page,{notice}),{headers});
   }

@@ -5,6 +5,19 @@ export async function desktopUpdate(request, env) {
   const empty = status => new Response(null,{status,headers});
   const head = request.method === 'HEAD';
   if (!head && request.method !== 'GET') return empty(405);
+  const disk = env.MAC_DOWNLOAD;
+  if (disk && /^\d{1,8}\.\d{1,8}\.\d{1,8}$/.test(disk.version) && path === '/downloads/mac-arm64/'+disk.version+'.dmg') {
+    return installer('SameReply-'+disk.version+'-mac-arm64.dmg',disk.size);
+  }
+  async function installer(name,size) {
+    try {
+      const obj = head ? await env.UPDATES.head(name) : await env.UPDATES.get(name);
+      if (!obj || obj.size !== size) return empty(404);
+      return new Response(head ? null : obj.body,{headers:{...headers,
+        'Content-Type':'application/octet-stream','Content-Disposition':'attachment; filename="'+name+'"',
+        'Content-Length':String(obj.size),'ETag':obj.httpEtag}});
+    } catch { return empty(503); }
+  }
   const windows = path.startsWith('/updates/win-x64');
   const entries = windows ? env.WINDOWS_RELEASES : env.MAC_RELEASES;
   if (!Array.isArray(entries) || !env.UPDATES) return empty(404);
@@ -17,14 +30,7 @@ export async function desktopUpdate(request, env) {
     const match = /^\/updates\/win-x64\/(\d{1,8}\.\d{1,8}\.\d{1,8})\.exe$/.exec(path);
     const release = match && entries.find(item => item.version === match[1]);
     if (!release) return empty(404);
-    const name = 'SameReply-'+release.version+'-win-x64-Setup.exe';
-    try {
-      const obj = head ? await env.UPDATES.head(name) : await env.UPDATES.get(name);
-      if (!obj || obj.size !== release.size) return empty(404);
-      return new Response(head ? null : obj.body,{headers:{...headers,
-        'Content-Type':'application/octet-stream','Content-Disposition':'attachment; filename="'+name+'"',
-        'Content-Length':String(obj.size),'ETag':obj.httpEtag}});
-    } catch { return empty(503); }
+    return installer('SameReply-'+release.version+'-win-x64-Setup.exe',release.size);
   }
   if (path === '/updates/mac-arm64.json') {
     return json(entries.map(({version,critical,notes}) => ({version,critical,notes})));
