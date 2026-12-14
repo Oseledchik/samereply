@@ -82,7 +82,7 @@ function dodoFixture(t,provider) {
   const calls = [];
   const fake = async (url,opts) => {
     assert.equal(opts.headers.Authorization,'Bearer '+env.DODO_PAYMENTS_API_KEY);
-    assert.equal(opts.redirect,'error');
+    assert.equal(opts.redirect,'manual');
     assert.equal(new URL(url).origin,'https://test.dodopayments.com');
     const path = new URL(url).pathname;
     calls.push(path);
@@ -210,6 +210,19 @@ test('Dodo: reject test on public host, disabled sales, wrong price, unsafe link
   second.proof = (await (await post('card',{...input,installation:second.installation})).json()).proof;
   const results = await Promise.all([claim,second].map(data=>post('card-check',data)));
   assert.deepEqual(results.map(r=>r.status).sort(),[200,409]);
+});
+
+test('Dodo: reject redirects without forwarding the API key or opening a checkout',async t => {
+  const calls = [];
+  const f = dodoFixture(t,async (url,options) => {
+    calls.push([url,options.redirect]);
+    return Response.redirect('https://example.org/other',307);
+  });
+  const client = f.app();
+  await client.request('product');
+  assert.equal((await client.request('card',5)).status,'unavailable');
+  assert.deepEqual(calls,[['https://test.dodopayments.com/products/pdt_plus','manual']]);
+  assert.deepEqual(f.opened,[]);
 });
 
 test('Dodo: public checkout requires a rate limit and never throttles a pending purchase',async t => {

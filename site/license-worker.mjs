@@ -22,7 +22,7 @@ async function dodo(env,http,path,body) {
   const host = env.DODO_MODE === 'live' ? 'live' : 'test';
   const response = await http('https://'+host+'.dodopayments.com/'+path,{
     headers:{Authorization:'Bearer '+env.DODO_PAYMENTS_API_KEY,'Content-Type':'application/json'},
-    ...(body && {method:'POST',body:JSON.stringify(body)}),redirect:'error',signal:AbortSignal.timeout(3500),
+    ...(body && {method:'POST',body:JSON.stringify(body)}),redirect:'manual',signal:AbortSignal.timeout(3500),
   });
   if (!response.ok) throw new Error('Dodo unavailable');
   return response.json();
