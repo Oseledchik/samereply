@@ -11,6 +11,88 @@ const issueKey = async (env,purchase) => 'SR-'+(await sign(env.LICENSE_SECRET,'r
 
 const priceUSD = 5;
 
+// The browser is only a payment surface. Never accept a redirect or a client-supplied
+// payment ID as evidence of payment. Test receipts cannot be issued on the public host.
+function dodoReady(env,local) {
+  return env.DODO_MODE === (local ? 'test' : 'live') && !!env.DODO_PAYMENTS_API_KEY &&
+    !!env.DODO_BRAND_ID && /^pdt_[a-zA-Z0-9_-]+$/.test(env.DODO_PRODUCT_ID);
+}
+
+async function dodo(env,http,path,body) {
+  const host = env.DODO_MODE === 'live' ? 'live' : 'test';
+  const response = await http('https://'+host+'.dodopayments.com/'+path,{
+    headers:{Authorization:'Bearer '+env.DODO_PAYMENTS_API_KEY,'Content-Type':'application/json'},
+    ...(body && {method:'POST',body:JSON.stringify(body)}),redirect:'error',signal:AbortSignal.timeout(3500),
+  });
+  if (!response.ok) throw new Error('Dodo unavailable');
+  return response.json();
+}
+
+const sessionId = value => typeof value === 'string' && /^cks_[a-zA-Z0-9_-]{1,90}$/.test(value);
+const paymentId = value => typeof value === 'string' && /^pay_[a-zA-Z0-9_-]{1,90}$/.test(value);
+const cardProof = (env,session,installation) =>
+  ['checkout',env.DODO_MODE,env.DODO_BRAND_ID,env.DODO_PRODUCT_ID,session,installation].join(':');
+
+async function cardCheckout(env,http,{installation,dollars}) {
+  if (dollars !== priceUSD || typeof installation !== 'string' || !/^[a-f0-9]{64}$/.test(installation)) return reject(400);
+  const product = await dodo(env,http,'products/'+env.DODO_PRODUCT_ID);
+  const price = product.price;
+  if (product.product_id !== env.DODO_PRODUCT_ID || product.brand_id !== env.DODO_BRAND_ID ||
+      product.is_recurring !== false || product.license_key_enabled !== false || product.pricing_mode === 'by_country' ||
+      price?.type !== 'one_time_price' || price.price !== priceUSD*100 || price.currency !== 'USD' ||
+      price.pay_what_you_want || price.purchasing_power_parity || price.discount || price.discount_bps) return reject(409);
+  const {session_id:session,checkout_url:url} = await dodo(env,http,'checkouts',{
+    product_cart:[{product_id:product.product_id,quantity:1}],billing_currency:'USD',
+    allowed_payment_method_types:['credit','debit'],
+    feature_flags:{allow_currency_selection:false,allow_discount_code:false,allow_editing_addons:false},
+  });
+  const origin = env.DODO_MODE === 'test' ? 'https://test.checkout.dodopayments.com' : 'https://checkout.dodopayments.com';
+  if (!sessionId(session) || url !== origin+'/session/'+session) return reject(502);
+  const proof = await sign(env.LICENSE_SECRET,cardProof(env,session,installation));
+  return reply({session,proof,url});
+}
+
+async function cardPayment(env,http,id) {
+  const p = await dodo(env,http,'payments/'+id);
+  if (p.payment_id !== id || p.brand_id !== env.DODO_BRAND_ID) throw new Error('Wrong payment');
+  return p;
+}
+
+async function cardCheck(env,http,{installation,session,proof},now) {
+  if (!sessionId(session) || typeof installation !== 'string' || !/^[a-f0-9]{64}$/.test(installation) ||
+      typeof proof !== 'string' || !/^[a-f0-9]{64}$/.test(proof)) return reject(400);
+  const mac = Uint8Array.from(proof.match(/../g),part => parseInt(part,16));
+  if (!await crypto.subtle.verify('HMAC',await keyFor(env.LICENSE_SECRET,'verify'),mac,
+      bytes(cardProof(env,session,installation)))) return reject(403);
+  const checkout = await dodo(env,http,'checkouts/'+session);
+  if (checkout.id !== session) return reject(409);
+  if (['failed','cancelled'].includes(checkout.payment_status)) return reply({status:'cardFailed'});
+  if (!checkout.payment_status && !checkout.payment_id) {
+    return reply({status:now >= Date.parse(checkout.created_at)+86400000 ? 'cardFailed' : 'cardOpen'});
+  }
+  if (checkout.payment_status !== 'succeeded' || !paymentId(checkout.payment_id)) return reply({status:'cardWaiting'});
+  const p = await cardPayment(env,http,checkout.payment_id);
+  const item = p.product_cart?.[0];
+  const cents = priceUSD*100;
+  if (p.checkout_session_id !== session || p.status !== 'succeeded' || p.subscription_id || p.subscription_ids?.length ||
+      p.product_cart?.length !== 1 || item.product_id !== env.DODO_PRODUCT_ID || item.quantity !== 1 ||
+      p.currency !== 'USD' || (p.total_amount !== cents &&
+      !(Number.isSafeInteger(p.tax) && p.tax > 0 && p.total_amount === cents+p.tax))) return reject(409);
+  if (p.refund_status === 'full') return reply({status:'refunded'});
+  if (p.refund_status || p.disputes?.length || p.refunds?.some(r => r.status !== 'failed')) return reject(409);
+  const purchase = 'dodo:'+env.DODO_MODE+':'+p.payment_id;
+  const key = await issueKey(env,purchase);
+  const hash = await digest(installation);
+  // Bind atomically. A retry after a lost response may recover only the same receipt.
+  await env.LICENSES.prepare(`INSERT INTO samereply_purchases (purchase_id,product_id,key_hash,installation_hash)
+    VALUES (?,?,?,?) ON CONFLICT(purchase_id) DO NOTHING`)
+    .bind(purchase,item.product_id,await digest(key),hash).run();
+  const row = await env.LICENSES.prepare('SELECT installation_hash,refunded FROM samereply_purchases WHERE purchase_id=?')
+    .bind(purchase).first();
+  if (row?.installation_hash !== hash) return reject(409);
+  return row.refunded ? reply({status:'refunded'}) : reply({status:'valid',key});
+}
+
 async function readProduct(product,env,http,catalog=false) {
   if (!id(product) || !env.TRIBUTE_API_KEY) return {error:'нет настроек товара'};
   const path = catalog ? '?type=digital&size=100&page=1&desc=true' : '/'+product;
@@ -231,7 +313,7 @@ async function telegram(request,raw,env,ready,now,http) {
     reply_markup:{inline_keyboard:[[{text:label,url}]]}});
 }
 
-async function license(env,action,{key,installation,ticket},now) {
+async function license(env,action,{key,installation,ticket},now,http,local) {
   if (typeof installation !== 'string' || !/^[0-9a-f]{64}$/.test(installation)) return reply({status:'invalid'});
   const installationHash = await digest(installation);
   let keyHash, stale = false;
@@ -276,29 +358,44 @@ async function license(env,action,{key,installation,ticket},now) {
   if (row.refunded) return reply({status:'refunded'});
   if (!row.installation_hash) return reply({status:stale ? 'stale' : 'invalid'});
   if (row.installation_hash !== installationHash) return reply({status:'used'});
+  if (row.purchase_id.startsWith('dodo:')) {
+    const [,mode,id] = row.purchase_id.split(':');
+    if (mode !== env.DODO_MODE || !paymentId(id) || !dodoReady(env,local)) return reject(503);
+    const payment = await cardPayment(env,http,id);
+    if (payment.refund_status === 'full') {
+      await env.LICENSES.prepare('UPDATE samereply_purchases SET refunded=1 WHERE purchase_id=?').bind(row.purchase_id).run();
+      return reply({status:'refunded'});
+    }
+    if (payment.status !== 'succeeded') return reject(503);
+  }
   // After a lost reply, only the installation that already won can recover its receipt.
   return reply({status:'valid',...(ticket && {key:await issueKey(env,row.purchase_id)})});
 }
 
 export async function handle(request,env,http = fetch,clock = Date.now) {
   const url = new URL(request.url);
-  if (url.origin !== 'https://samereply.impria.app' || !url.pathname.startsWith('/api/license/')) return reject(404);
+  const local = env.DODO_MODE === 'test' && url.protocol === 'http:' && url.hostname === '127.0.0.1';
+  if ((!local && url.origin !== 'https://samereply.impria.app') || !url.pathname.startsWith('/api/license/')) return reject(404);
   const action = url.pathname.slice('/api/license/'.length);
   if (action === 'open' && request.method === 'GET') return activationPage(url.searchParams.get('lang'));
   const product = Number(env.TRIBUTE_PRODUCT_5);
-  const installed = env.LICENSES && env.LICENSE_SECRET?.length >= 32 && env.TELEGRAM_WEBHOOK_SECRET?.length >= 32;
-  const configured = installed && env.TRIBUTE_API_KEY && id(product);
+  const installed = env.LICENSES && env.LICENSE_SECRET?.length >= 32;
+  const configured = installed && env.TELEGRAM_WEBHOOK_SECRET?.length >= 32 && env.TRIBUTE_API_KEY && id(product);
+  const card = !!installed && dodoReady(env,local) && env.DODO_ENABLED === 'true';
   const bot = configured && /^[a-zA-Z0-9_]{2,29}bot$/i.test(env.TELEGRAM_BOT || '') ? env.TELEGRAM_BOT : null;
   if (action === 'product' && request.method === 'GET') {
     const store = env.APP_STORE_LIVE === 'true' && /^[1-9][0-9]{5,14}$/.test(env.APP_STORE_ID) ? env.APP_STORE_ID : null;
-    return reply({enabled:!!bot && env.SALES_ENABLED === 'true',bot,store,activationLink:!!bot});
+    return reply({enabled:!!bot && env.SALES_ENABLED === 'true',bot,store,activationLink:!!bot,...(card && {card:true})});
   }
   if (!installed) return reject(503);
-  if (request.method !== 'POST' || !['check','activate','checkout','tribute','telegram'].includes(action)) return reject(404);
+  if (request.method !== 'POST' || !['check','activate','checkout','tribute','telegram','card','card-check'].includes(action)) return reject(404);
+  if (action === 'telegram' && !(env.TELEGRAM_WEBHOOK_SECRET?.length >= 32)) return reject(503);
+  if (action === 'card' && !card) return reject(403);
+  if (action === 'card-check' && !dodoReady(env,local)) return reject(503);
   if (!configured && action === 'checkout') return reject(403);
   if (!configured && action === 'tribute') return reject(503);
   try {
-    const chunks = [], limit = ['tribute','telegram'].includes(action) ? 65536 : 256;
+    const chunks = [], limit = ['tribute','telegram'].includes(action) ? 65536 : action === 'card-check' ? 320 : 256;
     let size = 0;
     if (!request.body) return reject(400);
     for await (const chunk of request.body) {
@@ -311,7 +408,9 @@ export async function handle(request,env,http = fetch,clock = Date.now) {
     if (action === 'telegram') return await telegram(request,raw,env,configured,clock(),http);
     const input = JSON.parse(new TextDecoder().decode(raw));
     if (action === 'checkout') return bot ? await checkout(input.dollars,product,env,http) : reject(503);
-    return await license(env,action,input,clock());
+    if (action === 'card') return await cardCheckout(env,http,input);
+    if (action === 'card-check') return await cardCheck(env,http,input,clock());
+    return await license(env,action,input,clock(),http,local);
   } catch (error) { return reject(error instanceof SyntaxError ? 400 : 503); }
 }
 

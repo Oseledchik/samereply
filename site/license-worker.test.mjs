@@ -64,6 +64,139 @@ function setup(t) {
 }
 
 const day = 86400000;
+function dodoFixture(t) {
+  const f = setup(t);
+  const {env,now} = f;
+  delete env.TELEGRAM_WEBHOOK_SECRET;
+  delete env.TRIBUTE_API_KEY;
+  Object.assign(env,{DODO_MODE:'test',DODO_ENABLED:'true',DODO_PAYMENTS_API_KEY:randomBytes(32).toString('hex'),
+    DODO_PRODUCT_ID:'pdt_plus',DODO_BRAND_ID:'brand_sr'});
+  const item = {product_id:env.DODO_PRODUCT_ID,quantity:1};
+  const product = {product_id:item.product_id,brand_id:env.DODO_BRAND_ID,is_recurring:false,
+    license_key_enabled:false,price:{type:'one_time_price',price:500,currency:'USD'}};
+  const session = {id:'cks_example',created_at:new Date(now()).toISOString()};
+  const checkout = {session_id:session.id,checkout_url:'https://test.checkout.dodopayments.com/session/'+session.id};
+  const payment = {checkout_session_id:session.id,brand_id:env.DODO_BRAND_ID,payment_id:'pay_example',status:'succeeded',
+    currency:'USD',total_amount:500,product_cart:[item],customer:{email:'no-storage@example.test'}};
+  const pay = () => Object.assign(session,{payment_id:payment.payment_id,payment_status:'succeeded'});
+  const calls = [];
+  const fake = async (url,opts) => {
+    assert.equal(opts.headers.Authorization,'Bearer '+env.DODO_PAYMENTS_API_KEY);
+    assert.equal(opts.redirect,'error');
+    assert.equal(new URL(url).origin,'https://test.dodopayments.com');
+    const path = new URL(url).pathname;
+    calls.push(path);
+    if (path === '/products/pdt_plus') return Response.json(product);
+    if (path === '/checkouts') {
+      const body = JSON.parse(opts.body);
+      assert.deepEqual(body.product_cart,[item]);
+      assert.equal(body.billing_currency,'USD');
+      assert.equal(body.feature_flags.allow_discount_code,false);
+      assert.equal(body.customer,undefined);
+      assert.equal(body.installation,undefined);
+      return Response.json(checkout);
+    }
+    if (path === '/checkouts/'+session.id) return Response.json(session);
+    if (path === '/payments/pay_example') return Response.json(payment);
+    throw new Error('Unexpected request');
+  };
+  const http = (url,opts) => handle(new Request(url.replace('https://samereply.impria.app','http://127.0.0.1:8787'),opts),env,fake,now);
+  const post = (name,data) => http(endpoint+name,{method:'POST',body:JSON.stringify(data)});
+  return {...f,http,post,pay,product,checkout,session,payment,calls,app:(extra={})=>f.app({http,...extra})};
+}
+
+test('Dodo: one payment, no Telegram, no browser proof, recover after lost response and restart, refund',
+  async t => {
+    const f = dodoFixture(t);
+    const {env,app,opened,calls,db,pay,advance,payment} = f;
+    const client = app({http:async (url,opts) => {
+      const response = await f.http(url,opts);
+      if (url.endsWith('card-check') && (await response.clone().json()).status === 'valid') throw new Error('lost');
+      return response;
+    }});
+    const offer = await client.request('product');
+    assert.equal(offer.enabled,false);
+    assert.equal(offer.delivery,false);
+    assert.equal(offer.card,true);
+    assert.equal((await client.request('card',10)).status,'unavailable');
+    assert.deepEqual(calls,[]);
+    const result = await client.request('card',5);
+    assert.equal(result.status,'cardOpen');
+    assert.doesNotMatch(JSON.stringify(result),/cks_|proof|installation|key|url/);
+    assert.equal((await client.request('card',5)).status,'cardOpen');
+    assert.deepEqual(opened,[f.checkout.checkout_url,f.checkout.checkout_url]);
+    assert.equal(calls.filter(p=>p==='/checkouts').length,1);
+    env.DODO_ENABLED='false';
+    f.session.payment_status = 'processing';
+    assert.equal((await client.request('card-check')).status,'cardWaiting');
+    assert.equal(db.prepare('SELECT count(*) n FROM samereply_purchases').get().n,0);
+    pay();
+    payment.tax = 42; payment.total_amount = 542;
+    assert.equal((await client.request('card-check')).status,'cardUnknown');
+    const restarted = app();
+    assert.equal((await restarted.request('entitlement')).owned,true);
+    const rows = db.prepare('SELECT * FROM samereply_purchases').all();
+    assert.equal(rows.length,1);
+    assert.equal(rows[0].buyer_hash,null);
+    assert.doesNotMatch(JSON.stringify(rows),/example.test|SR-/);
+    assert.equal((await restarted.request('card',5)).owned,true);
+    assert.equal(opened.length,2);
+    advance(day+1);
+    payment.refund_status='full';
+    assert.equal((await restarted.request('entitlement')).ended,'refunded');
+    assert.equal(db.prepare('SELECT refunded FROM samereply_purchases').get().refunded,1);
+    assert.equal((await app().request('product')).owned,false);
+  });
+
+test('Dodo: reject test on public host, disabled sales, wrong price, unsafe link and cross-installation claims',async t => {
+  const f = dodoFixture(t);
+  const {env,post,product,session,checkout,db} = f;
+  const input = {installation:'a'.repeat(64),dollars:5};
+  assert.equal((await handle(new Request(endpoint+'card',{method:'POST',body:JSON.stringify(input)}),env)).status,403);
+  env.DODO_ENABLED='false';
+  assert.equal((await post('card',input)).status,403);
+  env.DODO_ENABLED='true';
+  product.price.price = 499;
+  assert.equal((await post('card',input)).status,409);
+  product.price.price = 500;
+  const trusted = checkout.checkout_url;
+  checkout.checkout_url = 'https://example.test/session/'+session.id;
+  assert.equal((await post('card',input)).status,502);
+  checkout.checkout_url = trusted;
+  const {proof} = await (await post('card',input)).json();
+  const claim = {installation:input.installation,session:session.id,proof};
+  assert.equal((await post('card-check',{...claim,installation:'b'.repeat(64)})).status,403);
+  assert.equal((await post('card-check',{...claim,session:'cks_other'})).status,403);
+  f.pay();
+  const good = {...f.payment};
+  for (const bad of [{currency:'EUR'},{total_amount:499},{product_cart:[{product_id:'pdt_other',quantity:1}]},
+    {brand_id:'other'},{status:'processing'},{checkout_session_id:'cks_other'},{payment_id:'pay_other'},
+    {refund_status:'full'},{subscription_id:'sub_other'},{disputes:[{}]}]) {
+    Object.assign(f.payment,bad);
+    assert.notEqual((await (await post('card-check',claim)).json()).status,'valid');
+    for (const k of Object.keys(bad)) delete f.payment[k];
+    Object.assign(f.payment,good);
+  }
+  assert.equal(db.prepare('SELECT count(*) n FROM samereply_purchases').get().n,0);
+  const second = {...claim,installation:'c'.repeat(64)};
+  second.proof = (await (await post('card',{...input,installation:second.installation})).json()).proof;
+  const results = await Promise.all([claim,second].map(data=>post('card-check',data)));
+  assert.deepEqual(results.map(r=>r.status).sort(),[200,409]);
+});
+
+test('Dodo: a declined or expired checkout never activates and releases the pending state',async t => {
+  const f = dodoFixture(t), app = f.app();
+  await app.request('product');
+  await app.request('card',5);
+  f.session.payment_status = 'failed';
+  assert.equal((await app.request('card-check')).status,'cardFailed');
+  f.session.payment_status = null;
+  assert.equal((await app.request('card',5)).status,'cardOpen');
+  f.advance(day+1);
+  assert.equal((await app.request('card-check')).cardPending,false);
+  assert.equal((await app.request('access')).owned,false);
+});
+
 const gift = message => message.text?.match(/SRP-[a-f0-9]{32}/)?.[0];
 test('Feedback: check the installation server-side, never forward credentials, keep the public form separate',async t => {
   const {app,admin,env,http,advance,tribute,getKey} = setup(t);

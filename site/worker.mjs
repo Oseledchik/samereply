@@ -12,6 +12,7 @@ const copy = {
     nav: ['Home', 'Support', 'Privacy'],
     source: 'Where did you install SameReply from?',
     web: 'Downloaded from the website', apple: 'Installed from the Mac App Store',
+    cardHelp: 'Paid by card with Dodo Payments? Return to SameReply on the same computer. Plus activates automatically. In Settings → SameReply license, click Check payment if needed. If it still isn’t active, contact us below. Don’t pay again.',
     webHelp: 'Sign in to Tribute with Telegram, not email. After paying, open the bot with that account on your computer. Click Start, then Activate SameReply. If the button expires, reopen the bot. Don’t pay again. On a phone or using an older version? Enter the key on your computer:',
     activationPath: 'Settings → SameReply license → SameReply Plus · Key or promo code',
     activate: 'Paste your key and click Activate. Each key works for one installation. Updates keep it active. It cannot be transferred or recovered after you delete the app data.',
@@ -31,6 +32,7 @@ const copy = {
     nav: ['Главная', 'Поддержка', 'Конфиденциальность'],
     source: 'Откуда вы установили SameReply?',
     web: 'Скачал с сайта', apple: 'Установил из Mac App Store',
+    cardHelp: 'Оплатили картой через Dodo Payments? Вернитесь в SameReply на этом компьютере. Plus включится автоматически. Если этого не произошло, откройте «Настройки» → «Лицензия SameReply» → «Проверить оплату». Если это не помогло, напишите нам через форму ниже. Не платите повторно.',
     webHelp: 'Войдите в Tribute через Telegram, не через почту. После оплаты откройте бота на компьютере с того же аккаунта. Нажмите «Старт», затем «Активировать SameReply». Если ссылка истекла, откройте бота заново. Не платите повторно. Если Telegram на телефоне или у вас старая версия, введите ключ на компьютере:',
     activationPath: 'Настройки → Лицензия SameReply → SameReply Plus · Ключ или промокод',
     activate: 'Вставьте ключ и нажмите «Активировать». Один ключ действует на одну установку. Обновления сохраняют активацию. Перенести её или восстановить после удаления данных нельзя.',
@@ -50,6 +52,7 @@ const copy = {
     nav: ['Inicio', 'Soporte', 'Privacidad'],
     source: '¿Desde dónde instalaste SameReply?',
     web: 'Lo descargué del sitio web', apple: 'Lo instalé desde la Mac App Store',
+    cardHelp: '¿Pagaste con tarjeta por Dodo Payments? Volvé a SameReply en la misma computadora. Plus se activa automáticamente. Si no se activa, abrí Ajustes → Licencia de SameReply → Verificar pago. Si el problema sigue, escribinos con el formulario de abajo. No vuelvas a pagar.',
     webHelp: 'Iniciá sesión en Tribute con Telegram, no con tu correo. Después de pagar, abrí el bot en tu computadora con la misma cuenta. Hacé clic en «Iniciar» y luego en «Activar SameReply». Si el enlace venció, volvé a abrir el bot. No vuelvas a pagar. Si usás Telegram en el celular o tenés una versión anterior, ingresá la clave en tu computadora:',
     activationPath: 'Ajustes → Licencia de SameReply → SameReply Plus · Clave o código promocional',
     activate: 'Pegá la clave y hacé clic en «Activar». Cada clave sirve para una instalación. Las actualizaciones conservan la activación. No podés transferirla ni recuperarla si borrás los datos de la aplicación.',
@@ -69,6 +72,7 @@ const copy = {
     nav: ['Início', 'Suporte', 'Privacidade'],
     source: 'De onde você instalou o SameReply?',
     web: 'Baixei do site', apple: 'Instalei pela Mac App Store',
+    cardHelp: 'Pagou com cartão pelo Dodo Payments? Volte ao SameReply no mesmo computador. O Plus é ativado automaticamente. Se necessário, abra Configurações → Licença do SameReply → Verificar pagamento. Se não funcionar, use o formulário abaixo. Não pague de novo.',
     webHelp: 'Entre no Tribute pelo Telegram, não por e-mail. Após pagar, abra o bot no computador com a mesma conta. Clique em “Iniciar” e depois em “Ativar SameReply”. Se o link expirou, abra o bot novamente. Não pague de novo. Se usa o Telegram no celular ou tem uma versão antiga, insira a chave no computador:',
     activationPath: 'Configurações → Licença do SameReply → SameReply Plus · Chave ou código promocional',
     activate: 'Cole a chave e clique em “Ativar”. Cada chave vale para uma instalação. As atualizações mantêm a ativação. Não é possível transferi-la nem recuperá-la após excluir os dados do aplicativo.',
@@ -88,6 +92,7 @@ const copy = {
     nav: ['Accueil', 'Assistance', 'Confidentialité'],
     source: 'Comment avez-vous installé SameReply ?',
     web: 'Depuis le site web', apple: 'Depuis le Mac App Store',
+    cardHelp: 'Vous avez payé par carte via Dodo Payments ? Revenez dans SameReply sur le même ordinateur. Plus s’active automatiquement. Sinon, ouvrez Paramètres → Licence SameReply → Vérifier le paiement. Si le problème persiste, écrivez-nous via le formulaire ci-dessous. Ne payez pas à nouveau.',
     webHelp: 'Connectez-vous à Tribute avec Telegram, pas par e-mail. Après le paiement, ouvrez le bot sur votre ordinateur avec le même compte. Cliquez sur « Démarrer », puis « Activer SameReply ». Si le lien a expiré, rouvrez le bot. Ne payez pas à nouveau. Sur téléphone ou avec une ancienne version, saisissez la clé sur votre ordinateur :',
     activationPath: 'Paramètres → Licence SameReply → SameReply Plus · Clé ou code promo',
     activate: 'Collez la clé et cliquez sur « Activer ». Chaque clé est valable pour une seule installation. Les mises à jour conservent l’activation. Vous ne pouvez ni la transférer ni la récupérer après la suppression des données de l’application.',
@@ -130,7 +135,8 @@ function render(lang, page, {notice = '', email = '', message = '', topic = 'gen
         <p>${t.appleHelp}</p>
         <p class="steps">${t.restorePath}</p>
         <a href="https://support.apple.com${t.billingPath}">${t.billing}</a>` : `
-        <p>${t.webHelp}</p>
+        <p>${t.cardHelp}</p>
+        <p><b>Tribute</b> · ${t.webHelp}</p>
         <p class="steps">${t.activationPath}</p>
         <p>${t.activate}</p>
         <div class="support-links"><a href="https://t.me/SameReplyKeysBot?start=license">${t.key}</a>

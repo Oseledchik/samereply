@@ -25,7 +25,8 @@ export function createSendDialog(api) {
   const form = $('license-form'), key = $('license-key'), enter = $('license-enter');
   const delivery = $('license-delivery'), store = $('license-store');
   const choose = $('license-choose'), checkout = $('license-checkout');
-  let current, website = false, listening = false;
+  const card = $('license-card'), check = $('license-check'), resume = $('license-resume');
+  let current, website = false, listening = false, pendingCard = false;
   const desktop = window.dialogDesktop;
 
   function stopTicket(state) {
@@ -40,6 +41,7 @@ export function createSendDialog(api) {
     const state = current;
     if (!state || state.dispatching) return;
     current = null;
+    clearTimeout(state.poll);
     clearTimeout(state.expiryTimer);
     stopTicket(state);
     key.value = '';
@@ -60,18 +62,26 @@ export function createSendDialog(api) {
     $('delay-detail').hidden = state.website;
     const available = state.website && !state.owned && !state.blocked;
     const choosing = available && !state.entering;
-    $('license-intro').hidden = !choosing || !state.enabled || !!state.options;
+    const canBuy = choosing && !state.cardPending && (state.enabled || state.card);
+    $('license-intro').hidden = !canBuy || !!state.options;
     $('license-summary').hidden = !choosing || !!state.options;
     $('license-help').hidden = !state.website || !!state.ticket || !!state.options;
     $('license-help').href = 'https://samereply.impria.app/'+(getLanguage()==='en' ? '' : getLanguage()+'/')+'support';
-    $('license-options').hidden = !choosing || !state.enabled || !state.options;
-    checkout.disabled = choose.disabled = !!state.busy || !state.enabled;
+    $('license-options').hidden = !canBuy || !state.options;
+    $('license-card-note').hidden = card.hidden = !state.card;
+    $('license-telegram-note').hidden = checkout.hidden = !state.enabled;
+    checkout.classList.toggle('primary',!state.card);
+    card.disabled = checkout.disabled = choose.disabled = !!state.busy || !canBuy;
+    $('license-pending').hidden = !choosing || !state.cardPending;
+    resume.hidden = !state.card || !state.resumable;
+    check.disabled = resume.disabled = !!state.busy;
     store.hidden = !choosing || !state.store;
     store.disabled = !!state.busy;
-    form.hidden = !available || !!state.ticket || !!state.options;
+    form.hidden = !available || !!state.ticket || !!state.options || (state.cardPending && !state.entering);
     enter.hidden = !choosing || !form.hidden;
     enter.disabled = !!state.busy;
-    delivery.hidden = !available || !state.delivery;
+    delivery.hidden = !available || !state.delivery || !!state.cardPending || (state.card && !state.enabled && !state.entering);
+    delivery.textContent = t(state.card ? 'Оплатили через Tribute? Открыть Telegram' : 'Уже оплатили? Активировать через Telegram');
     delivery.classList.toggle('primary',!!state.entering);
     delivery.disabled = !!state.busy;
     form.querySelector('button').disabled = !!state.busy || !!state.loading;
@@ -117,6 +127,7 @@ export function createSendDialog(api) {
   }
   function startActivation(state) {
     if (!state || state.busy || state.dispatching || state.owned) return;
+    clearTimeout(state.poll);
     leaveCountdown(state);
     state.entering = true;
     state.options = false;
@@ -136,22 +147,30 @@ export function createSendDialog(api) {
     state.expiryTimer = setTimeout(() => showLicense(state,expiresAt),remaining-(days-1)*86400000);
   }
   async function websiteAction(state,operation,dollars) {
-    if (!state || state.dispatching || state.busy) return;
+    if (!state || state !== current || state.dispatching || state.busy) return;
+    clearTimeout(state.poll);
+    if (operation === 'card' || operation === 'card-check') leaveCountdown(state);
     if (['buy','delivery','store'].includes(operation)) startActivation(state);
     const input = operation === 'activate' ? {key:key.value.trim()} : {dollars};
     const loading = operation === 'status';
     state.loading = loading;
     state.busy = !loading;
-    renderStore(state,['activate','link'].includes(operation) ? t('Проверяем код…') : '');
+    renderStore(state,['activate','link'].includes(operation) ? t('Проверяем код…') :
+      operation === 'card-check' ? t('Проверяем оплату…') : '');
     let reply;
     try {
       reply = operation === 'link' ? await desktop.claimLicenseLink() : await api('/license/'+operation,input);
     }
     catch { reply = {status:'unavailable'}; }
+    pendingCard = reply.cardPending ?? pendingCard;
     if (current !== state || state.dispatching) return;
     state.loading = false;
     state.busy = false;
     state.enabled = reply.enabled ?? state.enabled;
+    state.card = reply.card ?? state.card;
+    state.cardPending = pendingCard;
+    state.resumable = reply.status === 'cardOpen';
+    if (state.cardPending) state.options = false;
     state.delivery = reply.delivery ?? state.delivery;
     state.store = reply.store ?? state.store;
     state.owned = reply.owned === true;
@@ -162,8 +181,12 @@ export function createSendDialog(api) {
       state.options = false;
       return showLicense(state,reply.expiresAt);
     }
-    const notice = loading && !state.blocked && reply.ended ? reply.ended : reply.status;
+    const notice = loading && !state.blocked && !state.cardPending && reply.ended ? reply.ended : reply.status;
     const message = {
+      cardOpen:'Завершите оплату в браузере и вернитесь в SameReply. Plus включится автоматически.',
+      cardWaiting:'Dodo Payments обрабатывает платёж. Не платите повторно.',
+      cardFailed:'Оплата не прошла или время для оплаты истекло.',
+      cardUnknown:'Не удалось подтвердить оплату. Проверьте её позже. Не платите повторно.',
       unconfigured:'Покупка пока недоступна. Можно продолжать бесплатно.',
       checkout:'После оплаты откройте бота в том же аккаунте Telegram и нажмите «Активировать SameReply» на этом компьютере.',
       delivery:'В боте нажмите «Активировать SameReply». Если Telegram на телефоне, введите сюда ключ из сообщения.',
@@ -178,6 +201,10 @@ export function createSendDialog(api) {
       refunded:'Покупка возвращена. Задержка снова действует.',
     }[notice];
     renderStore(state,message ? t(message) : '');
+    if (state.cardPending && !state.ticket && !state.entering && !state.blocked) {
+      state.pollUntil ??= Date.now()+120000;
+      if (Date.now() < state.pollUntil) state.poll = setTimeout(() => websiteAction(state,'card-check'),5000);
+    }
     if (operation === 'buy' && !delivery.hidden) delivery.focus();
   }
   function incomingLink() {
@@ -191,13 +218,33 @@ export function createSendDialog(api) {
   }
   enter.onclick = () => startActivation(current);
   choose.onclick = () => {
-    if (!current?.website || !current.enabled || current.busy || current.dispatching || current.owned) return;
+    if (!current?.website || choose.disabled || current.dispatching || current.owned) return;
     leaveCountdown(current);
     current.options = true;
-    checkout.textContent = t('Перейти в Tribute · ${0}',5);
+    checkout.textContent = current.card ? t('Оплатить через Telegram · $5') : t('Перейти в Tribute · ${0}',5);
     renderStore(current,'');
-    checkout.focus();
+    (current.card ? card : checkout).focus();
   };
+  card.onclick = resume.onclick = () => {
+    if (!current?.website || !current.card || !(current.options || current.resumable)) return;
+    current.pollUntil = undefined;
+    void websiteAction(current,'card',5);
+  };
+  check.onclick = () => {
+    if (!current?.cardPending) return;
+    current.pollUntil = undefined;
+    void websiteAction(current,'card-check');
+  };
+  window.addEventListener('focus',async () => {
+    if (!website || !pendingCard) return;
+    if (current) {
+      if (current.cardPending && !current.ticket && !current.entering) check.onclick();
+      return;
+    }
+    // Closing the license window while in the browser must not lose the purchase.
+    const reply = await api('/license/card-check',{}).catch(() => null);
+    if (!current && reply) pendingCard = reply.cardPending ?? pendingCard;
+  });
   checkout.onclick = () => {
     if (current?.website && current.enabled && current.options && !current.ticket)
       void websiteAction(current,'buy',5);

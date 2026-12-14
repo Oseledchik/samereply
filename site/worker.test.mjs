@@ -67,11 +67,12 @@ test('Support: five languages, source-specific instructions, direct Apple links 
         assert.ok(html.includes(text('Настройки')+' → Mac App Store → SameReply Plus → '+text('Восстановить покупку')));
         const locale = {en:'',ru:'/ru-ru',es:'/es-lamr',pt:'/pt-br',fr:'/fr-fr'}[lang];
         assert.ok(html.includes('href="https://support.apple.com'+locale+'/billing"'));
-        assert.doesNotMatch(html,/Tribute|Telegram|t\.me\/|SameReplyKeysBot|Remove Send Delay/i);
+        assert.doesNotMatch(html,/Dodo Payments|Tribute|Telegram|t\.me\/|SameReplyKeysBot|Remove Send Delay/i);
         assert.ok(!html.includes(text('Ключ или промокод')));
       } else {
         assert.ok(html.includes(text('Настройки')+' → '+text('Лицензия SameReply')+' → SameReply Plus · '+text('Ключ или промокод')));
         assert.ok(html.includes(text('Активировать')+' SameReply'));
+        assert.match(html,/Dodo Payments/);
         assert.match(html,/https:\/\/t\.me\/SameReplyKeysBot\?start=license/);
         assert.match(html,/https:\/\/t\.me\/TributeSupportBot/);
         assert.doesNotMatch(html,/support\.apple\.com/);
@@ -127,7 +128,7 @@ test('Privacy pages include the lock states, data disclosures and local support 
     const html = await response.text();
     const main = html.split('<main>')[1].split('</main>')[0];
     for (const phrase of ['2026', '<h1>'+title+'</h1>', open, closed, disable, 'WhatsApp',
-      'OpenAI', 'Anthropic', 'Google', 'Gemini', 'Cloudflare', 'Sergei Oseledchik', 'Tribute', 'Telegram']) {
+      'OpenAI', 'Anthropic', 'Google', 'Gemini', 'Cloudflare', 'Sergei Oseledchik', 'Dodo Payments', 'Tribute', 'Telegram']) {
       assert.ok(main.includes(phrase), prefix + ': ' + phrase);
     }
     assert.match(main, /<p>[^<]*Mac App Store[^<]*SameReply Plus[^<]*10[^<]*Apple[^<]*<\/p>/);

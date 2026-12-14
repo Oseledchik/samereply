@@ -274,7 +274,9 @@ dialog::backdrop { background:#050a12ba; overflow:hidden; overscroll-behavior:co
 #delay-buy { min-height:40px; }
 #license-options, #license-intro { display:grid; gap:10px; }
 #license-intro .license-note { text-align:center; }
-#license-checkout { min-height:40px; }
+#license-checkout, #license-card { min-height:40px; }
+#license-telegram-note { display:grid; gap:6px; }
+#license-card:not([hidden]) + #license-telegram-note { border-top:1px solid var(--border); padding-top:9px; }
 #license-refund { border-top:1px solid var(--border); padding-top:9px; }
 .license-note { color:var(--muted); font-size:13px; }
 #license-form { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:8px; }

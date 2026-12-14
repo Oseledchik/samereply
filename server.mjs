@@ -474,6 +474,8 @@ export function createApp(options) {
       action('/license/access', () => website.request('entitlement'));
       action('/license/feedback', b => website.request('feedback',b));
       action('/license/buy', b => website.request('buy',b.dollars));
+      action('/license/card', b => website.request('card',b.dollars));
+      action('/license/card-check', () => website.request('card-check'));
       action('/license/delivery', () => website.request('delivery'));
       action('/license/store', () => website.request('store'));
       action('/license/activate', b => website.request('activate',b.key));

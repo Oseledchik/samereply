@@ -13,16 +13,23 @@ export function activationTicket(url) {
   if (isTicket(value)) return value;
 }
 const validExpiry = value => value === null || (Number.isSafeInteger(value) && value > 0);
+const validCard = data => typeof data?.session === 'string' && /^cks_[a-zA-Z0-9_-]{1,90}$/.test(data.session) &&
+  typeof data.proof === 'string' && /^[a-f0-9]{64}$/.test(data.proof) &&
+  typeof data.installation === 'string' && /^[a-f0-9]{64}$/.test(data.installation) &&
+  ['https://checkout.dodopayments.com','https://test.checkout.dodopayments.com']
+    .some(origin => data.url === origin+'/session/'+data.session);
 
 // Kept outside the .app, chat profile and Workspace backups. Neither the secret
 // used for binding nor the stored receipt is returned to the renderer.
 export function createWebsiteLicense({ directory, codec, openCheckout, http = fetch, now = Date.now, version = '', os = '' }) {
   const file = join(directory,'remove-send-delay.license');
   const challengeFile = join(directory,'telegram.request');
+  const cardFile = join(directory,'dodo.request');
+  let pendingCard;
   let record, offer, busy = false, nextCheck = 0, unreadable = false, ended;
   const result = status => ({status,owned:record?.active === true,enabled:!!offer?.enabled,
     expiresAt:record?.active ? record.expiresAt ?? null : undefined,
-    ended,delivery:!!offer?.bot,store:!!offer?.store});
+    ended,delivery:!!offer?.bot,store:!!offer?.store,card:!!offer?.card,cardPending:!!pendingCard && !record?.active});
   try {
     if (!codec) throw new Error('No secure storage');
     const data = JSON.parse(readSecret(file,codec));
@@ -35,6 +42,13 @@ export function createWebsiteLicense({ directory, codec, openCheckout, http = fe
   } catch (error) {
     // A denied keychain prompt must never cause a second purchase or overwrite.
     unreadable = error.code !== 'ENOENT';
+  }
+  if (!record && !unreadable) {
+    try {
+      const data = JSON.parse(readSecret(cardFile,codec));
+      if (!validCard(data)) throw new Error('Invalid checkout');
+      pendingCard = data;
+    } catch (error) { unreadable = error.code !== 'ENOENT'; }
   }
 
   async function query(path,input) {
@@ -51,6 +65,45 @@ export function createWebsiteLicense({ directory, codec, openCheckout, http = fe
     if (value) writeSecret(file,JSON.stringify(value),codec);
     else rmSync(file,{force:true});
     record = value;
+  }
+
+  function clearCard() {
+    rmSync(cardFile,{force:true});
+    pendingCard = undefined;
+  }
+
+  async function checkCard() {
+    if (!pendingCard) return result('unavailable');
+    const {session,installation,proof} = pendingCard;
+    const data = await query('card-check',{session,installation,proof});
+    if (data.status === 'valid' && isKey(data.key) && data.key.startsWith('SR-')) {
+      save({key:data.key,installation,active:true,expiresAt:null});
+      ended = undefined;
+      nextCheck = now()+86400000;
+      try { clearCard(); } catch { /* The saved receipt takes priority after a restart. */ }
+      return result('owned');
+    }
+    if (['cardFailed','refunded'].includes(data.status)) clearCard();
+    return result(['cardOpen','cardWaiting','cardFailed','refunded'].includes(data.status) ? data.status : 'cardUnknown');
+  }
+
+  async function openCard(dollars) {
+    if (dollars !== 5 || !offer?.card) return result('unavailable');
+    if (pendingCard) {
+      const checked = await checkCard();
+      if (checked.status !== 'cardOpen') return checked;
+    } else {
+      const installation = randomBytes(32).toString('hex');
+      const {session,proof,url} = await query('card',{installation,dollars});
+      const data = {session,proof,url,installation};
+      if (!validCard(data)) return result('unavailable');
+      // Never launch a checkout we couldn't recover after a crash.
+      mkdirSync(directory,{recursive:true,mode:0o700});
+      writeSecret(cardFile,JSON.stringify(data),codec);
+      pendingCard = data;
+    }
+    await openCheckout(pendingCard.url);
+    return result('cardOpen');
   }
 
   function endLicense(reason) {
@@ -115,6 +168,7 @@ export function createWebsiteLicense({ directory, codec, openCheckout, http = fe
         return result('expired');
       }
       save({key,installation,active:true,expiresAt});
+      if (pendingCard) try { clearCard(); } catch { /* Active receipt takes priority. */ }
       try { rmSync(challengeFile,{force:true}); } catch { /* The receipt is already safe. */ }
       ended = undefined;
       nextCheck = now() + (promo ? 3600000 : 86400000);
@@ -143,12 +197,15 @@ export function createWebsiteLicense({ directory, codec, openCheckout, http = fe
     return {status:({204:'sent',400:'invalid',403:'license',429:'wait'})[response.status] || 'error'};
   }
   void refresh();
-  return {
+  const client = {
     async request(operation,input) {
       // A native link can arrive while opening Telegram or loading the offer.
-      if (operation === 'link') while (busy) await busy;
+      if (operation === 'link' || (pendingCard && ['product','entitlement','card-check'].includes(operation))) {
+        while (busy) await busy;
+      }
       if (record?.active && record.expiresAt && now() >= record.expiresAt) endLicense('expired');
       if (operation === 'access') {
+        if (pendingCard && !record && !busy) void client.request('card-check');
         void refresh();
         return result('access');
       }
@@ -170,8 +227,14 @@ export function createWebsiteLicense({ directory, codec, openCheckout, http = fe
           const data = await query('product');
           const bot = typeof data?.bot === 'string' && /^[a-zA-Z0-9_]{2,29}bot$/i.test(data.bot) ? data.bot : null;
           const store = typeof data?.store === 'string' && /^[1-9][0-9]{5,14}$/.test(data.store) ? data.store : null;
-          offer = {enabled:!!bot && data?.enabled === true,bot,store,activationLink:data?.activationLink === true};
-          return result(offer.enabled ? 'product' : 'unconfigured');
+          offer = {enabled:!!bot && data?.enabled === true,bot,store,activationLink:data?.activationLink === true,
+            card:data?.card === true};
+          if (pendingCard) return await checkCard();
+          return result(offer.enabled || offer.card ? 'product' : 'unconfigured');
+        }
+        if (pendingCard && !record && (operation === 'activate' || operation === 'link')) {
+          const checked = await checkCard();
+          if (checked.owned || checked.status === 'cardWaiting' || checked.status === 'cardUnknown') return checked;
         }
         if (operation === 'activate') {
           const code = typeof input === 'string' ? input.trim() : '';
@@ -180,8 +243,10 @@ export function createWebsiteLicense({ directory, codec, openCheckout, http = fe
         }
         if (operation === 'link') return await activate(undefined,input);
         if (record) return result('pending');
+        if (operation === 'card-check') return await checkCard();
+        if (operation === 'card') return await openCard(input);
         // Only construct allowlisted URLs here; never open arbitrary service data.
-        if (operation === 'buy' && offer?.enabled && input === 5) {
+        if (operation === 'buy' && !pendingCard && offer?.enabled && input === 5) {
           const {slug} = await query('checkout',{dollars:input});
           if (typeof slug !== 'string' || !/^[a-zA-Z0-9_-]{1,100}$/.test(slug)) return result('unavailable');
           await openCheckout('https://web.tribute.tg/p/'+slug);
@@ -198,8 +263,10 @@ export function createWebsiteLicense({ directory, codec, openCheckout, http = fe
           return result('store');
         }
         return result('unavailable');
-      } catch { return result(record ? 'pending' : 'unavailable'); }
+      } catch { return result(record ? 'pending' : pendingCard ? 'cardUnknown' : 'unavailable'); }
       finally { busy = false; lock.resolve(); }
     },
   };
+  if (pendingCard) void client.request('card-check');
+  return client;
 }

@@ -386,6 +386,96 @@ test('Chrome: website support and updates, one startup check, manual check and e
   assert.deepEqual(errors,[]);
 });
 
+test('Chrome: Dodo is independent of Telegram in five languages; card activation never sends the draft',
+  {skip:!process.env.BROWSER_DRIVER,timeout:30000}, async t => {
+  const visits = [];
+  let enabled = false, cardPending = false, owned = false;
+  const f = await storeFixture(t,{},{
+    async request(action,amount) {
+      if (action === 'card') { visits.push(amount); cardPending = true; }
+      if (action === 'card-check') { cardPending = false; owned = true; }
+      return {owned,card:true,enabled,delivery:true,cardPending,status:cardPending ? 'cardOpen' : 'product'};
+    },
+  });
+  await f.first15();
+  const {chromium} = await import(process.env.BROWSER_DRIVER);
+  const browser = await chromium.launch({channel:'chrome',headless:true});
+  t.after(() => browser.close());
+  const page = await browser.newPage({viewport:{width:1024,height:650}});
+  page.setDefaultTimeout(4500);
+  const errors = [];
+  page.on('pageerror',e=>errors.push(e.message));
+  await page.goto(f.url);
+  await page.locator('#settings-open').click();
+  const card = page.locator('#license-card');
+  for (const [lang,label] of [['en','Pay by card'],['es','Pagar con tarjeta'],['pt','Pagar com cartão'],['fr','Payer par carte'],['ru','Оплатить картой']]) {
+    await page.locator('#interface-language').selectOption(lang);
+    await page.locator('html[lang^="'+lang+'"]').waitFor();
+    await page.locator('#license-open').click();
+    await page.locator('#license-choose').click();
+    await card.waitFor();
+    assert.ok((await card.innerText()).includes(label));
+    const copy = await page.locator('#send-delay').innerText();
+    assert.match(copy,/Dodo Payments/);
+    assert.doesNotMatch(copy,/Tribute/);
+    if (lang !== 'ru') assert.doesNotMatch(copy,/[а-яё]/i);
+    assert.equal(await page.locator('#license-delivery').isVisible(),false);
+    assert.equal(await page.locator('#license-checkout').isVisible(),false);
+    await page.keyboard.press('Escape');
+  }
+  enabled = true;
+  await page.locator('#settings [data-close]').first().click();
+  await page.locator('#chat-list').getByRole('button',{name:/Ana/}).click();
+  const input = page.locator('#compose-text');
+  await input.fill('16');
+  await page.locator('#create-draft[data-ready]').click();
+  await page.locator('#license-choose').click();
+  await page.locator('#license-checkout').waitFor();
+  assert.equal(await page.locator('#license-checkout').innerText(),'Оплатить через Telegram · $5');
+  assert.deepEqual(visits,[]);
+  await card.click();
+  await page.locator('#license-check').waitFor();
+  assert.equal(await page.locator('#delay-footer').isVisible(),false);
+  assert.equal(await page.locator('#license-draft').isVisible(),true);
+  assert.equal(await page.locator('#license-delivery').isVisible(),false);
+  await page.locator('#delay-store-status').getByText(/Бессрочная лицензия/).waitFor({timeout:8500});
+  await page.clock.install();
+  await page.clock.fastForward(12000);
+  await page.locator('#delay-close').click();
+  assert.deepEqual(visits,[5]);
+  assert.equal(await input.inputValue(),'16');
+  assert.equal(f.sent.length,8);
+  assert.deepEqual(errors,[]);
+});
+
+test('Chrome: Dodo checks on return from the browser even after closing the license dialog',
+  {skip:!process.env.BROWSER_DRIVER,timeout:15000}, async t => {
+  let cardPending = false, owned = false;
+  const f = await fixture(t,{websiteLicense:{async request(action) {
+    if (action === 'card') cardPending = true;
+    if (action === 'card-check' && cardPending) { cardPending = false; owned = true; }
+    return {owned,card:true,cardPending,status:cardPending ? 'cardOpen' : 'product'};
+  }}});
+  const {chromium} = await import(process.env.BROWSER_DRIVER);
+  const browser = await chromium.launch({channel:'chrome',headless:true});
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  page.setDefaultTimeout(4500);
+  await page.goto(f.url);
+  await page.locator('#settings-open').click();
+  await page.locator('#license-open').click();
+  await page.locator('#license-choose').click();
+  await page.locator('#license-card').click();
+  await page.locator('#license-check').waitFor();
+  await page.locator('#delay-close').click();
+  assert.equal(owned,false);
+  const checked = page.waitForResponse(r => r.url().endsWith('/license/card-check'));
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await checked;
+  assert.equal(owned,true);
+  assert.equal(await page.locator('#send-delay').isVisible(),false);
+});
+
 test('Chrome: Tribute starts only on confirmation, offers only $5, keeps key entry when sales are off',
   {skip:!process.env.BROWSER_DRIVER,timeout:25000}, async t => {
   const visits = [];
@@ -427,7 +517,7 @@ test('Chrome: Tribute starts only on confirmation, offers only $5, keeps key ent
     await page.locator('#license-choose').click();
     await checkout.waitFor();
     assert.equal(await checkout.innerText(),label+' · $5');
-    assert.equal(await page.locator('#license-options button').count(),1);
+    assert.equal(await page.locator('#license-options button:visible').count(),1);
     assert.match(await page.locator('#delay-terms').innerText(),/\b15\b.*\b10\b/);
     const instructions = await page.locator('#license-options').innerText();
     assert.match(instructions,/Telegram/);
@@ -622,7 +712,7 @@ test('Chrome: direct download sends the 16th after ten seconds, cancels the 17th
   await arrow.click();
   await page.locator('#license-choose').click();
   assert.equal(await page.locator('#license-refund').isVisible(),true);
-  assert.equal(await page.locator('#license-options button').count(),1);
+  assert.equal(await page.locator('#license-options button:visible').count(),1);
   assert.equal(await page.locator('#delay-footer').isVisible(),false);
   assert.equal(await page.locator('#license-draft').isVisible(),true);
   assert.equal(visits,0);
