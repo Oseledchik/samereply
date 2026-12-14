@@ -431,7 +431,7 @@ test('Chrome: Dodo is independent of Telegram in five languages; card activation
   await page.locator('#create-draft[data-ready]').click();
   await page.locator('#license-choose').click();
   await page.locator('#license-checkout').waitFor();
-  assert.equal(await page.locator('#license-checkout').innerText(),'Оплатить через Telegram · $5');
+  assert.equal(await page.locator('#license-checkout').innerText(),'Оплатить через Tribute (Telegram) · $5');
   assert.deepEqual(visits,[]);
   await card.click();
   await page.locator('#license-check').waitFor();
@@ -446,6 +446,45 @@ test('Chrome: Dodo is independent of Telegram in five languages; card activation
   assert.equal(await input.inputValue(),'16');
   assert.equal(f.sent.length,8);
   assert.deepEqual(errors,[]);
+});
+
+test('Chrome: Dodo and Tribute are alternative $5 checkouts in the same window in all five languages',
+  {skip:!process.env.BROWSER_DRIVER,timeout:25000}, async t => {
+  const visits = [];
+  const f = await fixture(t,{websiteLicense:{async request(action,dollars) {
+    if (action === 'buy' || action === 'card') visits.push([action,dollars]);
+    return {owned:false,enabled:true,card:true,delivery:true,status:action==='buy' ? 'checkout' : 'product'};
+  }}});
+  const {chromium} = await import(process.env.BROWSER_DRIVER);
+  const browser = await chromium.launch({channel:'chrome',headless:true});
+  t.after(() => browser.close());
+  const page = await browser.newPage({viewport:{width:1024,height:650}});
+  page.setDefaultTimeout(4500);
+  await page.goto(f.url);
+  await page.locator('#settings-open').click();
+  const dialog = page.locator('#send-delay');
+  for (const lang of ['en','es','pt','fr','ru']) {
+    await page.locator('#interface-language').selectOption(lang);
+    await page.locator('html[lang^="'+lang+'"]').waitFor();
+    await page.locator('#license-open').click();
+    await dialog.locator('#license-choose').click();
+    const buttons = dialog.locator('#license-options button:visible');
+    assert.equal(await buttons.count(),2);
+    const [card,telegram] = await buttons.allTextContents();
+    assert.match(card,/Dodo.*(\$5|5 \$)/);
+    assert.match(telegram,/Tribute.*Telegram.*(\$5|5 \$)/);
+    if (lang !== 'ru') assert.doesNotMatch(await dialog.innerText(),/[а-яё]/i);
+    const box = await dialog.boundingBox();
+    for (const button of await buttons.all()) {
+      const rect = await button.boundingBox();
+      assert.ok(rect.y >= box.y && rect.y+rect.height <= box.y+box.height,lang+': both payment methods visible before scrolling');
+    }
+    assert.deepEqual(visits,[]);
+    if (lang !== 'ru') await page.keyboard.press('Escape');
+  }
+  await dialog.getByRole('button',{name:'Оплатить через Tribute (Telegram) · $5',exact:true}).click();
+  await dialog.locator('#license-key:enabled').waitFor();
+  assert.deepEqual(visits,[['buy',5]]);
 });
 
 test('Chrome: Dodo checks on return from the browser even after closing the license dialog',

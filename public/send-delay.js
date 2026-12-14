@@ -221,7 +221,7 @@ export function createSendDialog(api) {
     if (!current?.website || choose.disabled || current.dispatching || current.owned) return;
     leaveCountdown(current);
     current.options = true;
-    checkout.textContent = current.card ? t('Оплатить через Telegram · $5') : t('Перейти в Tribute · ${0}',5);
+    checkout.textContent = current.card ? t('Оплатить через Tribute (Telegram) · $5') : t('Перейти в Tribute · ${0}',5);
     renderStore(current,'');
     (current.card ? card : checkout).focus();
   };
