@@ -8,9 +8,29 @@
       "internalID" : "8122904378",
       "localizations" : [
         {
-          "description" : "Remove the wait after 15 messages a day.",
-          "displayName" : "Remove Send Delay",
+          "description" : "Send without the 10-second wait. Pay once.",
+          "displayName" : "SameReply Plus",
           "locale" : "en_US"
+        },
+        {
+          "description" : "Отправляйте без паузы в 10 секунд. Разовая покупка.",
+          "displayName" : "SameReply Plus",
+          "locale" : "ru_RU"
+        },
+        {
+          "description" : "Envía sin esperar 10 segundos. Pago único.",
+          "displayName" : "SameReply Plus",
+          "locale" : "es_ES"
+        },
+        {
+          "description" : "Envie sem esperar 10 segundos. Pague uma vez.",
+          "displayName" : "SameReply Plus",
+          "locale" : "pt_BR"
+        },
+        {
+          "description" : "Envoyez sans attendre 10 secondes. Achat unique.",
+          "displayName" : "SameReply Plus",
+          "locale" : "fr_FR"
         }
       ],
       "offerCodes" : [
@@ -21,7 +41,7 @@
         }
       ],
       "productID" : "app.samereply.store.removeSendDelay",
-      "referenceName" : "Remove Send Delay",
+      "referenceName" : "SameReply Plus",
       "type" : "NonConsumable"
     }
   ],

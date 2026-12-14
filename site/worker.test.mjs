@@ -57,10 +57,11 @@ test('Privacy pages include the lock states, data disclosures and local support 
     const html = await response.text();
     const main = html.split('<main>')[1].split('</main>')[0];
     for (const phrase of ['2026', '<h1>'+title+'</h1>', open, closed, disable, 'WhatsApp',
-      'OpenAI', 'Anthropic', 'Google', 'Gemini', 'Cloudflare', 'Remove Send Delay', 'Sergei Oseledchik', 'Tribute', 'Telegram']) {
+      'OpenAI', 'Anthropic', 'Google', 'Gemini', 'Cloudflare', 'Sergei Oseledchik', 'Tribute', 'Telegram']) {
       assert.ok(main.includes(phrase), prefix + ': ' + phrase);
     }
-    assert.doesNotMatch(main, /undefined|\{support\}|<script|<form/);
+    assert.match(main, /<p>[^<]*Mac App Store[^<]*SameReply Plus[^<]*10[^<]*Apple[^<]*<\/p>/);
+    assert.doesNotMatch(main, /Remove Send Delay|undefined|\{support\}|<script|<form/);
     assert.equal(main.match(/<h2 /g)?.length, 7);
     assert.equal(main.split('href="'+prefix+'/support"').length - 1, 2);
     for (const [target] of locales) assert.ok(html.includes('href="'+target+'/privacy" lang='));

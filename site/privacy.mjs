@@ -36,7 +36,7 @@ const logo = `<svg aria-hidden="true" width="36" height="36" xmlns="http://www.w
 
 const copy = {
   en: {
-    date: "SameReply for Mac · December 12, 2026",
+    date: "SameReply for Mac · December 14, 2026",
     title: "Privacy Policy",
     lead: "Your chat history stays on your Mac. SameReply does not send it to the developer. If you enable AI translation, the app sends text directly to the service you choose.",
     lockTitle: "How to turn off AI for one chat",
@@ -71,7 +71,7 @@ const copy = {
     backups: "A backup includes conversations, contacts and files, but not saved connection passwords or API keys. <b>Anyone with access to the backup file can read the conversations.</b> Before restoring a backup, SameReply creates a separate copy of your current data. Delete unwanted backups and pre-restore copies separately.",
     purchasesTitle: "Purchases and activation",
     tribute: "In the direct download, Tribute processes payments. To issue a key, SameReply receives the purchase ID, product, amount, currency and, when available, your Telegram ID. Our Cloudflare service stores the purchase and product IDs, refund status and hashes of the Telegram ID, key and random installation ID. The app stores its activation separately from chat backups and sends the key and installation ID for activation and periodic refund checks. Chat messages are not sent for licensing. A key is valid for one installation only, with no transfer or recovery after deleting app data. Updates keep the activation.",
-    purchases: "Apple handles the Remove Send Delay purchase, purchase restoration and code redemption. SameReply checks your purchase entitlement through Apple and does not receive your payment card details. To count daily sends, the app stores the IDs of successfully sent messages and the local date on your Mac.",
+    purchases: "In the Mac App Store version, SameReply Plus is a one-time purchase that removes the 10-second wait before sending. Apple handles purchases, restorations and code redemption. SameReply checks your purchase entitlement through Apple and does not receive your payment card details. To count daily sends, the app stores the IDs of successfully sent messages and the local date on your Mac.",
     supportTitle: "Website and support requests",
     form: "When you submit the <a href=\"{support}\">support form</a>, the developer receives your email address, message and page language by email to respond to you. Chat history is not attached automatically. Please do not send passwords, login codes, API keys, QR codes or private conversations. With the website version, the app checks for releases at launch or on request without sending chat data or a license key in the update request. In-app support checks the license key and installation ID with the activation service. The email includes your chosen topic and the SameReply and macOS versions, not your license key.",
     cloudflare: "The website and form use <a href=\"https://www.cloudflare.com/privacypolicy/\">Cloudflare</a>. Your IP address helps limit repeated form submissions. Support requests stay in the support mailbox for as long as needed to resolve the issue and meet legal obligations.",
@@ -80,7 +80,7 @@ const copy = {
     developer: "<b>Sergei Oseledchik</b><br>Developer of SameReply"
   },
   ru: {
-    date: "SameReply для Mac · 12 декабря 2026 года",
+    date: "SameReply для Mac · 14 декабря 2026 года",
     title: "Политика конфиденциальности",
     lead: "История переписки хранится на вашем Mac. SameReply не отправляет её разработчику. Если вы включаете ИИ-перевод, приложение передаёт текст напрямую выбранному вами сервису.",
     lockTitle: "Как отключить ИИ в отдельном чате",
@@ -115,7 +115,7 @@ const copy = {
     backups: "В резервную копию входят переписки, контакты и файлы, но не сохранённые пароли подключений и ключи API. <b>Любой, у кого есть доступ к файлу копии, может прочитать переписку.</b> Перед восстановлением SameReply создаёт отдельную копию текущих данных. Ненужные резервные копии и копии до восстановления удаляйте отдельно.",
     purchasesTitle: "Покупки и активация",
     tribute: "В версии с сайта оплату обрабатывает Tribute. Для выдачи ключа SameReply получает номер покупки, товар, сумму, валюту и, если доступен, ваш идентификатор Telegram. Сервис на Cloudflare хранит номера покупки и товара, отметку о возврате и хеши идентификатора Telegram, ключа и случайного номера установки. Программа хранит активацию отдельно от резервных копий чатов и передаёт ключ и номер установки для активации и периодической проверки возвратов. Содержимое переписки для этого не передаётся. Ключ рассчитан на одну установку без переноса и восстановления после удаления данных. Обновления сохраняют активацию.",
-    purchases: "Apple обрабатывает покупку Remove Send Delay, её восстановление и активацию по коду. SameReply проверяет право на покупку через Apple и не получает данные вашей банковской карты. Для подсчёта отправок за день приложение сохраняет на Mac идентификаторы успешно отправленных сообщений и местную дату.",
+    purchases: "В версии из Mac App Store разовая покупка SameReply Plus убирает паузу в 10 секунд перед отправкой. Apple обрабатывает покупку, её восстановление и активацию по коду. SameReply проверяет право на покупку через Apple и не получает данные вашей банковской карты. Для подсчёта отправок за день приложение сохраняет на Mac идентификаторы успешно отправленных сообщений и местную дату.",
     supportTitle: "Сайт и обращения в поддержку",
     form: "Когда вы отправляете <a href=\"{support}\">форму поддержки</a>, разработчик получает по электронной почте ваш адрес, текст обращения и язык страницы, чтобы ответить на вопрос. История чатов автоматически не прикладывается. Не присылайте пароли, коды входа, ключи API, QR-коды или частную переписку. Версия с сайта проверяет обновления при запуске и по вашей команде. В запрос списка версий не входят переписки и лицензионный ключ. При отправке обращения из приложения сервис активации проверяет ключ и идентификатор установки. В письмо добавляются тема и версии SameReply и macOS, но не ключ.",
     cloudflare: "Сайт и форма работают через <a href=\"https://www.cloudflare.com/privacypolicy/\">Cloudflare</a>. Для защиты формы от слишком частых отправок используется IP-адрес. Обращения сохраняются в почтовом ящике поддержки на время, необходимое для решения вопроса и выполнения требований закона.",
@@ -124,7 +124,7 @@ const copy = {
     developer: "<b>Sergei Oseledchik</b><br>Разработчик SameReply"
   },
   es: {
-    date: "SameReply para Mac · 12 de diciembre de 2026",
+    date: "SameReply para Mac · 14 de diciembre de 2026",
     title: "Política de privacidad",
     lead: "El historial de conversaciones se guarda en tu Mac. SameReply no lo envía al desarrollador. Si activas la traducción con IA, la aplicación envía el texto directamente al servicio que elijas.",
     lockTitle: "Cómo desactivar la IA en un chat",
@@ -159,7 +159,7 @@ const copy = {
     backups: "La copia de seguridad incluye conversaciones, contactos y archivos, pero no contraseñas de conexión guardadas ni claves de API. <b>Cualquier persona que tenga acceso al archivo de la copia puede leer las conversaciones.</b> Antes de restaurar una copia, SameReply crea otra con los datos actuales. Elimina por separado las copias de seguridad y las copias previas a la restauración que ya no necesites.",
     purchasesTitle: "Compras y activación",
     tribute: "En la versión del sitio, Tribute procesa el pago. Para entregar la clave, SameReply recibe el número de compra, el producto, el importe, la moneda y tu identificador de Telegram si está disponible. El servicio en Cloudflare guarda los números de compra y producto, el estado del reembolso y los hashes del identificador de Telegram, la clave y el identificador aleatorio de instalación. La app guarda la activación fuera de las copias de los chats y envía la clave y el identificador de instalación para activar y verificar periódicamente los reembolsos. No envía tus mensajes para este fin. Cada clave sirve para una instalación, sin traslado ni recuperación al borrar los datos. Las actualizaciones conservan la activación.",
-    purchases: "Apple gestiona la compra de Remove Send Delay, su restauración y el canje de códigos. SameReply verifica la compra a través de Apple y no recibe los datos de tu tarjeta bancaria. Para contar los envíos diarios, la aplicación guarda en tu Mac los identificadores de los mensajes enviados con éxito y la fecha local.",
+    purchases: "En la versión de la Mac App Store, SameReply Plus es una compra única que elimina la espera de 10 segundos antes de enviar mensajes. Apple gestiona la compra, su restauración y el canje de códigos. SameReply verifica la compra a través de Apple y no recibe los datos de tu tarjeta bancaria. Para contar los envíos diarios, la aplicación guarda en tu Mac los identificadores de los mensajes enviados con éxito y la fecha local.",
     supportTitle: "Sitio web y solicitudes de soporte",
     form: "Cuando envías el <a href=\"{support}\">formulario de soporte</a>, el desarrollador recibe por correo electrónico tu dirección, el mensaje y el idioma de la página para responder a tu consulta. El historial de chats no se adjunta automáticamente. No envíes contraseñas, códigos de acceso, claves de API, códigos QR ni conversaciones privadas. La versión del sitio busca actualizaciones al iniciarse o a pedido, sin enviar chats ni la clave en esa consulta. Al enviar una consulta desde la aplicación, el servicio de activación verifica la clave y el identificador de instalación. El correo incluye el tema y las versiones de SameReply y macOS, pero no la clave.",
     cloudflare: "El sitio y el formulario utilizan <a href=\"https://www.cloudflare.com/privacypolicy/\">Cloudflare</a>. Tu dirección IP se utiliza para limitar la frecuencia de los envíos del formulario. Las solicitudes se guardan en el buzón de soporte durante el tiempo necesario para resolver la consulta y cumplir las obligaciones legales.",
@@ -168,7 +168,7 @@ const copy = {
     developer: "<b>Sergei Oseledchik</b><br>Desarrollador de SameReply"
   },
   pt: {
-    date: "SameReply para Mac · 12 de dezembro de 2026",
+    date: "SameReply para Mac · 14 de dezembro de 2026",
     title: "Política de privacidade",
     lead: "O histórico de conversas fica no seu Mac. O SameReply não o envia ao desenvolvedor. Se você ativar a tradução por IA, o aplicativo enviará o texto diretamente ao serviço que você escolher.",
     lockTitle: "Como desativar a IA em uma conversa",
@@ -203,7 +203,7 @@ const copy = {
     backups: "O backup inclui conversas, contatos e arquivos, mas não inclui senhas de conexão salvas nem chaves de API. <b>Qualquer pessoa com acesso ao arquivo de backup pode ler as conversas.</b> Antes de restaurar um backup, o SameReply cria uma cópia separada dos dados atuais. Exclua separadamente os backups e as cópias anteriores à restauração que não forem mais necessários.",
     purchasesTitle: "Compras e ativação",
     tribute: "Na versão baixada pelo site, o Tribute processa o pagamento. Para entregar a chave, o SameReply recebe o número da compra, produto, valor, moeda e seu identificador do Telegram, quando disponível. O serviço na Cloudflare armazena os números da compra e do produto, o estado do reembolso e os hashes do identificador do Telegram, da chave e do identificador aleatório de instalação. O app salva a ativação fora dos backups das conversas e envia a chave e o identificador de instalação para ativar e verificar periodicamente os reembolsos. Não envia mensagens para esse fim. A chave vale para uma instalação, sem transferência nem recuperação após apagar os dados. As atualizações mantêm a ativação.",
-    purchases: "A Apple processa a compra de Remove Send Delay, a restauração da compra e o resgate de códigos. O SameReply verifica a compra com a Apple e não recebe os dados do seu cartão. Para contar os envios do dia, o aplicativo salva no Mac os identificadores das mensagens enviadas com sucesso e a data local.",
+    purchases: "Na versão da Mac App Store, o SameReply Plus é uma compra única que elimina a espera de 10 segundos antes do envio. A Apple processa a compra, a restauração e o resgate de códigos. O SameReply verifica a compra com a Apple e não recebe os dados do seu cartão. Para contar os envios do dia, o aplicativo salva no Mac os identificadores das mensagens enviadas com sucesso e a data local.",
     supportTitle: "Site e solicitações de suporte",
     form: "Quando você envia o <a href=\"{support}\">formulário de suporte</a>, o desenvolvedor recebe por e-mail seu endereço de e-mail, o texto da solicitação e o idioma da página para responder à sua dúvida. O histórico de conversas não é anexado automaticamente. Não envie senhas, códigos de acesso, chaves de API, códigos QR nem conversas privadas. A versão do site verifica atualizações ao iniciar ou a pedido, sem enviar conversas nem a chave nessa consulta. Ao enviar uma mensagem pelo aplicativo, o serviço de ativação verifica a chave e o identificador da instalação. O e-mail inclui o assunto e as versões do SameReply e do macOS, mas não a chave.",
     cloudflare: "O site e o formulário usam a <a href=\"https://www.cloudflare.com/privacypolicy/\">Cloudflare</a>. Seu endereço IP é usado para limitar a frequência de envios do formulário. As solicitações ficam na caixa de entrada do suporte pelo tempo necessário para resolver a questão e cumprir as obrigações legais.",
@@ -212,7 +212,7 @@ const copy = {
     developer: "<b>Sergei Oseledchik</b><br>Desenvolvedor do SameReply"
   },
   fr: {
-    date: "SameReply pour Mac · 12 décembre 2026",
+    date: "SameReply pour Mac · 14 décembre 2026",
     title: "Politique de confidentialité",
     lead: "Votre historique de conversations reste sur votre Mac. SameReply ne le transmet pas au développeur. Si vous activez la traduction par IA, l’application envoie le texte directement au service que vous choisissez.",
     lockTitle: "Comment désactiver l’IA pour une conversation",
@@ -247,7 +247,7 @@ const copy = {
     backups: "Une sauvegarde contient les conversations, les contacts et les fichiers, mais pas les mots de passe de connexion enregistrés ni les clés API. <b>Toute personne ayant accès au fichier de sauvegarde peut lire les conversations.</b> Avant une restauration, SameReply crée une copie distincte des données actuelles. Supprimez séparément les sauvegardes et les copies créées avant restauration dont vous n’avez plus besoin.",
     purchasesTitle: "Achats et activation",
     tribute: "Pour la version du site, Tribute gère le paiement. SameReply reçoit le numéro d’achat, le produit, le montant, la devise et votre identifiant Telegram si disponible pour délivrer la clé. Le service sur Cloudflare conserve les numéros d’achat et de produit, le statut du remboursement et les empreintes de l’identifiant Telegram, de la clé et de l’identifiant aléatoire de l’installation. L’application conserve l’activation hors des sauvegardes des discussions et envoie la clé et l’identifiant d’installation pour activer le produit et vérifier périodiquement les remboursements. Aucun message de vos discussions n’est transmis à cette fin. La clé est valable pour une installation, sans transfert ni récupération après suppression des données. Les mises à jour conservent l’activation.",
-    purchases: "Apple gère l’achat de Remove Send Delay, la restauration de l’achat et l’utilisation des codes. SameReply vérifie vos droits auprès d’Apple sans recevoir les données de votre carte bancaire. Pour compter les envois quotidiens, l’application enregistre sur votre Mac les identifiants des messages envoyés avec succès et la date locale.",
+    purchases: "Dans la version du Mac App Store, l’achat unique de SameReply Plus supprime les 10 secondes d’attente avant l’envoi. Apple gère l’achat, sa restauration et l’utilisation des codes. SameReply vérifie vos droits auprès d’Apple sans recevoir les données de votre carte bancaire. Pour compter les envois quotidiens, l’application enregistre sur votre Mac les identifiants des messages envoyés avec succès et la date locale.",
     supportTitle: "Site et demandes d’assistance",
     form: "Lorsque vous envoyez le <a href=\"{support}\">formulaire d’assistance</a>, le développeur reçoit par e-mail votre adresse électronique, le texte de votre demande et la langue de la page pour vous répondre. L’historique des conversations n’est pas joint automatiquement. N’envoyez ni mots de passe, ni codes de connexion, ni clés API, ni codes QR, ni conversations privées. La version du site recherche les mises à jour au démarrage ou sur demande, sans transmettre vos conversations ni votre clé lors de cette recherche. Quand vous écrivez au développeur depuis l’application, le service d’activation vérifie la clé et l’identifiant d’installation. Le message inclut le sujet et les versions de SameReply et de macOS, mais pas la clé.",
     cloudflare: "Le site et le formulaire utilisent les services de <a href=\"https://www.cloudflare.com/privacypolicy/\">Cloudflare</a>. Votre adresse IP sert à limiter la fréquence d’envoi du formulaire. Les demandes restent dans la boîte de réception de l’assistance le temps nécessaire pour résoudre le problème et respecter les obligations légales.",

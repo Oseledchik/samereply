@@ -694,6 +694,22 @@ test('Chrome: Store subscription login asks for consent to the selected service 
   }
 });
 
+test('Mac App Store: SameReply Plus keeps the same one-time product and its five localizations', () => {
+  const config = JSON.parse(readFileSync(new URL('./mac-store/SameReply.storekit',import.meta.url),'utf8'));
+  assert.equal(config.products.length,1);
+  const [product] = config.products;
+  assert.equal(product.productID,'app.samereply.store.removeSendDelay');
+  assert.equal(product.referenceName,'SameReply Plus');
+  assert.equal(product.type,'NonConsumable');
+  assert.equal(product.displayPrice,'4.99');
+  assert.deepEqual(product.localizations.map(l=>l.locale).sort(),['en_US','es_ES','fr_FR','pt_BR','ru_RU']);
+  for (const entry of product.localizations) {
+    assert.equal(entry.displayName,'SameReply Plus');
+    assert.match(entry.description,/10/);
+  }
+  assert.equal(product.localizations.find(l=>l.locale==='en_US').description,'Send without the 10-second wait. Pay once.');
+});
+
 test('Chrome: Apple test receipt distinguishes a free code from another unlock, with no receipt detail in production',
   {skip:!process.env.BROWSER_DRIVER}, async t => {
   let receipt;
@@ -705,6 +721,19 @@ test('Chrome: Apple test receipt distinguishes a free code from another unlock, 
   page.setDefaultTimeout(5000);
   await page.goto(f.url);
   await page.locator('#settings-open').click();
+  receipt = {status:'product',price:'4,99 €',owned:false};
+  for (const lang of ['en','es','pt','fr','ru']) {
+    await page.locator('#interface-language').selectOption(lang);
+    await page.locator('html[lang^="'+lang+'"]').waitFor();
+    await page.getByRole('button',{name:'SameReply Plus',exact:true}).click();
+    const dialog = page.getByRole('dialog',{name:'SameReply Plus',exact:true});
+    await dialog.getByRole('button',{name:/SameReply Plus.*4,99 €/}).waitFor();
+    assert.match(await dialog.locator('#delay-apple-copy').innerText(),/SameReply Plus.*10/);
+    assert.doesNotMatch(await dialog.innerText(),/Tribute|Telegram|Remove Send Delay|\$4\.99/);
+    assert.equal(await dialog.locator('#license-summary').isVisible(),false);
+    assert.equal(await dialog.locator('#license-choose').isVisible(),false);
+    await dialog.locator('#delay-close').click();
+  }
   for (const [result,expected] of [
     [{owned:true,testFreeCode:false},'Задержка отключена. Тест Apple: бесплатный код не подтверждён.'],
     [{owned:true,testFreeCode:true},'Задержка отключена. Тест Apple: бесплатный код подтверждён.'],
@@ -733,8 +762,8 @@ test('Chrome: Mac App Store countdown cancels safely, pauses for code entry and 
   const box = page.locator('#compose-text'), arrow = page.locator('#create-draft');
   await box.fill('Мой ответ');
   await arrow.click();
-  await page.getByRole('dialog',{name:'Нравится SameReply?'}).waitFor();
-  await page.getByRole('button',{name:'Поддержать разработчика за 4,99 €'}).waitFor();
+  await page.getByRole('dialog',{name:'SameReply Plus'}).waitFor();
+  await page.getByRole('button',{name:'Купить SameReply Plus за 4,99 €'}).waitFor();
   assert.equal(await page.locator('#license-refund').isVisible(),false);
   assert.equal(await page.locator('#delay-terms').isVisible(),false);
   await page.getByText('Отменить отправку').click();

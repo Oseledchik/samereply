@@ -53,9 +53,7 @@ export function createSendDialog(api) {
 
   function renderStore(state,message) {
     if (current !== state || state.dispatching) return;
-    title.textContent = state.website
-      ? state.ticket ? t('Не хотите ждать?') : 'SameReply Plus'
-      : state.owned ? productName : t('Нравится SameReply?');
+    title.textContent = state.website && state.ticket ? t('Не хотите ждать?') : productName;
     $('delay-offer').hidden = !!state.owned;
     $('delay-apple-actions').hidden = state.website;
     $('delay-apple-copy').hidden = state.website;
@@ -79,7 +77,7 @@ export function createSendDialog(api) {
     form.querySelector('button').disabled = !!state.busy || !!state.loading;
     key.disabled = !!state.busy;
     buy.hidden = state.website;
-    buy.textContent = state.price ? t('Поддержать разработчика за {0}',state.price) : t('Поддержать разработчика');
+    buy.textContent = state.price ? t('Купить SameReply Plus за {0}',state.price) : t('Купить SameReply Plus');
     buy.disabled = state.busy || !state.price;
     redeem.disabled = restore.disabled = state.busy;
     status.textContent = message;
