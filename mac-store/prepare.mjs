@@ -15,6 +15,7 @@ const info = dir => JSON.parse(execFileSync('/usr/bin/plutil',['-convert','json'
 const pkg = json('package.json'), main = info(contents);
 assert.equal(main.CFBundleIdentifier,id);
 assert.equal(pkg.distribution,'mac-app-store');
+assert.equal(pkg.voiceEngine,'whisper.cpp');
 assert.equal(main.CFBundleShortVersionString,pkg.version);
 assert.ok(main.NSMicrophoneUsageDescription?.trim());
 assert.match(main.CFBundleVersion,/^[1-9]\d{0,3}$/);
@@ -23,6 +24,15 @@ assert.equal(main.LSApplicationCategoryType,'public.app-category.social-networki
 execFileSync('/usr/bin/codesign',['--verify','--deep','--strict',app]);
 const arch = file => execFileSync('/usr/bin/lipo',['-archs',file],{encoding:'utf8'}).trim();
 assert.equal(arch(join(contents,'MacOS','SameReply')),'arm64');
+for (const name of ['whisper-cli','voice-decode']) {
+  const file = join(contents,'Helpers',name);
+  assert.equal(arch(file),'arm64');
+  const version = execFileSync('xcrun',['vtool','-show-build',file],{encoding:'utf8'}).match(/minos\s+(\S+)/)?.[1];
+  assert.ok(version && version.localeCompare(main.LSMinimumSystemVersion,'en',{numeric:true}) <= 0,
+    name+' requires macOS '+version+', app targets '+main.LSMinimumSystemVersion);
+}
+for (const name of ['vad.bin','whisper-LICENSE','silero-LICENSE','ffmpeg-LICENSE'])
+  assert.ok(existsSync(join(resources,'voice',name)),name);
 const frameworks = join(contents,'Frameworks');
 const helpers = readdirSync(frameworks).filter(n => n.endsWith('.app'));
 assert.ok(helpers.length);
