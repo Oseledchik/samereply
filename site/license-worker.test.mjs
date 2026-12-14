@@ -354,7 +354,7 @@ test('Feedback: check the installation server-side, never forward credentials, k
   }
   assert.equal(sent.length,4);
 });
-test('Tribute status: only a private owner command reads the configured product, even with sales closed',async t => {
+test('Tribute status: only a private owner command compares the current and three historical products',async t => {
   const {env,db,admin,product,app,opened} = setup(t);
   env.TELEGRAM_ADMIN_ID = '123';
   env.SALES_ENABLED = 'false';
@@ -363,9 +363,11 @@ test('Tribute status: only a private owner command reads the configured product,
     body:JSON.stringify({message:{chat:{id:123,type:'private'},from:{id:123},text:'/status',...message}}),
   });
   const calls = [];
+  const statuses = new Map([[456,'new'],[192054,'approved'],[192056,'rejected'],[192057,'pending']]);
   const lookup = async (url,opts) => {
     calls.push([url,opts.method || 'GET',opts.redirect,opts.headers['Cache-Control']]);
-    return Response.json({id:456,status:'pending',webLink:'private',description:'private'});
+    const id = Number(url.split('/').pop());
+    return Response.json({id,status:statuses.get(id),webLink:'private',description:'private'});
   };
   for (const m of [{from:{id:555},chat:{id:555,type:'private'}},{from:{id:555}},
     {chat:{id:123,type:'group'}},{forward_origin:{}},{from:{id:123,is_bot:true}}]) {
@@ -375,9 +377,14 @@ test('Tribute status: only a private owner command reads the configured product,
   assert.equal((await handle(new Request(endpoint+'status'),env,lookup)).status,404);
   assert.equal(calls.length,0);
   const result = await (await handle(request(),env,lookup)).json();
-  assert.deepEqual(calls,[['https://tribute.tg/api/v1/products/456','GET','manual','no-cache']]);
+  assert.deepEqual(calls,[...statuses.keys()].map(id=>['https://tribute.tg/api/v1/products/'+id,'GET','manual','no-cache']));
   assert.deepEqual(result,{method:'sendMessage',chat_id:123,
-    text:'SameReply Plus №456\nTribute: На проверке (pending)\nПродажи в приложении: выключены.'});
+    text:'Tribute\nSameReply Plus №456: Статус не описан в документации (new)\nStandard №192054: Одобрен (approved)'+
+      '\nSupporter №192056: Отклонён (rejected)\nPatron №192057: На проверке (pending)\nПродажи через Tribute в приложении: выключены.'});
+  const partial = await (await handle(request(),env,(url,opts) =>
+    url.endsWith('/192056') ? new Response(null,{status:429}) : lookup(url,opts))).json();
+  assert.match(partial.text,/Supporter №192056: Не удалось получить статус \(карточка: HTTP 429\)/);
+  assert.match(partial.text,/Patron №192057: На проверке \(pending\)/);
   const viaCatalog = async (url,opts) => {
     if (url.endsWith('/456')) return new Response(null,{status:404});
     assert.equal(opts.headers['Api-Key'],env.TRIBUTE_API_KEY);
@@ -386,7 +393,7 @@ test('Tribute status: only a private owner command reads the configured product,
   const catalog = await (await handle(request(),env,viaCatalog)).json();
   assert.match(catalog.text,/Одобрен .*по каталогу/);
   assert.match(catalog.text,/выключены/);
-  for (const [status,label] of [['new','Новый товар, решение не указано'],['approved','Одобрен'],['rejected','Отклонён']]) {
+  for (const [status,label] of [['new','Статус не описан в документации'],['approved','Одобрен'],['rejected','Отклонён']]) {
     product.status = status;
     const answer = await admin('/status');
     assert.ok(answer.text.includes(label+' ('+status+')'));

@@ -130,7 +130,7 @@ async function readProduct(product,env,http,catalog=false) {
 
 async function moderation(product,env,http) {
   // Tribute also returns "new" for a live card. Do not infer moderation from its availability.
-  const labels = {new:'Новый товар, решение не указано',pending:'На проверке',approved:'Одобрен',rejected:'Отклонён'};
+  const labels = {new:'Статус не описан в документации',pending:'На проверке',approved:'Одобрен',rejected:'Отклонён'};
   const errors = [];
   for (const catalog of [false,true]) {
     const {item,error} = await readProduct(product,env,http,catalog);
@@ -298,10 +298,15 @@ async function telegram(request,raw,env,ready,now,http) {
   if (env.TELEGRAM_ADMIN_ID === String(m.from.id) && m.text !== '/start license' && !challenge) {
     if (m.text === '/status') {
       const product = Number(env.TRIBUTE_PRODUCT_5);
-      const result = await moderation(product,env,http);
+      // Historical IDs are for comparison only, never used for payment or key issuance.
+      const listings = [[product,'SameReply Plus'],[192054,'Standard'],[192056,'Supporter'],[192057,'Patron']];
+      const lines = await Promise.all(listings.map(async ([number,name]) => {
+        const title = id(number) ? name+' №'+number : name;
+        return title+': '+await moderation(number,env,http);
+      }));
       const sales = env.SALES_ENABLED === 'true' ? 'включены' : 'выключены';
-      const title = id(product) ? 'SameReply Plus №'+product : 'SameReply Plus';
-      return reply({method:'sendMessage',chat_id:m.chat.id,text:title+'\nTribute: '+result+'\nПродажи в приложении: '+sales+'.'});
+      return reply({method:'sendMessage',chat_id:m.chat.id,
+        text:'Tribute\n'+lines.join('\n')+'\nПродажи через Tribute в приложении: '+sales+'.'});
     }
     return promoAdmin(env,m,now);
   }
