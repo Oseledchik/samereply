@@ -11,14 +11,23 @@ const issueKey = async (env,purchase) => 'SR-'+(await sign(env.LICENSE_SECRET,'r
 
 const priceUSD = 5;
 
-async function checkout(dollars,id,env,http) {
+async function readProduct(product,env,http) {
+  if (!id(product) || !env.TRIBUTE_API_KEY) return null;
+  try {
+    const response = await http('https://tribute.tg/api/v1/products/'+product,{
+      headers:{'Api-Key':env.TRIBUTE_API_KEY},redirect:'manual',signal:AbortSignal.timeout(5500),cache:'no-store',
+    });
+    if (!response.ok) return null;
+    const item = await response.json();
+    return item?.id === product ? item : null;
+  } catch { return null; }
+}
+
+async function checkout(dollars,product,env,http) {
   if (env.SALES_ENABLED !== 'true' || dollars !== priceUSD) return reject(403);
-  const response = await http('https://tribute.tg/api/v1/products/'+id,{
-    headers:{'Api-Key':env.TRIBUTE_API_KEY},redirect:'manual',signal:AbortSignal.timeout(5500),
-  });
-  if (!response.ok) return reject(503);
-  const item = await response.json();
-  if (item.id !== id || item.type !== 'digital' || item.isCustom !== false ||
+  const item = await readProduct(product,env,http);
+  if (!item) return reject(503);
+  if (item.type !== 'digital' || item.isCustom !== false ||
       item.status !== 'approved' || item.acceptCards !== true ||
       item.amount !== priceUSD*100 || item.currency?.toLowerCase() !== 'usd') return reject(409);
   const slug = /^https:\/\/web\.tribute\.tg\/p\/([A-Za-z0-9_-]{1,100})\/?$/.exec(item.webLink)?.[1];
@@ -118,14 +127,26 @@ async function promoAdmin(env,m,now) {
   return send(label+'\n'+info+'\n\nАннулировать: /revoke_'+row.id);
 }
 
-async function telegram(request,raw,env,ready,now) {
+async function telegram(request,raw,env,ready,now,http) {
   const token = request.headers.get('X-Telegram-Bot-Api-Secret-Token');
   if (!token || !await crypto.subtle.verify('HMAC',await keyFor(env.LICENSE_SECRET,'verify'),
     await crypto.subtle.sign('HMAC',await keyFor(env.LICENSE_SECRET,'sign'),bytes(env.TELEGRAM_WEBHOOK_SECRET)),bytes(token))) return reject(401);
   const {message:m} = JSON.parse(new TextDecoder().decode(raw));
   if (m?.chat?.type !== 'private' || !id(m.from?.id) || m.from.id !== m.chat.id ||
       m.from.is_bot || m.forward_origin || typeof m.text !== 'string') return reply({ok:true});
-  if (env.TELEGRAM_ADMIN_ID === String(m.from.id) && m.text !== '/start license') return promoAdmin(env,m,now);
+  if (env.TELEGRAM_ADMIN_ID === String(m.from.id) && m.text !== '/start license') {
+    if (m.text === '/status') {
+      const product = Number(env.TRIBUTE_PRODUCT_5);
+      const item = await readProduct(product,env,http);
+      const labels = {pending:'На проверке',approved:'Одобрен',rejected:'Отклонён'};
+      const result = typeof item?.status === 'string' && Object.hasOwn(labels,item.status)
+        ? labels[item.status]+' ('+item.status+')' : 'Не удалось получить статус. Повторите /status позже.';
+      const sales = env.SALES_ENABLED === 'true' ? 'включены' : 'выключены';
+      const title = id(product) ? 'SameReply Plus №'+product : 'SameReply Plus';
+      return reply({method:'sendMessage',chat_id:m.chat.id,text:title+'\nTribute: '+result+'\nПродажи в приложении: '+sales+'.'});
+    }
+    return promoAdmin(env,m,now);
+  }
   if (!/^\/start(?: license)?$/.test(m.text)) return reply({ok:true});
   const locale = m.from.language_code?.split('-')[0];
   if (!ready) {
@@ -201,7 +222,7 @@ export async function handle(request,env,http = fetch,clock = Date.now) {
     }
     const raw = await new Blob(chunks).arrayBuffer();
     if (action === 'tribute') return await tribute(request,raw,env,product);
-    if (action === 'telegram') return await telegram(request,raw,env,configured,clock());
+    if (action === 'telegram') return await telegram(request,raw,env,configured,clock(),http);
     const input = JSON.parse(new TextDecoder().decode(raw));
     if (action === 'checkout') return bot ? await checkout(input.dollars,product,env,http) : reject(503);
     return await license(env,action,input,clock());

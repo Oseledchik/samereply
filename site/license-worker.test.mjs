@@ -101,6 +101,48 @@ test('Feedback: check the installation server-side, never forward credentials, k
   }
   assert.equal(sent.length,4);
 });
+test('Tribute status: only a private owner command reads the configured product, even with sales closed',async t => {
+  const {env,db,admin,product,app,opened} = setup(t);
+  env.TELEGRAM_ADMIN_ID = '123';
+  env.SALES_ENABLED = 'false';
+  const request = (message={},secret=env.TELEGRAM_WEBHOOK_SECRET) => new Request(endpoint+'telegram',{
+    method:'POST',headers:{'X-Telegram-Bot-Api-Secret-Token':secret},
+    body:JSON.stringify({message:{chat:{id:123,type:'private'},from:{id:123},text:'/status',...message}}),
+  });
+  const calls = [];
+  const lookup = async (url,opts) => {
+    calls.push([url,opts.method || 'GET',opts.redirect,opts.cache]);
+    return Response.json({id:456,status:'pending',webLink:'private',description:'private'});
+  };
+  for (const m of [{from:{id:555},chat:{id:555,type:'private'}},{from:{id:555}},
+    {chat:{id:123,type:'group'}},{forward_origin:{}},{from:{id:123,is_bot:true}}]) {
+    assert.deepEqual(await (await handle(request(m),env,lookup)).json(),{ok:true});
+  }
+  assert.equal((await handle(request({},'wrong'),env,lookup)).status,401);
+  assert.equal((await handle(new Request(endpoint+'status'),env,lookup)).status,404);
+  assert.equal(calls.length,0);
+  const result = await (await handle(request(),env,lookup)).json();
+  assert.deepEqual(calls,[['https://tribute.tg/api/v1/products/456','GET','manual','no-store']]);
+  assert.deepEqual(result,{method:'sendMessage',chat_id:123,
+    text:'SameReply Plus №456\nTribute: На проверке (pending)\nПродажи в приложении: выключены.'});
+  for (const [status,label] of [['approved','Одобрен'],['rejected','Отклонён']]) {
+    product.status = status;
+    const answer = await admin('/status');
+    assert.ok(answer.text.includes(label+' ('+status+')'));
+    assert.match(answer.text,/выключены/);
+    assert.equal((await app().request('product')).enabled,false);
+  }
+  for (const fail of [async()=>Response.json({id:999,status:'approved'}),async()=>Response.json({id:456,status:'unknown'}),
+    async()=>new Response('private',{status:403}),async()=>{throw new Error('private');}]) {
+    const error = await (await handle(request(),env,fail)).json();
+    assert.match(error.text,/Не удалось получить статус/);
+    assert.doesNotMatch(error.text,/pending|approved|rejected|private/);
+  }
+  assert.deepEqual(opened,[]);
+  for (const table of ['samereply_purchases','samereply_promos'])
+    assert.equal(db.prepare('SELECT count(*) n FROM '+table).get().n,0);
+});
+
 test('Promos: only the configured owner in a private chat can issue, list or revoke; Telegram retries are safe',async t => {
   const {db,admin,env,app,telegram} = setup(t);
   assert.equal((await admin('7 дней')).text,undefined);
