@@ -249,11 +249,13 @@ async function checkCoach(page,selector,copy) {
       visible:rect.bottom > (modal?.top ?? 0) && rect.top < (modal?.bottom ?? innerHeight) &&
         rect.left < innerWidth && rect.right > 0,
       clear:area.right <= rect.left || area.left >= rect.right || area.bottom <= rect.top || area.top >= rect.bottom,
+      nearSettings:target.id !== 'settings-open' || (area.top >= rect.bottom && area.top - rect.bottom <= 16 &&
+        area.left <= rect.left && area.right >= rect.right - 1),
       controls:area.left >= 0 && area.right <= innerWidth+1 && area.bottom <= innerHeight+1 &&
         action.top >= area.top && action.bottom <= area.bottom+1 && action.right <= area.right+1,
     };
   });
-  assert.ok(info.visible && info.clear && info.controls,JSON.stringify(info));
+  assert.ok(info.visible && info.clear && info.controls && info.nearSettings,JSON.stringify(info));
 }
 
 async function checkFirstReply(board,run) {
@@ -457,6 +459,7 @@ test('Mac tour walks through every step, dismisses unused windows and preserves 
   await demo.locator('#coach-next').click();
   await closed;
   await board.locator('#coach-count').getByText('Step 7',{exact:true}).waitFor();
+  await checkCoach(board,'#settings-open',tips.waOpen.en);
   await board.locator('#settings-open[data-coach-focus]').click();
   await board.locator('#wa-connect[data-coach-focus]').waitFor();
   assert.ok(await board.locator('#settings').evaluate(el =>

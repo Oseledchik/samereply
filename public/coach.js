@@ -97,10 +97,13 @@ export function createCoach() {
     }
     const panel = modal?.getBoundingClientRect();
     const rect = (target.closest('.address-book-actions') || target).getBoundingClientRect();
-    const left = beside ? editor.left-w-edge :
+    let left = beside ? editor.left-w-edge :
       side ? clamp((panel?.right ?? innerWidth)+edge,edge,innerWidth-w-edge) : (innerWidth-w)/2;
     let top = side && panel ? clamp(rect.top,edge,innerHeight-h-edge) : Math.max(edge,bottom-h-edge);
-    if (!modal && rect.top < top+h && rect.bottom > top && rect.left < left+w && rect.right > left) {
+    if (target.id === 'settings-open' && rect.bottom+h+2*edge <= (editor?.height ? editor.top : innerHeight)) {
+      left = clamp(rect.right-w,edge,innerWidth-w-edge);
+      top = rect.bottom+edge;
+    } else if (!modal && rect.top < top+h && rect.bottom > top && rect.left < left+w && rect.right > left) {
       top = Math.max(edge,rect.top-h-edge);
     }
     box.style.left = `${Math.round(left)}px`;
