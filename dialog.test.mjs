@@ -418,6 +418,10 @@ test('Chrome: Tribute starts only on confirmation, offers only $5, keeps key ent
     assert.equal(await page.locator('#delay-title').innerText(),'SameReply Plus');
     assert.match(await page.locator('#license-summary').innerText(),/SameReply Plus.*10/);
     assert.equal(await page.locator('#license-choose').innerText(),'SameReply Plus · $5');
+    const delivery = page.locator('#license-delivery');
+    await delivery.waitFor();
+    assert.match(await delivery.innerText(),/\? .+ Telegram$/);
+    assert.ok(await delivery.evaluate(el => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight),lang);
     assert.doesNotMatch(await page.locator('#send-delay').innerText(),/Supporter|Patron|\$10|\$20/);
     assert.equal(await checkout.isVisible(),false);
     await page.locator('#license-choose').click();
@@ -554,7 +558,7 @@ test('Chrome: Telegram activation opens the license dialog, leaves the 16th unse
   await send.click();
   await page.locator('#license-choose').click();
   await page.locator('#license-checkout').click();
-  await page.getByRole('button',{name:'Открыть бота в Telegram'}).click();
+  await page.getByRole('button',{name:'Уже оплатили? Активировать через Telegram',exact:true}).click();
   await status.getByText(/В боте нажмите/).waitFor();
   await activate('owned');
   await status.getByText('Бессрочная лицензия · Активирована').waitFor();
