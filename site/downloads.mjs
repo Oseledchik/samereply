@@ -1,9 +1,9 @@
 const labels = {
-  ru:['Скачать бесплатно','Скачать','Mac и Windows','Без цифровой подписи. Windows может показать предупреждение.','Продажи пока закрыты. Ключ или промокод можно ввести в настройках.'],
-  en:['Download free','Download','Mac and Windows','Unsigned installer. Windows may show a warning.','Sales are not open yet. You can enter a key or promo code in Settings.'],
-  es:['Descargar gratis','Descargar','Mac y Windows','Instalador sin firma digital. Windows puede mostrar una advertencia.','La venta aún no está abierta. Podés ingresar tu clave o código promocional en Ajustes.'],
-  pt:['Baixar grátis','Baixar','Mac e Windows','Instalador sem assinatura digital. O Windows pode exibir um aviso.','As vendas ainda não começaram. Insira sua chave ou código promocional nas configurações.'],
-  fr:['Télécharger gratuitement','Télécharger','Mac et Windows','Fichier non signé. Windows peut afficher un avertissement.','Les ventes ne sont pas encore ouvertes. Vous pouvez saisir une clé ou un code promo dans les paramètres.'],
+  ru:['Скачать бесплатно','Скачать','Mac и Windows','Продажи пока закрыты. Ключ или промокод можно ввести в настройках.'],
+  en:['Download free','Download','Mac and Windows','Sales are not open yet. You can enter a key or promo code in Settings.'],
+  es:['Descargar gratis','Descargar','Mac y Windows','La venta aún no está abierta. Podés ingresar tu clave o código promocional en Ajustes.'],
+  pt:['Baixar grátis','Baixar','Mac e Windows','As vendas ainda não começaram. Insira sua chave ou código promocional nas configurações.'],
+  fr:['Télécharger gratuitement','Télécharger','Mac et Windows','Les ventes ne sont pas encore ouvertes. Vous pouvez saisir une clé ou un code promo dans les paramètres.'],
 };
 const pricing = {
   ru: {
@@ -42,7 +42,7 @@ const style = `<style>
 #CTA.directCTA{align-items:start}
 .directVersion p{max-width:58ch;margin:6px auto}
 .directVersion p:last-of-type{color:var(--m);font-weight:600}
-#CTA .downloads-note,.directVersion .sale-note{display:block;color:#b7cbda;font-size:14px;line-height:1.45;max-width:38ch;margin:14px auto 0}
+.directVersion .sale-note{display:block;color:#b7cbda;font-size:14px;line-height:1.45;max-width:38ch;margin:14px auto 0}
 header .download{padding:9px 14px;font-size:14px;white-space:nowrap}
 @media(max-width:1100px){header .download{display:none}}
 </style>`;
@@ -50,7 +50,7 @@ header .download{padding:9px 14px;font-size:14px;white-space:nowrap}
 // The live homepage includes extra copy and animation. Enhance it without replacing its assets.
 export function downloadPage(html,lang,env) {
   const copy = pricing[lang] || pricing.en;
-  const [free,download,platforms,warning,closed] = labels[lang] || labels.en;
+  const [free,download,platforms,closed] = labels[lang] || labels.en;
   const note = env.SALES_OPEN === true ? '' : `<small class="sale-note">${closed}</small>`;
   html = html.replace(/(<button data-dest="PRICE">)[^<]+/, '$1'+copy.menu)
     .replace(/(<div class="priceIntro"><h2>)[^<]+(<\/h2>\s*<div class="ten">)[^<]+/,
@@ -68,5 +68,5 @@ export function downloadPage(html,lang,env) {
     .replace('</select></header>',`</select><a class="download" href="#CTA">${free}</a></header>`)
     .replace(/<div class="mac">[\s\S]*?<div class="mockStatus"/,
       `<div class="mac"><h2>macOS</h2><p>Apple Silicon · ${mac.version}</p>${macLink}</div>`+
-      `<div class="windows"><h2>Windows</h2><p>x64 · ${win.version}</p>${winLink}<small class="downloads-note">${warning}</small></div><div class="mockStatus"`);
+      `<div class="windows"><h2>Windows</h2><p>x64 · ${win.version}</p>${winLink}</div><div class="mockStatus"`);
 }

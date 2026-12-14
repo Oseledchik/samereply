@@ -33,6 +33,8 @@ test('Both downloads in five languages, no checkout, no unknown files, no change
   for (const path of Object.keys(locales)) {
     const html = await (await live(path)).text();
     assert.match(html,/href="#CTA"/);
+    assert.doesNotMatch(html,/downloads-note|Unsigned installer/);
+    assert.match(html,/<div class="windows"><h2>Windows<\/h2><p>x64 · 0\.2\.5<\/p><a [^>]+ download>[^<]+ EXE<\/a><\/div>/);
     assert.match(html, /data-dest="PRICE">[^<]*Plus<\/button>/);
     assert.match(html, /class="priceIntro"><h2>[^<]*15[^<]*<\/h2>\s*<div class="ten">10 /);
     const plus = html.match(/class="directVersion">([\s\S]*?)<\/div>/)?.[1] || '';
