@@ -6,3 +6,13 @@ These instructions apply only to SameReply. Do not change IMPRIA or its reposito
 - Verify each completed change with the relevant checks. Then make a separate commit and push it to `origin` so the history stays current. Stage only the files for that change; leave unrelated edits alone.
 - Before every push, verify that `origin` points to `Oseledchik/samereplay` and that GitHub reports the repository as private. If verification fails or a normal push is refused, report it instead of forcing the push or changing repository visibility.
 - Keep user profiles, messages, credentials, backups, downloaded models, dependencies and installers out of Git. A push of source changes is not permission to publish a release or change an installation.
+
+## Stable Mac builds
+
+When Sergey asks to build a stable SameReply for direct Mac distribution ("собирай стаб"), do all three steps without asking again, unless he explicitly limits the request:
+
+1. Sign the app with Developer ID Application, hardened runtime and a timestamp. Verify the signature and microphone entitlements.
+2. Submit the signed app in a ZIP to Apple's notary service using the saved Keychain profile. Wait for Accepted. If interrupted, check the existing submission ID before retrying.
+3. Staple and validate the app ticket. Use that same app for the update ZIP and signed DMG. Notarize, staple and validate the DMG too. Check Gatekeeper on the final DMG and the app inside both delivered files. Compute SHA-256 only after stapling.
+
+Do not call a signed-only build ready. This does not authorize installation, publishing, uploading to the update server, or Mac App Store submission. Do not replace published files.
