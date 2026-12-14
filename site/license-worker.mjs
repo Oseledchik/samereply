@@ -33,6 +33,24 @@ const paymentId = value => typeof value === 'string' && /^pay_[a-zA-Z0-9_-]{1,90
 const cardProof = (env,session,installation) =>
   ['checkout',env.DODO_MODE,env.DODO_BRAND_ID,env.DODO_PRODUCT_ID,session,installation].join(':');
 
+// Only the server-side payment receipt can authorize a free checkout.
+// Dodo reports an array for stacked discounts and a single ID on older receipts.
+function matchesCardPrice(env,payment) {
+  const cents = priceUSD*100;
+  if (payment.currency !== 'USD') return false;
+  if (payment.total_amount === cents ||
+      (Number.isSafeInteger(payment.tax) && payment.tax > 0 && payment.total_amount === cents+payment.tax)) return true;
+  const expected = env.DODO_PLUS_DISCOUNT_ID;
+  if (payment.total_amount !== 0 || !expected || (payment.tax ?? 0) !== 0) return false;
+  const {discount_id,discounts} = payment;
+  if (discount_id != null && discount_id !== expected) return false;
+  if (discounts == null || (Array.isArray(discounts) && !discounts.length)) return discount_id === expected;
+  if (!Array.isArray(discounts) || discounts.length !== 1) return false;
+  const offer = discounts[0];
+  return offer?.discount_id === expected && offer.type === 'percentage' && offer.amount === 10000 &&
+    offer.usage_limit === 1 && offer.restricted_to?.length === 1 && offer.restricted_to[0] === env.DODO_PRODUCT_ID;
+}
+
 async function cardCheckout(env,http,{installation,dollars}) {
   if (dollars !== priceUSD || typeof installation !== 'string' || !/^[a-f0-9]{64}$/.test(installation)) return reject(400);
   const product = await dodo(env,http,'products/'+env.DODO_PRODUCT_ID);
@@ -44,7 +62,7 @@ async function cardCheckout(env,http,{installation,dollars}) {
   const {session_id:session,checkout_url:url} = await dodo(env,http,'checkouts',{
     product_cart:[{product_id:product.product_id,quantity:1}],billing_currency:'USD',
     allowed_payment_method_types:['credit','debit'],
-    feature_flags:{allow_currency_selection:false,allow_discount_code:false,allow_editing_addons:false},
+    feature_flags:{allow_currency_selection:false,allow_discount_code:!!env.DODO_PLUS_DISCOUNT_ID,allow_editing_addons:false},
   });
   const origin = env.DODO_MODE === 'test' ? 'https://test.checkout.dodopayments.com' : 'https://checkout.dodopayments.com';
   if (!sessionId(session) || url !== origin+'/session/'+session) return reject(502);
@@ -73,11 +91,9 @@ async function cardCheck(env,http,{installation,session,proof},now) {
   if (checkout.payment_status !== 'succeeded' || !paymentId(checkout.payment_id)) return reply({status:'cardWaiting'});
   const p = await cardPayment(env,http,checkout.payment_id);
   const item = p.product_cart?.[0];
-  const cents = priceUSD*100;
   if (p.checkout_session_id !== session || p.status !== 'succeeded' || p.subscription_id || p.subscription_ids?.length ||
-      p.product_cart?.length !== 1 || item.product_id !== env.DODO_PRODUCT_ID || item.quantity !== 1 ||
-      p.currency !== 'USD' || (p.total_amount !== cents &&
-      !(Number.isSafeInteger(p.tax) && p.tax > 0 && p.total_amount === cents+p.tax))) return reject(409);
+      p.product_cart?.length !== 1 || item?.product_id !== env.DODO_PRODUCT_ID || item.quantity !== 1 ||
+      !matchesCardPrice(env,p)) return reject(409);
   if (p.refund_status === 'full') return reply({status:'refunded'});
   if (p.refund_status || p.disputes?.length || p.refunds?.some(r => r.status !== 'failed')) return reject(409);
   const purchase = 'dodo:'+env.DODO_MODE+':'+p.payment_id;

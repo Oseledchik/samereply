@@ -91,7 +91,7 @@ function dodoFixture(t,provider) {
       const body = JSON.parse(opts.body);
       assert.deepEqual(body.product_cart,[item]);
       assert.equal(body.billing_currency,'USD');
-      assert.equal(body.feature_flags.allow_discount_code,false);
+      assert.equal(body.feature_flags.allow_discount_code,!!env.DODO_PLUS_DISCOUNT_ID);
       assert.equal(body.customer,undefined);
       assert.equal(body.installation,undefined);
       return Response.json(checkout);
@@ -210,6 +210,57 @@ test('Dodo: reject test on public host, disabled sales, wrong price, unsafe link
   second.proof = (await (await post('card',{...input,installation:second.installation})).json()).proof;
   const results = await Promise.all([claim,second].map(data=>post('card-check',data)));
   assert.deepEqual(results.map(r=>r.status).sort(),[200,409]);
+});
+
+test('Dodo: only the approved one-use Plus discount permits a zero total',async t => {
+  const {env,app,payment,pay,db,opened} = dodoFixture(t);
+  const client = app();
+  const promo = {discount_id:'dsc_demo',type:'percentage',amount:10000,
+    usage_limit:1,restricted_to:[env.DODO_PRODUCT_ID]};
+  env.DODO_PLUS_DISCOUNT_ID = promo.discount_id;
+  assert.equal(JSON.stringify(await client.request('product')).includes(promo.discount_id),false);
+  assert.equal((await client.request('card',5)).status,'cardOpen');
+  assert.equal(opened.length,1);
+  assert.equal((await client.request('card-check')).owned,false);
+  pay();
+  const free = {...payment,total_amount:0,tax:0,refund_status:null,discount_id:null,discounts:[promo]};
+  for (const invalid of [
+    {discounts:[]},{discounts:[promo,promo]},{discount_id:'other'},{total_amount:100},{tax:1},
+    {currency:'EUR'},{status:'processing'},{brand_id:'other'},{checkout_session_id:'cks_other'},
+    {product_cart:[{product_id:'pdt_other',quantity:1}]},{refund_status:'partial'},
+    ...[{discount_id:'other'},{type:'flat'},{amount:9000},{usage_limit:2},{restricted_to:[]},
+      {restricted_to:['pdt_other']}].map(change=>({discounts:[{...promo,...change}]})),
+  ]) {
+    Object.assign(payment,free,invalid);
+    assert.equal((await client.request('card-check')).status,'cardUnknown',JSON.stringify(invalid));
+  }
+  Object.assign(payment,free);
+  delete env.DODO_PLUS_DISCOUNT_ID;
+  assert.equal((await client.request('card-check')).owned,false);
+  assert.equal(db.prepare('SELECT count(*) n FROM samereply_purchases').get().n,0);
+  env.DODO_PLUS_DISCOUNT_ID = promo.discount_id;
+  assert.equal((await client.request('card-check')).owned,true);
+  assert.equal((await app().request('entitlement')).owned,true);
+  assert.equal(db.prepare('SELECT count(*) n FROM samereply_purchases').get().n,1);
+});
+
+test('Dodo: legacy single discount ID must match; full-price Plus still works when discounts are enabled',async t => {
+  for (const total_amount of [0,500]) {
+    const {app,env,payment,pay} = dodoFixture(t);
+    env.DODO_PLUS_DISCOUNT_ID = 'dsc_demo';
+    const client = app();
+    await client.request('product');
+    await client.request('card',5);
+    pay();
+    payment.total_amount = total_amount;
+    if (total_amount === 0) {
+      assert.equal((await client.request('card-check')).owned,false);
+      payment.discount_id = 'dsc_other';
+      assert.equal((await client.request('card-check')).owned,false);
+      payment.discount_id = env.DODO_PLUS_DISCOUNT_ID;
+    }
+    assert.equal((await client.request('card-check')).owned,true);
+  }
 });
 
 test('Dodo: a declined or expired checkout never activates and releases the pending state',async t => {
