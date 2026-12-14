@@ -8,6 +8,7 @@ import { test } from 'node:test';
 import { createWebsiteLicense } from '../website-license.mjs';
 import { createSendGate } from '../send-delay.mjs';
 import { handle } from './license-worker.mjs';
+import { routeTribute } from './tribute-router.mjs';
 import site from './worker.mjs';
 
 const endpoint = 'https://samereply.impria.app/api/license/';
@@ -29,7 +30,7 @@ function setup(t) {
   const product = {};
   const catalog = async (url,opts) => {
     assert.equal(opts.headers['Api-Key'],env.TRIBUTE_API_KEY);
-    assert.equal(opts.redirect,'error');
+    assert.equal(opts.redirect,'manual');
     const id = Number(url.split('/').pop());
     return Response.json({id,amount:[500,1000,2000][id-456],currency:'USD',status:'approved',type:'digital',
       acceptCards:true,isCustom:false,webLink:'https://web.tribute.tg/p/t'+id,...product});
@@ -44,8 +45,8 @@ function setup(t) {
     const mac = createHmac('sha256',env.TRIBUTE_API_KEY).update(body).digest('hex');
     return post('tribute',tamper ? body+' ' : body,{'trbt-signature':mac});
   }
-  const telegram = async (id = 1111,type = 'private',secret = env.TELEGRAM_WEBHOOK_SECRET) => {
-    const body = JSON.stringify({message:{chat:{id,type},from:{id,language_code:'ru'},text:'/start license'}});
+  const telegram = async (id = 1111,type = 'private',secret = env.TELEGRAM_WEBHOOK_SECRET,language_code = 'ru') => {
+    const body = JSON.stringify({message:{chat:{id,type},from:{id,language_code},text:'/start license'}});
     const r = await post('telegram',body,{'X-Telegram-Bot-Api-Secret-Token':secret});
     return r.json();
   };
@@ -227,6 +228,9 @@ test('Tribute: only a signed purchase of this product grants a key, only in the 
 
 test('Three dollar amounts open only the matching approved card checkout; App Store requires a live ID',async t => {
   const {app,env,opened,product} = setup(t);
+  const blocked = await handle(new Request(endpoint+'checkout',{method:'POST',body:'{"dollars":5}'}),env,
+    async () => Response.redirect('https://example.org/'));
+  assert.equal(blocked.status,503);
   const a = app();
   assert.equal((await a.request('product')).store,false);
   await a.request('store');
@@ -272,6 +276,45 @@ test('All three purchases grant one key each, never a donation, wrong amount or 
     assert.equal(await getKey(),undefined);
   }
   assert.equal(keys.size,3);
+});
+
+test('Shared Tribute webhook: buyer gets the same key in five languages; paid and refunded events are idempotent',async t=>{
+  const {env,db,http,getKey,telegram,app,directory} = setup(t);
+  env.SALES_ENABLED = 'false';
+  const products = [191915,191916,191917];
+  const amounts = [5,10,20];
+  const router = {SAMEREPLY_PRODUCTS:products,SAME_REPLY:{fetch:http}};
+  for (const [i,product_id] of products.entries()) {
+    env['TRIBUTE_PRODUCT_'+amounts[i]] = String(product_id);
+    const payload = {product_id,purchase_id:500+i,telegram_user_id:1111,amount:100*amounts[i],currency:'usd'};
+    const notify = async(name='new_digital_product')=>{
+      const body = JSON.stringify({name,payload},null,2);
+      const signature = createHmac('sha256',env.TRIBUTE_API_KEY).update(body).digest('hex');
+      const response = await routeTribute(new Request('https://router.example/tribute',{
+        method:'POST',headers:{'trbt-signature':signature},body,
+      }),router);
+      assert.equal(response.status,200);
+    };
+    await notify();
+    await notify();
+    assert.equal(await getKey(2222),undefined);
+    const key = await getKey();
+    assert.match(key,/^SR-[a-f0-9]{32}$/);
+    for (const [locale,label] of Object.entries({ru:'Ваш',en:'Your',es:'Tu',pt:'Sua',fr:'Votre',ar:'Your'})) {
+      const {text} = await telegram(1111,'private',env.TELEGRAM_WEBHOOK_SECRET,locale);
+      assert.ok(text.startsWith(label+' ') && text.includes(key));
+    }
+    const client = name=>app({directory:join(directory,name+i)});
+    assert.equal((await client('first').request('activate',key)).status,'owned');
+    await notify();
+    assert.equal(await getKey(),undefined);
+    assert.equal((await client('second').request('activate',key)).status,'used');
+    await notify('digital_product_refunded');
+    await notify('digital_product_refunded');
+    await notify();
+    assert.equal((await client('third').request('activate',key)).status,'refunded');
+  }
+  assert.equal(db.prepare('SELECT count(*) n FROM samereply_purchases WHERE refunded=1').get().n,3);
 });
 
 test('One key, competing installs, retained across an offline upgrade but not a clean install',async t => {

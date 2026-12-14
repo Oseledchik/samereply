@@ -15,7 +15,7 @@ async function checkout(dollars,products,env,http) {
   if (env.SALES_ENABLED !== 'true' || !tiers.includes(dollars)) return reject(403);
   const id = products[tiers.indexOf(dollars)];
   const response = await http('https://tribute.tg/api/v1/products/'+id,{
-    headers:{'Api-Key':env.TRIBUTE_API_KEY},redirect:'error',signal:AbortSignal.timeout(5500),
+    headers:{'Api-Key':env.TRIBUTE_API_KEY},redirect:'manual',signal:AbortSignal.timeout(5500),
   });
   if (!response.ok) return reject(503);
   const item = await response.json();
