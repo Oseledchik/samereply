@@ -6,10 +6,21 @@ const host = 'samereply.impria.app';
 const pages = ['', 'support', 'privacy'];
 const languages = { en: 'English', ru: 'Русский', es: 'Español', pt: 'Português', fr: 'Français' };
 const appTopics = {question:'Question',suggestion:'Suggestion',bug:'Bug',complaint:'Complaint'};
+const supportTopics = {general:'General',activation:'Activation',privacy:'Privacy'};
 const copy = {
   en: {
     nav: ['Home', 'Support', 'Privacy'],
-    help: ['Payment issue', 'Get your key in Telegram', 'Topic', 'Activation', 'Privacy', 'For other questions, use Help in the activated app.'],
+    source: 'Where did you install SameReply from?',
+    web: 'Downloaded from the website', apple: 'Installed from the Mac App Store',
+    webHelp: 'For a SameReply Plus purchase through Tribute, sign in with Telegram, not email. After payment, open the bot with that same account and tap Start. If the key is missing, don’t pay again.',
+    activationPath: 'Settings → SameReply license → SameReply Plus · Key or promo code',
+    activate: 'Paste your key and click Activate. Each key works for one installation. Updates keep it active. It cannot be transferred or recovered after you delete the app data.',
+    key: 'Get your key in Telegram', payment: 'Payment help from Tribute',
+    appleHelp: 'In the Mac App Store version, SameReply Plus is a one-time purchase through Apple that removes the 10-second wait before sending. To restore it, sign in to the App Store with the Apple Account you used for the purchase. Then open SameReply:',
+    restorePath: 'Settings → Mac App Store → SameReply Plus → Restore purchase',
+    billing: 'Apple billing support', billingPath: '/billing',
+    contact: 'Contact the developer', free: 'You can write to Sergei Oseledchik without buying Plus.',
+    topic: 'Topic', general: 'General question', activation: 'Purchase or activation', privacy: 'Privacy',
     status: 'Site in preparation',
     intro: 'SameReply for Mac. This page is being prepared.',
     note: 'Your email and message will be sent to the developer via Cloudflare so you can get a reply. Please leave out passwords, codes and private conversations.',
@@ -18,7 +29,17 @@ const copy = {
   },
   ru: {
     nav: ['Главная', 'Поддержка', 'Конфиденциальность'],
-    help: ['Проблема с оплатой', 'Получить ключ в Telegram', 'Тема', 'Активация', 'Конфиденциальность', 'По другим вопросам напишите через «Помощь» в активированном приложении.'],
+    source: 'Откуда вы установили SameReply?',
+    web: 'Скачал с сайта', apple: 'Установил из Mac App Store',
+    webHelp: 'Для покупки SameReply Plus войдите в Tribute через Telegram, не через почту. После оплаты откройте бота с того же аккаунта и нажмите «Старт». Если ключ не пришёл, не платите повторно.',
+    activationPath: 'Настройки → Лицензия SameReply → SameReply Plus · Ключ или промокод',
+    activate: 'Вставьте ключ и нажмите «Активировать». Один ключ действует на одну установку. Обновления сохраняют активацию. Перенести её или восстановить после удаления данных нельзя.',
+    key: 'Получить ключ в Telegram', payment: 'Проблема с оплатой в Tribute',
+    appleHelp: 'В версии из Mac App Store разовая покупка SameReply Plus через Apple убирает паузу в 10 секунд перед отправкой. Чтобы восстановить покупку, войдите в App Store с тем же аккаунтом Apple, с которого её оплатили. Затем откройте в SameReply:',
+    restorePath: 'Настройки → Mac App Store → SameReply Plus → Восстановить покупку',
+    billing: 'Помощь Apple с оплатой', billingPath: '/ru-ru/billing',
+    contact: 'Написать разработчику', free: 'Задать вопрос Сергею Оселедчику можно и без покупки Plus.',
+    topic: 'Тема', general: 'Общий вопрос', activation: 'Покупка или активация', privacy: 'Конфиденциальность',
     status: 'Сайт в разработке',
     intro: 'SameReply для Mac. Готовим эту страницу.',
     note: 'Ваш e-mail и сообщение получит разработчик через Cloudflare, чтобы ответить вам. Не указывайте пароли, коды и личную переписку.',
@@ -27,7 +48,17 @@ const copy = {
   },
   es: {
     nav: ['Inicio', 'Soporte', 'Privacidad'],
-    help: ['Problema con el pago', 'Obtener la clave en Telegram', 'Tema', 'Activación', 'Privacidad', 'Para otras consultas, usá la sección Ayuda de la aplicación activada.'],
+    source: '¿Desde dónde instalaste SameReply?',
+    web: 'Lo descargué del sitio web', apple: 'Lo instalé desde la Mac App Store',
+    webHelp: 'Para comprar SameReply Plus en Tribute, iniciá sesión con Telegram, no con tu correo. Después de pagar, abrí el bot con esa misma cuenta y tocá «Iniciar». Si no recibiste la clave, no vuelvas a pagar.',
+    activationPath: 'Ajustes → Licencia de SameReply → SameReply Plus · Clave o código promocional',
+    activate: 'Pegá la clave y hacé clic en «Activar». Cada clave sirve para una instalación. Las actualizaciones conservan la activación. No podés transferirla ni recuperarla si borrás los datos de la aplicación.',
+    key: 'Obtener la clave en Telegram', payment: 'Ayuda con el pago en Tribute',
+    appleHelp: 'En la versión de la Mac App Store, SameReply Plus es una compra única a través de Apple que elimina la espera de 10 segundos antes de enviar mensajes. Para restaurarla, iniciá sesión en App Store con la misma cuenta de Apple que usaste para la compra. Después, abrí en SameReply:',
+    restorePath: 'Ajustes → Mac App Store → SameReply Plus → Restaurar compra',
+    billing: 'Ayuda de Apple con la facturación', billingPath: '/es-lamr/billing',
+    contact: 'Escribile al desarrollador', free: 'Podés escribirle a Sergei Oseledchik sin comprar Plus.',
+    topic: 'Tema', general: 'Consulta general', activation: 'Compra o activación', privacy: 'Privacidad',
     status: 'Sitio en preparación',
     intro: 'SameReply para Mac. Estamos preparando esta página.',
     note: 'El desarrollador recibirá tu correo y mensaje a través de Cloudflare para poder responderte. No incluyas contraseñas, códigos ni conversaciones privadas.',
@@ -36,7 +67,17 @@ const copy = {
   },
   pt: {
     nav: ['Início', 'Suporte', 'Privacidade'],
-    help: ['Problema com o pagamento', 'Receber a chave pelo Telegram', 'Assunto', 'Ativação', 'Privacidade', 'Para outras dúvidas, use a Ajuda no aplicativo ativado.'],
+    source: 'De onde você instalou o SameReply?',
+    web: 'Baixei do site', apple: 'Instalei pela Mac App Store',
+    webHelp: 'Para comprar o SameReply Plus no Tribute, entre pelo Telegram, não por e-mail. Após o pagamento, abra o bot com a mesma conta e toque em “Iniciar”. Se não receber a chave, não pague de novo.',
+    activationPath: 'Configurações → Licença do SameReply → SameReply Plus · Chave ou código promocional',
+    activate: 'Cole a chave e clique em “Ativar”. Cada chave vale para uma instalação. As atualizações mantêm a ativação. Não é possível transferi-la nem recuperá-la após excluir os dados do aplicativo.',
+    key: 'Receber a chave pelo Telegram', payment: 'Ajuda com o pagamento no Tribute',
+    appleHelp: 'Na versão da Mac App Store, o SameReply Plus é uma compra única pela Apple que elimina a espera de 10 segundos antes do envio. Para restaurar a compra, entre na App Store com a mesma Conta Apple usada na compra. Depois, abra no SameReply:',
+    restorePath: 'Configurações → Mac App Store → SameReply Plus → Restaurar compra',
+    billing: 'Suporte da Apple para cobranças', billingPath: '/pt-br/billing',
+    contact: 'Fale com o desenvolvedor', free: 'Você pode escrever para Sergei Oseledchik sem comprar o Plus.',
+    topic: 'Assunto', general: 'Dúvida geral', activation: 'Compra ou ativação', privacy: 'Privacidade',
     status: 'Site em preparação',
     intro: 'SameReply para Mac. Estamos preparando esta página.',
     note: 'O desenvolvedor receberá seu e-mail e sua mensagem via Cloudflare para responder a você. Não inclua senhas, códigos ou conversas privadas.',
@@ -45,7 +86,17 @@ const copy = {
   },
   fr: {
     nav: ['Accueil', 'Assistance', 'Confidentialité'],
-    help: ['Problème de paiement', 'Obtenir la clé sur Telegram', 'Sujet', 'Activation', 'Confidentialité', 'Pour toute autre question, utilisez l’aide de l’application activée.'],
+    source: 'Comment avez-vous installé SameReply ?',
+    web: 'Depuis le site web', apple: 'Depuis le Mac App Store',
+    webHelp: 'Pour acheter SameReply Plus sur Tribute, connectez-vous via Telegram, pas par e-mail. Après le paiement, ouvrez le bot avec le même compte et appuyez sur « Démarrer ». Si vous ne recevez pas de clé, ne payez pas une deuxième fois.',
+    activationPath: 'Paramètres → Licence SameReply → SameReply Plus · Clé ou code promo',
+    activate: 'Collez la clé et cliquez sur « Activer ». Chaque clé est valable pour une seule installation. Les mises à jour conservent l’activation. Vous ne pouvez ni la transférer ni la récupérer après la suppression des données de l’application.',
+    key: 'Obtenir la clé sur Telegram', payment: 'Aide au paiement sur Tribute',
+    appleHelp: 'Dans la version du Mac App Store, SameReply Plus est un achat unique via Apple qui supprime les 10 secondes d’attente avant l’envoi. Pour restaurer votre achat, connectez-vous à l’App Store avec le compte Apple utilisé pour l’achat. Puis ouvrez dans SameReply :',
+    restorePath: 'Paramètres → Mac App Store → SameReply Plus → Restaurer l’achat',
+    billing: 'Assistance Apple pour la facturation', billingPath: '/fr-fr/billing',
+    contact: 'Contacter le développeur', free: 'Vous pouvez écrire à Sergei Oseledchik sans acheter Plus.',
+    topic: 'Sujet', general: 'Question générale', activation: 'Achat ou activation', privacy: 'Confidentialité',
     status: 'Site en préparation',
     intro: 'SameReply pour Mac. Nous préparons cette page.',
     note: 'Votre adresse e-mail et votre message seront transmis au développeur via Cloudflare pour qu’il puisse vous répondre. N’incluez ni mots de passe, ni codes, ni conversations privées.',
@@ -54,27 +105,43 @@ const copy = {
   }
 };
 
-const path = (lang, page) => '/' + [lang === 'en' ? '' : lang, page].filter(Boolean).join('/');
+const path = (lang, page, appStore = false) => '/' + [lang === 'en' ? '' : lang, page].filter(Boolean).join('/')
+  + (page === 'support' && appStore ? '?source=appstore' : '');
 const escape = value => value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;');
 const active = selected => selected ? ' aria-current="page"' : '';
 
-function render(lang, page, {notice = '', email = '', message = '', topic = ''} = {}) {
+function render(lang, page, {notice = '', email = '', message = '', topic = 'general', appStore = false} = {}) {
   const t = copy[lang];
-  const nav = pages.map((p,i) => `<a href="${path(lang,p)}"${active(page === p)}>${t.nav[i]}</a>`).join('');
+  const nav = pages.map((p,i) => `<a href="${path(lang,p,appStore)}"${active(page === p)}>${t.nav[i]}</a>`).join('');
   const switcher = Object.entries(languages).map(([code,name]) =>
-    `<a href="${path(code,page)}" lang="${code}" hreflang="${code}" title="${name}"${active(lang === code)}>${code.toUpperCase()}</a>`).join('');
+    `<a href="${path(code,page,appStore)}" lang="${code}" hreflang="${code}" title="${name}"${active(lang === code)}>${code.toUpperCase()}</a>`).join('');
   const policy = page === 'privacy' ? privacyPage(lang, path(lang,'support')) : null;
   const pageName = policy?.title ?? t.nav[pages.indexOf(page)];
   const title = page ? pageName : 'SameReply';
   let body = policy?.body ?? `<p>${t.intro}</p><a href="${path(lang,'support')}">${t.nav[1]} →</a>`;
   if (page === 'support') body = `
-    <nav><a href="https://t.me/TributeSupportBot">${t.help[0]} · Tribute</a>
-      <a href="https://t.me/SameReplyKeysBot?start=license">${t.help[1]}</a></nav>
-    <p>${t.help[5]}</p>
-    <p>${t.note}</p>
+    <section class="support" aria-labelledby="source">
+      <h2 id="source">${t.source}</h2>
+      <nav class="source" aria-labelledby="source">
+        <a href="${path(lang,'support')}"${active(!appStore)}>${t.web}</a>
+        <a href="${path(lang,'support',true)}"${active(appStore)}>${t.apple}</a>
+      </nav>
+      ${appStore ? `
+        <p>${t.appleHelp}</p>
+        <p class="steps">${t.restorePath}</p>
+        <a href="https://support.apple.com${t.billingPath}">${t.billing}</a>` : `
+        <p>${t.webHelp}</p>
+        <p class="steps">${t.activationPath}</p>
+        <p>${t.activate}</p>
+        <div class="support-links"><a href="https://t.me/SameReplyKeysBot?start=license">${t.key}</a>
+          <a href="https://t.me/TributeSupportBot">${t.payment}</a></div>`}
+    </section>
+    <h2 id="contact">${t.contact}</h2>
+    <p class="contact-note">${t.free} ${t.note}</p>
     ${notice ? `<strong role="status" class="${notice === 'sent' ? 'success' : 'error'}">${t[notice]}</strong>` : ''}
-    <form method="post" action="${path(lang,'support')}">
-      <label>${t.help[2]}<select name="topic"><option value="activation">${t.help[3]}</option><option value="privacy"${topic==='privacy'?' selected':''}>${t.help[4]}</option></select></label>
+    <form method="post" action="${path(lang,'support',appStore)}" aria-labelledby="contact">
+      <label>${t.topic}<select name="topic">${Object.keys(supportTopics).map(key =>
+        `<option value="${key}"${topic===key?' selected':''}>${t[key]}</option>`).join('')}</select></label>
       <label>${t.address}<input type="email" name="email" autocomplete="email" maxlength="254" required value="${escape(email)}"></label>
       <label>${t.message}<textarea name="message" rows="5" maxlength="3000" required>${escape(message)}</textarea></label>
       <label hidden>Website<input name="website" tabindex="-1" autocomplete="off"></label>
@@ -103,10 +170,21 @@ input,textarea,select{display:block;margin-top:.35rem;width:100%;background:#0f1
 button{background:var(--mint);color:#0b1824;border:0;font-weight:700;justify-self:start;cursor:pointer}
 button:hover{background:#c5f5df}:focus-visible{outline:2px solid #85ced1;outline-offset:4px}
 .success{color:var(--mint)}.error{color:#ffbbac}
+.support-page{padding-block:clamp(1.4rem,4vw,3rem);max-width:43rem;margin:auto}
+.support-page h1{margin-top:0}
+.support-page h2{font-size:1.2rem;line-height:1.35;margin:0 0 .8rem}
+.support{padding-bottom:1.6rem;margin-bottom:1.6rem;border-bottom:1px solid var(--line)}
+.support p,.contact-note{margin:.95rem 0}
+.support-links{display:flex;flex-wrap:wrap;gap:.8rem 1.5rem}
+.support .source{display:grid;grid-template-columns:1fr 1fr;align-items:stretch;gap:.25rem;padding:.25rem;background:#0b1521;border:1px solid var(--line);border-radius:.8rem}
+.source a{display:grid;place-items:center;text-align:center;line-height:1.35;padding:.7rem .45rem;border-radius:.55rem;font-weight:600}
+.source a[aria-current]{background:var(--mint);color:#0b1824;text-decoration:none}
+.support .steps{padding:.7rem 1rem;border-left:3px solid var(--mint);background:#102431;color:#eff7fc;font-weight:600}
+@media(max-width:32rem){.support .source{grid-template-columns:1fr}.source a{font-size:1rem}}
 @media(max-width:42rem){nav{gap:.8rem;font-size:.89rem}header nav{width:100%}}
 ${policy?.style ?? ''}</style></head><body>
 <header><a class="logo" href="${path(lang,'')}">${policy?.logo ?? ''}Same<span>Reply</span></a><nav>${nav}</nav>${policy ? `<nav aria-label="Language">${switcher}</nav>` : ''}</header>
-<main><small>${policy?.date ?? t.status}</small><h1>${title}</h1>${body}</main>
+<main${page === 'support' ? ' class="support-page"' : ''}>${page === 'support' ? '' : `<small>${policy?.date ?? t.status}</small>`}<h1>${title}</h1>${body}</main>
 <footer><span>© Sergei Oseledchik</span><nav aria-label="Language">${switcher}</nav></footer>
 </body></html>`;
 }
@@ -139,10 +217,10 @@ async function homeFile(request, env, filename, lang) {
     isPage ? downloadPage(await file.text(),lang,env) : file.body, {headers:metadata});
 }
 
-async function contact(request,env,lang,inApp = false) {
+async function contact(request,env,lang,{inApp = false,appStore = false} = {}) {
   let topic;
   const problem = (status,notice,fields) => inApp ? new Response(null,{status,headers})
-    : new Response(render(lang,'support',{notice,topic,...fields}),{status,headers});
+    : new Response(render(lang,'support',{notice,topic,appStore,...fields}),{status,headers});
   if (!inApp && request.headers.get('Origin') !== 'https://'+host) return problem(403,'invalid');
   if (request.headers.get('Content-Type')?.split(';')[0] !== 'application/x-www-form-urlencoded') return problem(415,'invalid');
   if (!request.body) return problem(400,'invalid');
@@ -161,8 +239,9 @@ async function contact(request,env,lang,inApp = false) {
     chunks.push(value);
   }
   const data = new URLSearchParams(await new Blob(chunks).text());
-  topic = data.get('topic') ?? 'activation';
-  if (inApp ? !Object.hasOwn(appTopics,topic) : !['activation','privacy'].includes(topic)) return problem(400,'invalid');
+  topic = data.get('topic') ?? 'general';
+  const topics = inApp ? appTopics : supportTopics;
+  if (!Object.hasOwn(topics,topic)) return problem(400,'invalid');
   const email = (data.get('email') || '').trim();
   const message = (data.get('message') || '').trim();
   if (data.get('website') || !message || message.length > 3000 || email.length > 254 ||
@@ -189,7 +268,7 @@ async function contact(request,env,lang,inApp = false) {
     }
     const result = await env.MAIL.send({
       from:'samereply@impria.app', to:env.RECIPIENT, replyTo:email,
-      subject:'[SameReply] '+(inApp ? appTopics[topic] : topic === 'privacy' ? 'Privacy' : 'Activation')+' · '+lang.toUpperCase(),
+      subject:'[SameReply] '+(appStore ? 'Mac App Store · ' : '')+topics[topic]+' · '+lang.toUpperCase(),
       text:`SameReply · ${lang.toUpperCase()}\n${details}Reply to: ${email}\n\n${message}`
     });
     if (!result?.messageId) return problem(502,'error',{email,message});
@@ -197,7 +276,8 @@ async function contact(request,env,lang,inApp = false) {
     return problem(502,'error',{email,message});
   }
   if (inApp) return new Response(null,{status:204,headers});
-  return new Response(null,{status:303,headers:{...headers,Location:path(lang,'support')+'?sent=1'}});
+  const location = path(lang,'support',appStore)+(appStore ? '&' : '?')+'sent=1';
+  return new Response(null,{status:303,headers:{...headers,Location:location}});
 }
 
 export default {
@@ -208,7 +288,7 @@ export default {
     if (pathname.startsWith('/updates/') || pathname.startsWith('/downloads/')) return desktopUpdate(request,env);
     if (pathname === '/api/feedback' && request.method === 'POST') {
       const language = url.searchParams.get('lang');
-      return contact(request,env,Object.hasOwn(languages,language) ? language : 'en',true);
+      return contact(request,env,Object.hasOwn(languages,language) ? language : 'en',{inApp:true});
     }
     if (env.ASSETS && (immutable.test(pathname) || pathname === '/nunito-OFL.txt')) {
       if (!['GET','HEAD'].includes(request.method)) return new Response(null,{status:405,headers});
@@ -218,10 +298,11 @@ export default {
     const lang = Object.hasOwn(languages,parts[0]) ? parts.shift() : 'en';
     const page = parts[0] || '';
     if (!pages.includes(page) || pathname !== path(lang,page)) return new Response(null,{status:404,headers});
-    if (request.method === 'POST' && page === 'support') return contact(request,env,lang);
+    const appStore = page === 'support' && url.searchParams.get('source') === 'appstore';
+    if (request.method === 'POST' && page === 'support') return contact(request,env,lang,{appStore});
     if (!['GET','HEAD'].includes(request.method)) return new Response(null,{status:405,headers});
     if (!page && env.ASSETS) return homeFile(request,env,'/home-'+lang+'.html',lang);
     const notice = url.searchParams.get('sent') === '1' ? 'sent' : '';
-    return new Response(request.method === 'HEAD' ? null : render(lang,page,{notice}),{headers});
+    return new Response(request.method === 'HEAD' ? null : render(lang,page,{notice,appStore}),{headers});
   }
 };

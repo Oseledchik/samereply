@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import worker from './worker.mjs';
+import {translate} from '../public/i18n.js';
 
 const origin = 'https://samereply.impria.app';
 const inbox = 'verified@example.test';
@@ -42,6 +43,75 @@ test('SameReply preview: all 15 pages and their navigation links resolve without
   for(const url of ['https://impria.app/',origin+'/unknown',origin+'/ru/support/invalid']) {
     assert.equal((await worker.fetch(new Request(url),{})).status,404);
   }
+});
+
+const supportUrls = {en:'/support',ru:'/ru/support',es:'/es/support',pt:'/pt/support',fr:'/fr/support'};
+test('Support: five languages, source-specific instructions, direct Apple links and a shared free contact form',async()=>{
+  for (const [lang,url] of Object.entries(supportUrls)) {
+    for (const apple of [false,true]) {
+      const suffix = apple ? '?source=appstore' : '';
+      const page = await worker.fetch(new Request(origin+url+suffix),{});
+      assert.equal(page.status,200);
+      const html = await page.text();
+      const source = html.match(/<nav class="source"[^>]*>([\s\S]*?)<\/nav>/)[1];
+      assert.equal(source.match(/aria-current/g).length,1);
+      assert.ok(source.includes('href="'+url+suffix+'" aria-current="page"'));
+      assert.ok(source.includes('href="'+url+(apple?'':'?source=appstore')+'"'));
+      for (const [code,target] of Object.entries(supportUrls))
+        assert.ok(html.includes('href="'+target+suffix+'" lang="'+code+'"'),lang+' → '+code);
+      assert.ok(html.includes('<form method="post" action="'+url+suffix+'"'));
+      for (const fragment of ['name="email"','name="message"','value="general" selected','value="activation"','value="privacy"','type="submit"','Sergei Oseledchik'])
+        assert.ok(html.includes(fragment),fragment);
+      const text = key => translate(lang,key);
+      if (apple) {
+        assert.ok(html.includes(text('Настройки')+' → Mac App Store → SameReply Plus → '+text('Восстановить покупку')));
+        const locale = {en:'',ru:'/ru-ru',es:'/es-lamr',pt:'/pt-br',fr:'/fr-fr'}[lang];
+        assert.ok(html.includes('href="https://support.apple.com'+locale+'/billing"'));
+        assert.doesNotMatch(html,/Tribute|Telegram|t\.me\/|SameReplyKeysBot|Remove Send Delay/i);
+        assert.ok(!html.includes(text('Ключ или промокод')));
+      } else {
+        assert.ok(html.includes(text('Настройки')+' → '+text('Лицензия SameReply')+' → SameReply Plus · '+text('Ключ или промокод')));
+        assert.ok(html.includes(text('Активировать')));
+        assert.match(html,/https:\/\/t\.me\/SameReplyKeysBot\?start=license/);
+        assert.match(html,/https:\/\/t\.me\/TributeSupportBot/);
+        assert.doesNotMatch(html,/support\.apple\.com/);
+      }
+    }
+  }
+});
+
+test('Chrome: support source selection on desktop and mobile without submitting the form', {skip:!process.env.BROWSER_DRIVER}, async t=>{
+  const {chromium} = await import(process.env.BROWSER_DRIVER);
+  const browser = await chromium.launch({channel:'chrome',headless:true});
+  t.after(()=>browser.close());
+  const page = await browser.newPage();
+  page.setDefaultTimeout(3500);
+  const unexpected = [];
+  await page.route('**/*', async route=>{
+    const req = route.request();
+    if (req.method()!=='GET' || new URL(req.url()).origin!==origin) {
+      unexpected.push(req.method());
+      return route.abort();
+    }
+    const response = await worker.fetch(new Request(req.url()),{});
+    await route.fulfill({status:response.status,headers:Object.fromEntries(response.headers),body:await response.text()});
+  });
+  for (const width of [375,1280]) {
+    await page.setViewportSize({width,height:820});
+    await page.goto(origin+'/support?source=appstore');
+    for (const [lang,path] of Object.entries(supportUrls)) {
+      await page.locator('footer a[lang="'+lang+'"]').click();
+      for (const suffix of ['?source=appstore','']) {
+        assert.equal(page.url(),origin+path+suffix);
+        assert.equal(await page.locator('.source [aria-current]').getAttribute('href'),path+suffix);
+        assert.equal(await page.locator('form button').isEnabled(),true);
+        assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+        await page.locator('.source a:not([aria-current])').click();
+        await page.waitForURL(origin+path+(suffix?'':'?source=appstore'));
+      }
+    }
+  }
+  assert.deepEqual(unexpected,[]);
 });
 
 test('Privacy pages include the lock states, data disclosures and local support links', async () => {
