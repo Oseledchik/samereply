@@ -1,7 +1,7 @@
 {
   "name": "whatsapp-dialog",
   "productName": "SameReply",
-  "version": "0.2.3",
+  "version": "0.2.4",
   "private": true,
   "license": "GPL-3.0-only",
   "main": "desktop.mjs",
@@ -12,7 +12,8 @@
   "scripts": {
     "start": "electron .",
     "app:mac": "bash scripts/make-mac-app.sh",
-    "app:win:dev": "node scripts/make-windows-dev.mjs",
+    "app:win": "node scripts/make-windows.mjs --stable",
+    "app:win:dev": "node scripts/make-windows.mjs",
     "app:mas": "bash scripts/make-mac-app.sh --app-store",
     "app:dev": "bash scripts/make-mac-app.sh --dev",
     "app:dev:install": "node scripts/install-mac-dev.mjs",

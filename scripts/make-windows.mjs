@@ -9,9 +9,13 @@ import sharp from 'sharp';
 
 const require = createRequire(import.meta.url);
 const root = fileURLToPath(new URL('../',import.meta.url));
-const dev = process.argv[2];
-if (!/^[1-9]\d{0,4}$/.test(dev) || Number(dev) > 65535) throw new Error('Usage: npm run app:win:dev -- NUMBER');
-const label = 'dev.' + dev;
+const git = (...args) => execFileSync('git',args,{cwd:root,encoding:'utf8'}).trimEnd();
+const stable = process.argv[2] === '--stable';
+const dev = stable ? null : process.argv[2];
+if (!stable && (!/^[1-9]\d{0,4}$/.test(dev) || Number(dev) > 65535)) throw new Error('Usage: npm run app:win or npm run app:win:dev -- NUMBER');
+const revision = git('rev-parse','HEAD');
+if (stable && git('status','--porcelain')) throw new Error('Commit your changes before building SameReply.');
+const label = stable ? JSON.parse(git('show',revision + ':package.json')).version : 'dev.' + dev;
 const destination = join(root,'release','windows',label);
 if (existsSync(destination)) throw new Error('The build already exists: ' + destination);
 const scratch = mkdtempSync(join(tmpdir(),'samereply-win-'));
@@ -19,18 +23,26 @@ const projectDir = join(scratch,'app');
 const output = join(scratch,'out');
 const sha256 = path => createHash('sha256').update(readFileSync(path)).digest('hex');
 const npm = (cwd,...args) => execFileSync('npm',[...args,'--ignore-scripts','--no-audit','--no-fund'],{cwd,stdio:'inherit'});
-const git = (...args) => execFileSync('git',args,{cwd:root,encoding:'utf8'}).trimEnd();
 
 try {
   // Copy only tracked runtime sources, never the developer's profile or Mac dependencies.
   const files = git('ls-files','-z','--',':(top,glob)*.mjs',':(exclude,glob)*.test.mjs','desktop-preload.cjs',
     'package.json','package-lock.json','voice.py','agent','public','LICENSE','THIRD_PARTY_NOTICES.md','README.md').split('\0').filter(Boolean);
-  const source = createHash('sha256');
-  for (const name of files) {
-    const target = join(projectDir,name);
-    mkdirSync(dirname(target),{recursive:true});
-    copyFileSync(join(root,name),target);
-    source.update(name).update('\0').update(sha256(target));
+  let sourceRevision = revision;
+  if (stable) {
+    const archive = join(scratch,'runtime.tar');
+    mkdirSync(projectDir);
+    git('archive','--output',archive,revision,'--',...files);
+    execFileSync('tar',['-xf',archive,'-C',projectDir]);
+  } else {
+    const source = createHash('sha256');
+    for (const name of files) {
+      const target = join(projectDir,name);
+      mkdirSync(dirname(target),{recursive:true});
+      copyFileSync(join(root,name),target);
+      source.update(name).update('\0').update(sha256(target));
+    }
+    sourceRevision = source.digest('hex');
   }
   const metadata = require(join(projectDir,'package.json'));
   const { packages } = require(join(projectDir,'package-lock.json'));
@@ -47,8 +59,8 @@ try {
   for (const name of ['sharp','@img/sharp-win32-x64','undici']) {
     metadata.dependencies[name] = packages['node_modules/' + name].version;
   }
-  Object.assign(metadata,{devBuild:label,sourceRevision:source.digest('hex'),baseRevision:git('rev-parse','HEAD'),
-    description:'SameReply',author:'Sergei Oseledchik'});
+  Object.assign(metadata,{sourceRevision,description:'SameReply',author:'Sergei Oseledchik'});
+  if (!stable) Object.assign(metadata,{devBuild:label,baseRevision:revision});
   writeFileSync(join(projectDir,'package.json'),JSON.stringify(metadata,null,2));
   const icon = join(scratch,'icon.png');
   await sharp(join(projectDir,'public','samereply.svg'),{density:576}).resize(512,512).png().toFile(icon);
@@ -58,12 +70,12 @@ try {
   mkdirSync(tools);
   npm(tools,'install','--no-save','--package-lock=false','electron-builder@26.18.0');
   const { build, Platform, Arch } = require(join(tools,'node_modules','electron-builder'));
-  const stem = 'SameReply-' + metadata.version + '-' + label + '-win-x64';
+  const stem = 'SameReply-' + metadata.version + (stable ? '' : '-' + label) + '-win-x64';
   await build({
     projectDir, targets:Platform.WINDOWS.createTarget(['nsis','zip'],Arch.x64), publish:'never',
     config:{
       appId:'app.samereply.desktop',productName:'SameReply',electronVersion,electronDist,
-      buildVersion:metadata.version + '.' + dev, directories:{output},
+      buildVersion:metadata.version + '.' + (dev ?? 0), directories:{output},
       asar:false,npmRebuild:false,publish:null,artifactName:stem + '.${ext}',
       afterPack:async ({appOutDir}) => {
         const packed = join(appOutDir,'resources','app');
