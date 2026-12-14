@@ -627,7 +627,7 @@ test('Electron opens the protected board and restores an older Workspace backup 
     assert.equal(await about.locator('#about-license').isVisible(),false);
     assert.equal(await page.locator('#store-settings').getAttribute('hidden'),null);
   } else {
-    const supportLink = about.getByRole('button',{ name:'Поддержать разработчика' });
+    const supportLink = about.getByRole('button',{ name:'SameReply Plus',exact:true });
     await supportLink.focus();
     await page.keyboard.press('Enter');
     await page.locator('#license-key').waitFor();

@@ -54,7 +54,7 @@ export function createSendDialog(api) {
   function renderStore(state,message) {
     if (current !== state || state.dispatching) return;
     title.textContent = state.website
-      ? state.ticket ? t('Не хотите ждать?') : state.options ? t('Убрать задержку') : t('Лицензия SameReply')
+      ? state.ticket ? t('Не хотите ждать?') : 'SameReply Plus'
       : state.owned ? productName : t('Нравится SameReply?');
     $('delay-offer').hidden = !!state.owned;
     $('delay-apple-actions').hidden = state.website;
@@ -63,7 +63,7 @@ export function createSendDialog(api) {
     const available = state.website && !state.owned && !state.blocked;
     const choosing = available && !state.entering;
     $('license-intro').hidden = !choosing || !state.enabled || !!state.options;
-    $('license-summary').hidden = !choosing || !!state.options || !!state.ticket;
+    $('license-summary').hidden = !choosing || !!state.options;
     $('license-help').hidden = !state.website || !!state.ticket || !!state.options;
     $('license-help').href = 'https://samereply.impria.app/'+(getLanguage()==='en' ? '' : getLanguage()+'/')+'support';
     $('license-options').hidden = !choosing || !state.enabled || !state.options;
@@ -245,7 +245,7 @@ export function createSendDialog(api) {
     tick();
   }
   function displayResult(label,kind) {
-    title.textContent = productName;
+    title.textContent = current.website ? 'SameReply' : productName;
     $('delay-footer').hidden = $('delay-offer').hidden = status.hidden = true;
     result.hidden = false;
     result.dataset.state = kind;

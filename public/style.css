@@ -279,6 +279,8 @@ dialog::backdrop { background:#050a12ba; overflow:hidden; overscroll-behavior:co
 .license-note { color:var(--muted); font-size:13px; }
 #license-prices { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; }
 #license-prices button { min-height:40px; font-weight:750; font-size:16px; }
+#license-prices small { font-size:13px; font-weight:500; }
+@media(max-width:480px) { #license-prices button { display:grid; padding:6px 2px; } }
 #license-prices button[aria-pressed="true"] { color:var(--brand-mint); background:#174139; border-color:currentColor; box-shadow:inset 0 0 0 1px currentColor; }
 #license-form { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:8px; }
 #license-form label { grid-column:1/-1; }
