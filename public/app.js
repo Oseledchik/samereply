@@ -707,7 +707,7 @@ const effortLabels = { '':'По умолчанию', none:'Без размышл
   high:'Высокий (High)', xhigh:'Очень высокий (Extra High)', max:'Максимальный (Max)' };
 const desktop = window.dialogDesktop;
 const sendDialog = createSendDialog(api);
-const websiteActions = websiteTools(api,desktop?.macUpdate);
+const websiteActions = websiteTools(api,desktop?.desktopUpdate);
 desktop?.onWindowHidden?.(sendDialog.cancel);
 const welcomeGuide = $('welcome-guide');
 let reviewDemo, reviewSent = false, reviewHadPreview = false, guideBusy = false;

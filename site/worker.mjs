@@ -1,5 +1,5 @@
 import { privacyPage } from './privacy.mjs';
-import { macUpdate } from './updates.mjs';
+import { desktopUpdate } from './updates.mjs';
 
 const host = 'samereply.impria.app';
 const pages = ['', 'support', 'privacy'];
@@ -202,7 +202,7 @@ export default {
     const url = new URL(request.url);
     const {pathname} = url;
     if (url.hostname !== host) return new Response(null,{status:404,headers});
-    if (pathname.startsWith('/updates/')) return macUpdate(request,env);
+    if (pathname.startsWith('/updates/')) return desktopUpdate(request,env);
     if (pathname === '/api/feedback' && request.method === 'POST') {
       const language = url.searchParams.get('lang');
       return contact(request,env,Object.hasOwn(languages,language) ? language : 'en',true);

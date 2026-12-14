@@ -1,13 +1,31 @@
 // Explicit allowlist, no bucket listing, user-controlled paths or external redirects.
-export async function macUpdate(request, env) {
+export async function desktopUpdate(request, env) {
   const path = new URL(request.url).pathname;
   const headers = {'Cache-Control':'no-store','X-Robots-Tag':'noindex, nofollow','X-Content-Type-Options':'nosniff'};
   const empty = status => new Response(null,{status,headers});
   const head = request.method === 'HEAD';
   if (!head && request.method !== 'GET') return empty(405);
-  const entries = env.MAC_RELEASES;
+  const windows = path.startsWith('/updates/win-x64');
+  const entries = windows ? env.WINDOWS_RELEASES : env.MAC_RELEASES;
   if (!Array.isArray(entries) || !env.UPDATES) return empty(404);
   const json = data => head ? empty(200) : Response.json(data,{headers});
+  if (windows) {
+    if (path === '/updates/win-x64.json') {
+      return json(entries.map(({version,critical,notes,sha256,size,signature}) =>
+        ({version,critical,notes,sha256,size,signature})));
+    }
+    const match = /^\/updates\/win-x64\/(\d{1,8}\.\d{1,8}\.\d{1,8})\.exe$/.exec(path);
+    const release = match && entries.find(item => item.version === match[1]);
+    if (!release) return empty(404);
+    const name = 'SameReply-'+release.version+'-win-x64-Setup.exe';
+    try {
+      const obj = head ? await env.UPDATES.head(name) : await env.UPDATES.get(name);
+      if (!obj || obj.size !== release.size) return empty(404);
+      return new Response(head ? null : obj.body,{headers:{...headers,
+        'Content-Type':'application/octet-stream','Content-Disposition':'attachment; filename="'+name+'"',
+        'Content-Length':String(obj.size),'ETag':obj.httpEtag}});
+    } catch { return empty(503); }
+  }
   if (path === '/updates/mac-arm64.json') {
     return json(entries.map(({version,critical,notes}) => ({version,critical,notes})));
   }

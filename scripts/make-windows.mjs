@@ -1,11 +1,12 @@
 import { execFileSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
+import { createHash, sign } from 'node:crypto';
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import sharp from 'sharp';
+import { verifyWindowsRelease, windowsPayload } from '../windows-updates.mjs';
 
 const require = createRequire(import.meta.url);
 const root = fileURLToPath(new URL('../',import.meta.url));
@@ -95,9 +96,22 @@ try {
   });
   const artifacts = [stem + '-Setup.exe',stem + '.zip'];
   const sums = artifacts.map(name => sha256(join(output,name)) + '  ' + name + '\n').join('');
+  let release;
+  if (stable) {
+    const data = readFileSync(join(output,artifacts[0]));
+    const {critical,notes} = JSON.parse(git('show',revision+':scripts/windows-release.json'));
+    if (typeof critical !== 'boolean' || !['ru','en','es','pt','fr'].every(k=>typeof notes?.[k] === 'string')) {
+      throw new Error('Expected the Windows release notes in five languages');
+    }
+    release = {version:label,critical,notes,size:data.length,sha256:createHash('sha256').update(data).digest('hex')};
+    const key = readFileSync(join(homedir(),'.config','samereply-release','windows-update.pem'));
+    release.signature = sign(null,windowsPayload(release),key).toString('base64');
+    verifyWindowsRelease(release);
+  }
   mkdirSync(destination,{recursive:true});
   for (const name of artifacts) copyFileSync(join(output,name),join(destination,name));
   writeFileSync(join(destination,'SHA256SUMS.txt'),sums);
+  if (release) writeFileSync(join(destination,'win-x64.json'),JSON.stringify(release,null,2)+'\n');
   console.log(destination + '\n' + sums);
 } finally {
   rmSync(scratch,{recursive:true,force:true});

@@ -9,7 +9,7 @@ contextBridge.exposeInMainWorld('dialogDesktop',{
     ipcRenderer.on('workspace:practice-closed',(_event,mode) => listener(mode));
   },
   reviewShortcut: process.argv.includes('--samereply-review-demo'),
-  macUpdate: process.argv.includes('--samereply-updates')
-    ? (operation,version) => ipcRenderer.invoke('mac:update',operation,version) : undefined,
+  desktopUpdate: process.argv.includes('--samereply-updates')
+    ? (operation,version) => ipcRenderer.invoke('desktop:update',operation,version) : undefined,
   onWindowHidden(listener) { ipcRenderer.on('workspace:window-hidden',() => listener()); },
 });

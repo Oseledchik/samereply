@@ -337,7 +337,7 @@ test('Chrome: website support and updates, one startup check, manual check and e
   page.setDefaultTimeout(4500);
   await page.addInitScript(()=>{
     window.calls = [];
-    window.dialogDesktop = {onPracticeClosed(){}, async macUpdate(method,version) {
+    window.dialogDesktop = {onPracticeClosed(){}, async desktopUpdate(method,version) {
       window.calls.push([method,version]);
       if (method === 'startup') return {status:'available',version:'0.1.3',critical:true,notes:{ru:'Исправление'}};
       if (method === 'install') return {status:'blocked'};
@@ -354,6 +354,11 @@ test('Chrome: website support and updates, one startup check, manual check and e
   await page.locator('#update-close').click();
   await page.locator('#about-open').click();
   await page.locator('#update-check').click();
+  await page.locator('#license-choose').waitFor();
+  await page.locator('#delay-close').click();
+  await page.keyboard.press('Escape');
+  await page.locator('#settings-open').click();
+  await page.locator('#settings-update-check').click();
   await page.locator('#license-choose').waitFor();
   await page.locator('#delay-close').click();
   await page.keyboard.press('Escape');
@@ -377,7 +382,7 @@ test('Chrome: website support and updates, one startup check, manual check and e
   await page.getByText(/Обращение отправлено/).waitFor();
   assert.deepEqual(messages[1],{email:'me@example.test',message:'Мой текст',topic:'suggestion',lang:'ru'});
   assert.equal(await form.locator('textarea').inputValue(),'');
-  assert.deepEqual(await page.evaluate(()=>window.calls.map(([name,version])=>version || name)),['startup','0.1.3','check']);
+  assert.deepEqual(await page.evaluate(()=>window.calls.map(([name,version])=>version || name)),['startup','0.1.3','check','check']);
   assert.deepEqual(errors,[]);
 });
 

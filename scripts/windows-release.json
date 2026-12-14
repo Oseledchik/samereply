@@ -1,0 +1,10 @@
+{
+  "critical": false,
+  "notes": {
+    "ru": "Windows: проверка обновлений при запуске и по кнопке в настройках и в окне «О SameReply».",
+    "en": "Windows: check for updates at startup, in Settings or in About SameReply.",
+    "es": "Windows: buscá actualizaciones al iniciar, en Ajustes o en Acerca de SameReply.",
+    "pt": "Windows: verifique atualizações ao iniciar, nas configurações ou em Sobre o SameReply.",
+    "fr": "Windows : recherche de mises à jour au démarrage, dans les paramètres et dans À propos de SameReply."
+  }
+}

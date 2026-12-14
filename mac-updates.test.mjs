@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
-import { createMacUpdates, selectUpdate } from './mac-updates.mjs';
+import { createMacUpdates } from './mac-updates.mjs';
+import { selectUpdate } from './desktop-updates.mjs';
 import site from './site/worker.mjs';
 
 const releases = [

@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { startDialog } from './server.mjs';
 import { createWebsiteLicense } from './website-license.mjs';
 import { createMacUpdates } from './mac-updates.mjs';
+import { createWindowsUpdates } from './windows-updates.mjs';
 import { voiceInstaller } from './voice-install.mjs';
 import { exportWorkspace, prepareWorkspace, restoreWorkspace, workspaceFile } from './workspace.mjs';
 import { isInterfaceLanguage, translate } from './public/i18n.js';
@@ -49,11 +50,13 @@ const codec = {
   open(value) { verifyStorage(); return safeStorage.decryptString(value); },
 };
 let runtime, window, partition, demoWindow, demoRuntime, websiteLicense, busy = false, exiting = false, quit = false;
-const directMac = !appStore && !testRoot && !packageInfo.devBuild && app.isPackaged &&
-  process.platform === 'darwin' && process.arch === 'arm64';
-const updates = directMac ? createMacUpdates({
-  current:packageInfo.version, native:autoUpdater,
-  access:async () => (await websiteLicense.request('entitlement')).owned,
+const stable = !appStore && !testRoot && !packageInfo.devBuild && app.isPackaged;
+const current = packageInfo.version;
+const access = async () => (await websiteLicense.request('entitlement')).owned;
+const updates = stable && windows && process.arch === 'x64' ? createWindowsUpdates({
+  current, access, directory:join(app.getPath('userData'),'Updates'), quit:()=>app.quit(),
+}) : stable && process.platform === 'darwin' && process.arch === 'arm64' ? createMacUpdates({
+  current, access, native:autoUpdater,
   verifyApp:() => promisify(execFile)('/usr/bin/codesign',[
     '--verify','--strict','-R=anchor apple generic and identifier "app.samereply.desktop" and certificate leaf[field.1.2.840.113635.100.6.1.13] exists',
     join(dirname(process.execPath),'../..'),
@@ -201,7 +204,7 @@ function actions() {
     if (event.sender !== window?.webContents || event.senderFrame !== window.webContents.mainFrame ||
         new URL(event.senderFrame.url).origin !== runtime?.origin) throw new Error('Недоступно вне окна SameReply.');
   };
-  if (updates) ipcMain.handle('mac:update',async (event,operation,version) => {
+  if (updates) ipcMain.handle('desktop:update',async (event,operation,version) => {
     trusted(event);
     if (operation === 'startup') return updates.startup();
     if (operation === 'check') return updates.check();

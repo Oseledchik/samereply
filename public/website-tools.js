@@ -1,9 +1,10 @@
 import { getLanguage, t } from './i18n.js';
 
 const $ = id => document.getElementById(id);
-export function websiteTools(api, macUpdate) {
+export function websiteTools(api, desktopUpdate) {
   const notice = $('update-notice'), dialog = $('update-dialog'), install = $('update-install');
   const status = $('update-status'), notes = $('update-notes'), check = $('update-check');
+  const settingsCheck = $('settings-update-check');
   const feedback = $('feedback-dialog'), form = $('feedback-form'), result = $('feedback-result');
   let started = false, pending = false, selected, sending = false, checked = false;
   const openLicense = () => $('license-open').click();
@@ -39,20 +40,20 @@ export function websiteTools(api, macUpdate) {
   }
   $('update-open').onclick = () => present(selected);
   $('update-later').onclick = () => { notice.hidden = true; };
-  check.onclick = async () => {
+  settingsCheck.onclick = check.onclick = async () => {
     if (pending) return present({status:'downloading'});
     checked = true;
-    check.disabled = true;
+    settingsCheck.disabled = check.disabled = true;
     present({status:'checking'});
-    const response = await macUpdate('check').catch(() => ({status:'error'}));
-    check.disabled = false;
+    const response = await desktopUpdate('check').catch(() => ({status:'error'}));
+    settingsCheck.disabled = check.disabled = false;
     if (dialog.open) present(response);
   };
   install.onclick = async () => {
     if (pending || !selected) return;
     pending = true;
     present({status:'downloading'});
-    const response = await macUpdate('install',selected.version).catch(() => ({status:'error'}));
+    const response = await desktopUpdate('install',selected.version).catch(() => ({status:'error'}));
     pending = false;
     if (dialog.open) present(response ?? {status:'error'});
     else if (response?.status === 'blocked') announce(selected);
@@ -91,10 +92,10 @@ export function websiteTools(api, macUpdate) {
     canRestart:() => dialog.open && !sending && !form.elements.message.value,
     enable(website) {
       $('feedback-open').hidden = !website;
-      check.hidden = !website || !macUpdate;
-      if (!website || !macUpdate || started) return;
+      settingsCheck.hidden = check.hidden = !website || !desktopUpdate;
+      if (!website || !desktopUpdate || started) return;
       started = true;
-      macUpdate('startup').then(update => {
+      desktopUpdate('startup').then(update => {
         if (!checked && update.status === 'available') announce(update);
       }).catch(() => {});
     },
