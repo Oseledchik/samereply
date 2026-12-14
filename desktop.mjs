@@ -38,7 +38,12 @@ process.umask(0o077);
 const profile = join(app.getPath('userData'),'Profile');
 const legacy = testRoot || app.isPackaged ? null : local('./data/');
 const voiceData = join(app.getPath('userData'),'Voice');
-const allowVoiceInstall = !!voiceInstaller();
+const voiceKit = packageInfo.voiceEngine === 'whisper.cpp' ? {
+  whisper:join(process.resourcesPath,'../Helpers/whisper-cli'),
+  decoder:join(process.resourcesPath,'../Helpers/voice-decode'),
+  vad:join(process.resourcesPath,'voice/vad.bin'),
+} : undefined;
+const allowVoiceInstall = !!voiceKit || !!voiceInstaller();
 const secret = randomBytes(32).toString('base64url');
 const verifyStorage = () => {
   if (!safeStorage.isEncryptionAvailable() ||
@@ -122,7 +127,7 @@ async function start(port = testRoot || appStore ? 0 : 4318) {
   const initialLocale = useSystemLanguages
     ? systemLanguages.find(isInterfaceLanguage) ?? 'en'
     : undefined;
-  return startDialog({ profile, voiceData, legacyVoiceData:legacy, allowVoiceInstall, codec, sessionToken:Buffer.from(secret), port, resume:!testRoot,
+  return startDialog({ profile, voiceData, legacyVoiceData:legacy, voiceKit, allowVoiceInstall, codec, sessionToken:Buffer.from(secret), port, resume:!testRoot,
     storeKit:appStore ? applePurchases() : undefined, websiteLicense,
     initialLocale, initialPrimaryLanguage:systemLanguages[0], onInterfaceChange:installAppMenu,
     prepare:() => prepareWorkspace(profile,legacy,codec) });

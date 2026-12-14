@@ -7,7 +7,7 @@ import { fail } from './store.mjs';
 import { voiceMime, maxFileBytes } from './attachments.mjs';
 
 const local = path => fileURLToPath(new URL(path, import.meta.url));
-const errors = {
+export const voiceErrors = {
   empty:'Не удалось разобрать речь. Проверь запись или попробуй ещё раз.',
   invalid:'Не удалось прочитать аудиозапись.',
   too_long:'Распознавание доступно для записей до 2 минут.',
@@ -33,15 +33,8 @@ export function createVoiceRecognition(data = local('./data/')) {
   } catch { return; }
   const entry = models.find(item => item.id === installed?.id);
   if (!entry || !['config.json','tokenizer.json',...entry.files].every(name => existsSync(join(model,name)))) return;
-  let queued = 0, tail = Promise.resolve();
-  const recognize = async (audio, language = '', context = false) => {
-    if (!Buffer.isBuffer(audio) || !audio.length || audio.length > maxFileBytes) throw fail(400, errors.invalid);
-    const format = voiceMime(audio) ? 'ogg' : audio.subarray(0, 4).toString('hex') === '1a45dfa3' ? 'webm' :
-      audio.toString('ascii', 4, 8) === 'ftyp' ? 'mp4' : '';
-    if (!format) throw fail(400, errors.invalid);
-    if (queued >= 6) throw fail(429, 'Распознаём другие записи. Попробуй чуть позже.');
-    queued++;
-    const job = tail.then(() => new Promise((resolve, reject) => {
+  return queueVoice(installed,(audio, format, language, context) =>
+    new Promise((resolve, reject) => {
       const child = execFile(python, [local('./voice.py'), format, language], {
         timeout:entry.mb > 500 ? 360_000 : 120_000, killSignal:'SIGKILL', maxBuffer:512 * 1024, windowsHide:true,
         env:{ HOME:process.env.HOME, SystemRoot:process.env.SystemRoot, DIALOG_VOICE_MODEL_DIR:model,
@@ -54,13 +47,25 @@ export function createVoiceRecognition(data = local('./data/')) {
           try { value = JSON.parse(stdout); } catch { /* Use the generic recognition error. */ }
         }
         if (typeof value?.text === 'string' && value.text.trim() && typeof value.language === 'string') return resolve(value);
-        reject(fail(422, Object.hasOwn(errors, value?.error) ? errors[value.error] : errors.failed));
+        reject(fail(422, Object.hasOwn(voiceErrors, value?.error) ? voiceErrors[value.error] : voiceErrors.failed));
       });
       child.stdin.on('error', () => {});
       child.stdin.end(audio);
-    })).finally(() => { queued--; });
+    }));
+}
+
+export function queueVoice(installed, run) {
+  let queued = 0, tail = Promise.resolve();
+  const recognize = async (audio, language = '', context = false) => {
+    if (!Buffer.isBuffer(audio) || !audio.length || audio.length > maxFileBytes) throw fail(400, voiceErrors.invalid);
+    const format = voiceMime(audio) ? 'ogg' : audio.subarray(0, 4).toString('hex') === '1a45dfa3' ? 'webm' :
+      audio.toString('ascii', 4, 8) === 'ftyp' ? 'mp4' : '';
+    if (!format) throw fail(400, voiceErrors.invalid);
+    if (queued >= 6) throw fail(429, 'Распознаём другие записи. Попробуй чуть позже.');
+    queued++;
+    const job = tail.then(() => run(audio,format,language,context)).finally(() => { queued--; });
     tail = job.catch(() => {});
     return job;
   };
-  return Object.assign(recognize,{ modelId:entry.id,revision:installed.revision, idle:() => tail });
+  return Object.assign(recognize,{ modelId:installed.id,revision:installed.revision, idle:() => tail });
 }

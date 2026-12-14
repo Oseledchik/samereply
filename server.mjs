@@ -17,7 +17,8 @@ import { createAntigravityTranslation } from './antigravity.mjs';
 import { createClaudeTranslation } from './claude-translation.mjs';
 import { createKeyTranslation } from './key-translation.mjs';
 import { maxBatchBytes, maxBatchFiles, maxFileBytes, previewType } from './attachments.mjs';
-import { createVoiceRecognition, voiceModels } from './voice.mjs';
+import { createVoiceRecognition, voiceModels as legacyVoiceModels } from './voice.mjs';
+import { cppVoice } from './voice-cpp.mjs';
 import { voiceNote } from './voice-note.mjs';
 import { createSendGate } from './send-delay.mjs';
 import { installLocalVoice } from './voice-install.mjs';
@@ -50,7 +51,7 @@ function draftAttachments(body) {
 
 export function createApp(options) {
   const { store, translation, direct, transport, emailTransport, discoverMail = findMailConfig, recognizeVoice:initialRecognizer,
-    installVoice, sessionToken, demo, onInterfaceChange, storeKit, websiteLicense } = options;
+    installVoice, voiceModels = legacyVoiceModels, sessionToken, demo, onInterfaceChange, storeKit, websiteLicense } = options;
   let recognizeVoice = initialRecognizer;
   const app = express();
   const listeners = new Set();
@@ -688,7 +689,7 @@ export function createApp(options) {
     } };
 }
 
-export async function startDialog({ profile, voiceData, legacyVoiceData, allowVoiceInstall = false, codec, sessionToken, port = 4318, resume = true, prepare, demoLocale, practice, initialLocale, initialPrimaryLanguage, onInterfaceChange, storeKit, websiteLicense }) {
+export async function startDialog({ profile, voiceData, legacyVoiceData, voiceKit, allowVoiceInstall = false, codec, sessionToken, port = 4318, resume = true, prepare, demoLocale, practice, initialLocale, initialPrimaryLanguage, onInterfaceChange, storeKit, websiteLicense }) {
   let service;
   const server = createServer((req, res) => service ? service.app(req, res) : res.writeHead(503).end());
   await new Promise((ok,reject) => {
@@ -714,10 +715,14 @@ export async function startDialog({ profile, voiceData, legacyVoiceData, allowVo
         getSetting:store.getSetting,setSetting:store.setSetting});
       const claudeApi = keyEngine('claude-api'), geminiApi = keyEngine('gemini-api');
       const managedVoice = voiceData && join(voiceData,'managed-v1');
-      const recognizeVoice = (managedVoice && createVoiceRecognition(managedVoice)) || createVoiceRecognition(voiceData) ||
+      const nativeVoice = voiceData && voiceKit && cppVoice(join(voiceData,'whisper-cpp-v1'),voiceKit);
+      const recognizeVoice = nativeVoice ? nativeVoice.current() :
+        (managedVoice && createVoiceRecognition(managedVoice)) || createVoiceRecognition(voiceData) ||
         (legacyVoiceData && createVoiceRecognition(legacyVoiceData));
       service = createApp({ store, direct, antigravity, claude, claudeApi, geminiApi, sessionToken, onInterfaceChange, recognizeVoice, storeKit, websiteLicense,
-        installVoice:allowVoiceInstall && managedVoice && sessionToken ? options => installLocalVoice(managedVoice,options) : undefined,
+        voiceModels:nativeVoice?.models,
+        installVoice:allowVoiceInstall && managedVoice && sessionToken ?
+          nativeVoice?.install ?? (options => installLocalVoice(managedVoice,options)) : undefined,
         translation: createCodexTranslation({ cwd: agentWork, deviceHome:join(secrets,'codex-device'),
         binary: process.env.DIALOG_CODEX_BIN || undefined,
         configured:store.codexConfigured, authSource:store.authSource,

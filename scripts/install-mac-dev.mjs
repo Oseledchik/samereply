@@ -9,7 +9,8 @@ if (process.platform !== 'darwin' || process.arch !== 'arm64' || !/^[1-9][0-9]*$
   throw new Error('Usage on Apple Silicon: npm run app:dev:install -- DEV_NUMBER');
 }
 const installed = '/Applications/SameReply.app';
-const source = fileURLToPath(new URL(`../release/dev/SameReply-dev.${dev}-mac-arm64.app`,import.meta.url));
+const { version } = JSON.parse(readFileSync(new URL('../package.json',import.meta.url),'utf8'));
+const source = fileURLToPath(new URL(`../release/dev/SameReply-${version}-dev.${dev}-mac-arm64.app`,import.meta.url));
 const run = (file,args) => execFileSync(file,args,{encoding:'utf8'}).trim();
 const metadata = bundle => JSON.parse(readFileSync(join(bundle,'Contents/Resources/app/package.json'),'utf8'));
 const bundleId = bundle => run('/usr/libexec/PlistBuddy',['-c','Print :CFBundleIdentifier',join(bundle,'Contents/Info.plist')]);
@@ -22,7 +23,7 @@ function running() {
 if (!existsSync(source)) throw new Error(`Build dev.${dev} first: npm run app:dev -- ${dev}`);
 const build = metadata(source);
 if (realpathSync(installed) !== installed || bundleId(installed) !== 'app.samereply.desktop' ||
-    bundleId(source) !== 'app.samereply.desktop' || build.devBuild !== `dev.${dev}` ||
+    bundleId(source) !== 'app.samereply.desktop' || build.version !== version || build.devBuild !== `dev.${dev}` ||
     !/^[0-9a-f]{40}$/.test(build.sourceRevision) ||
     run('/usr/bin/lipo',['-archs',join(source,'Contents/MacOS/SameReply')]) !== 'arm64') {
   throw new Error('Expected an installed SameReply and a matching Apple Silicon dev build.');

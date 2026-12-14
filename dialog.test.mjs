@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { createCipheriv, createHash, createHmac } from 'node:crypto';
 import { EventEmitter, once } from 'node:events';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, truncateSync, writeFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { PassThrough } from 'node:stream';
 import { tmpdir } from 'node:os';
@@ -10,6 +10,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { test } from 'node:test';
 import { switchVoiceModel, voiceInstaller } from './voice-install.mjs';
 import { createVoiceRecognition } from './voice.mjs';
+import { cppVoice } from './voice-cpp.mjs';
 import { createApp } from './server.mjs';
 import { openStore } from './store.mjs';
 import { createCodexTranslation, deviceCode } from './translate.mjs';
@@ -3268,6 +3269,46 @@ function mockSpeech(input) {
   return { transcript,translation:input.from === input.to ? '' : (input.context.typedPrefix || '') +
     transcript.replace('закинешь удочку','lanzas la caña') };
 }
+
+test('whisper.cpp rejects incomplete downloads without replacing the active model', async t => {
+  const dir = mkdtempSync(join(tmpdir(),'sr-whisper-'));
+  t.after(() => rmSync(dir,{recursive:true,force:true}));
+  const kit = cppVoice(dir,{},async () => new Response('partial download'));
+  assert.equal(kit.current(),undefined);
+  const model = join(dir,'model.bin');
+  const base = kit.models.find(item => item.id === 'base');
+  writeFileSync(model,'original');
+  truncateSync(model,base.bytes);
+  const original = statSync(model);
+  const opts = {signal:new AbortController().signal,onPhase() {},previous:kit.current()};
+  await assert.rejects(kit.install({...opts,modelId:'small'}),/Wrong model/);
+  assert.equal(statSync(model).ino,original.ino);
+  assert.equal(kit.current().modelId,'base');
+});
+
+test('whisper.cpp integration: dictate WebM and receive WhatsApp Opus offline', {
+  skip:!process.env.SAMEREPLY_VOICE_TEST,
+}, async t => {
+  const root = process.env.SAMEREPLY_VOICE_TEST;
+  const kit = {whisper:join(root,'kit/whisper-cli'),decoder:join(root,'kit/voice-decode'),vad:join(root,'kit/vad.bin')};
+  const recognizeVoice = cppVoice(join(root,'test-install'),kit).current();
+  const f = await fixture(t,{recognizeVoice,sessionToken:Buffer.from('local-voice')});
+  const contact = await f.call('/contacts',{number:inbound.number});
+  const res = await fetch(f.url+'/api/chats/'+contact.id+'/dictation',{
+    method:'POST',headers:{origin:f.url,'X-Dialog-Session':'local-voice','Content-Type':'application/octet-stream'},
+    body:readFileSync(join(root,'ru.webm')),
+  });
+  assert.equal(res.status,200);
+  assert.match((await res.json()).text,/школ/);
+  f.hooks.onMessage({...inbound,body:'',voice:true,
+    files:[{name:'voice.ogg',mime:'audio/ogg',content:readFileSync(join(root,'es.ogg'))}]});
+  await f.waitForIncoming();
+  const [message] = (await f.call('/chats/'+contact.id)).messages;
+  assert.equal(message.voice_state,'ready');
+  assert.match(message.right_text,/escuela/i);
+  assert.equal(message.left_text,'OK');
+  assert.equal(f.sent.length,0);
+});
 
 test('speech review returns both fields in one call via each translation adapter', async t => {
   for (const provider of ['antigravity','claude','gemini-api','claude-api','openai','chatgpt']) {

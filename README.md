@@ -10,7 +10,9 @@
 
 Для всех трёх вариантов сборки Mac нужны чистое дерево Git и установленный Electron из текущего lock-файла. Исходники берутся из коммита `HEAD`, его полный идентификатор записывается в `Contents/Resources/app/package.json` как `sourceRevision`. Перед новой стабильной версией обнови номер версии в `package.json` и `package-lock.json`. Сборка не публикует обновление.
 
-На Mac с Apple Silicon сначала проверь и закоммить правку, затем выполни `npm run app:dev -- 1`. Сборка из текущего коммита появится в `release/dev/SameReply-dev.1-mac-arm64.app`, без `.dmg`. В окне «О SameReply» будут номер dev и короткий идентификатор коммита.
+На Mac с Apple Silicon сначала проверь и закоммить правку, затем выполни `npm run app:dev -- 1`. Сборка из текущего коммита появится в `release/dev/SameReply-<version>-dev.1-mac-arm64.app`, без `.dmg`. В окне «О SameReply» будут номер dev и короткий идентификатор коммита.
+
+Для локальной проверки whisper.cpp передай в `SAMEREPLY_VOICE_KIT` абсолютный путь к каталогу с arm64-инструментами `whisper-cli` (whisper.cpp v1.9.6, статическая сборка с встроенным Metal) и `voice-decode` (FFmpeg 9.1, только pipe, Opus/AAC в Ogg/WebM/MP4 → PCM WAV), `vad.bin` (Silero VAD 6.2.0 для whisper.cpp) и файлами лицензий `whisper-LICENSE`, `ffmpeg-LICENSE`, `silero-LICENSE`. Модель распознавания не входит в сборку. Её установка в `Voice/whisper-cpp-v1` не меняет `Voice/managed-v1`. Без переменной используется прежний движок.
 
 После проверки сборки выполни `npm run app:dev:install -- 1`. Команда штатно закроет SameReply, заменит только приложение в «Программах» и не запустит его сама. Профиль, подключения и Whisper останутся на месте. Для следующей сборки используй новый номер. Эти команды ничего не публикуют.
 

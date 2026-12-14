@@ -26,7 +26,7 @@ if [[ "$target" == --stable ]]; then
   release_dir="$release_dir/stable/$version"
 fi
 if [[ "$target" == --dev ]]; then
-  artifact="SameReply-dev.$dev-mac-arm64.app"
+  artifact="SameReply-$version-dev.$dev-mac-arm64.app"
   release_dir="${SAMEREPLY_RELEASE_DIR:-$project/release/dev}"
 fi
 [[ "$release_dir" == /* ]] || release_dir="$project/$release_dir"
@@ -123,11 +123,25 @@ if [[ "$target" == --app-store ]]; then
     -c 'Add :NSAppTransportSecurity:NSAllowsLocalNetworking bool true' "$plist"
 fi
 sign=(codesign --force --sign -)
-if [[ "$target" == --stable ]]; then
-  sign=(codesign --force --sign "$SAMEREPLY_SIGN_IDENTITY" --options runtime --timestamp)
+if [[ "$target" == --stable || ( "$target" == --dev && -n "${SAMEREPLY_SIGN_IDENTITY:-}" ) ]]; then
+  timestamp=--timestamp
+  if [[ "$target" == --dev ]]; then timestamp=--timestamp=none; fi
+  sign=(codesign --force --sign "$SAMEREPLY_SIGN_IDENTITY" --options runtime "$timestamp")
   while IFS= read -r -d '' binary; do
     "${sign[@]}" "$binary"
   done < <(find "$runtime/node_modules" "$app/Contents/Frameworks" -type f \( -name '*.node' -o -name '*.dylib' -o -name chrome_crashpad_handler -o -name app_shim_loader -o -name ShipIt \) -print0)
+fi
+if [[ "$target" == --dev && -n "${SAMEREPLY_VOICE_KIT:-}" ]]; then
+  kit="$SAMEREPLY_VOICE_KIT"
+  mkdir -p "$app/Contents/Helpers" "$resources/voice"
+  for name in whisper-cli voice-decode; do
+    tool="$app/Contents/Helpers/$name"
+    install -m 755 "$kit/$name" "$tool"
+    [[ "$(lipo -archs "$tool")" == arm64 ]]
+    "${sign[@]}" "$tool"
+  done
+  cp "$kit"/{vad.bin,whisper-LICENSE,silero-LICENSE,ffmpeg-LICENSE} "$resources/voice/"
+  (cd "$runtime" && npm pkg set voiceEngine=whisper.cpp)
 fi
 sign_app=("${sign[@]}")
 if [[ "$target" != --app-store ]]; then sign_app+=(--entitlements scripts/desktop-entitlements.plist); fi
