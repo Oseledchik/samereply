@@ -1063,9 +1063,9 @@ async function refreshStatus() {
     $('privacy-apple').hidden = !storeAvailable;
     $('license-settings').hidden = !websiteLicense;
     sendDialog.setWebsite(websiteLicense);
-    websiteActions.enable(websiteLicense);
-    $('codex-method').hidden = !!storeAvailable;
-    $('about-license').hidden = !websiteLicense;
+    websiteActions.enable(websiteLicense,storeAvailable);
+    $('codex-method').hidden = !status.codexLogin;
+    $('about-license').hidden = !websiteLicense && !storeAvailable;
     if (demo && !reviewDemo) showReviewDemo(demo);
     const practiceChanged = translatorReady !== readyForPractice;
     const waConnected = waState !== 'connected' && wa.state === 'connected';

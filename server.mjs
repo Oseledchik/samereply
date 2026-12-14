@@ -587,7 +587,7 @@ export function createApp(options) {
     if (!mail?.recover) throw fail(503, 'Настройка почты недоступна.');
     return mail.recover(b);
   });
-  if (translation && !apple) {
+  if (translation) {
     action('/translation/connect', async b => {
       requireSharing(b);
       await translation.connect();
@@ -706,7 +706,7 @@ export async function startDialog({ profile, voiceData, legacyVoiceData, allowVo
       if (initialLocale && !store.getSetting('interface_locale')) store.setSetting('interface_locale',initialLocale);
       const secrets = join(profile,'Connections');
       const agentWork = join(profile,'agent-run');
-      if (!storeKit) mkdirSync(agentWork, { recursive: true, mode: 0o700 });
+      mkdirSync(agentWork, { recursive: true, mode: 0o700 });
       const direct = createOpenAITranslation({ file:join(secrets,'openai-translation.json'), codec, getSetting:store.getSetting, setSetting:store.setSetting });
       const antigravity = createAntigravityTranslation({ getSetting:store.getSetting, setSetting:store.setSetting });
       const claude = createClaudeTranslation({ getSetting:store.getSetting, setSetting:store.setSetting });
@@ -718,7 +718,7 @@ export async function startDialog({ profile, voiceData, legacyVoiceData, allowVo
         (legacyVoiceData && createVoiceRecognition(legacyVoiceData));
       service = createApp({ store, direct, antigravity, claude, claudeApi, geminiApi, sessionToken, onInterfaceChange, recognizeVoice, storeKit, websiteLicense,
         installVoice:allowVoiceInstall && managedVoice && sessionToken ? options => installLocalVoice(managedVoice,options) : undefined,
-        translation: storeKit ? undefined : createCodexTranslation({ cwd: agentWork, deviceHome:join(secrets,'codex-device'),
+        translation: createCodexTranslation({ cwd: agentWork, deviceHome:join(secrets,'codex-device'),
         binary: process.env.DIALOG_CODEX_BIN || undefined,
         configured:store.codexConfigured, authSource:store.authSource,
         setConfigured(enabled,source) {

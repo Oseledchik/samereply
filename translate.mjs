@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { fail, languages } from './store.mjs';
+import { localAgentEnvironment } from './agent-selection.mjs';
 
 export { default as speechSchema } from './agent/speech.schema.json' with { type:'json' };
 
@@ -14,6 +15,7 @@ const allowedEnv = ['HOME','PATH','CODEX_HOME','TMPDIR','TEMP','LANG','LC_ALL','
 
 function codexEnv(home) {
   const env = Object.fromEntries(allowedEnv.filter(k => process.env[k] !== undefined).map(k => [k, process.env[k]]));
+  if (process.platform === 'darwin' && process.env.APP_SANDBOX_CONTAINER_ID) env.PATH = localAgentEnvironment().PATH;
   if (home) env.CODEX_HOME = home;
   return env;
 }

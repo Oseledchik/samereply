@@ -16,6 +16,7 @@ const pkg = json('package.json'), main = info(contents);
 assert.equal(main.CFBundleIdentifier,id);
 assert.equal(pkg.distribution,'mac-app-store');
 assert.equal(main.CFBundleShortVersionString,pkg.version);
+assert.ok(main.NSMicrophoneUsageDescription?.trim());
 assert.match(main.CFBundleVersion,/^[1-9]\d{0,3}$/);
 assert.equal(main.NSAppTransportSecurity?.NSAllowsArbitraryLoads,undefined);
 assert.equal(main.LSApplicationCategoryType,'public.app-category.social-networking');
@@ -74,10 +75,12 @@ write('app'+suffix+'.plist',xml({
   'com.apple.security.application-groups':[team+'.'+id],
   'com.apple.security.network.client':true,
   'com.apple.security.network.server':true,
+  'com.apple.security.device.audio-input':true,
   'com.apple.security.files.user-selected.read-write':true,
   // Claude Code's launcher is a link to the installed version. No provider account directories.
   'com.apple.security.temporary-exception.files.home-relative-path.read-only':[
     '/.local/bin/agy', '/.local/bin/claude', '/.local/share/claude/versions/',
+    '/.local/bin/codex', '/.codex/packages/standalone/releases/',
   ],
 }));
 write('child'+suffix+'.plist',xml({'com.apple.security.app-sandbox':true,'com.apple.security.inherit':true}));

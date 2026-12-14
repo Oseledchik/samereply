@@ -38,7 +38,7 @@ process.umask(0o077);
 const profile = join(app.getPath('userData'),'Profile');
 const legacy = testRoot || app.isPackaged ? null : local('./data/');
 const voiceData = join(app.getPath('userData'),'Voice');
-const allowVoiceInstall = !appStore && !!voiceInstaller();
+const allowVoiceInstall = !!voiceInstaller();
 const secret = randomBytes(32).toString('base64url');
 const verifyStorage = () => {
   if (!safeStorage.isEncryptionAvailable() ||

@@ -35,10 +35,13 @@ test('Store startup registers both subscription translators without activating o
     rmSync(root,{recursive:true,force:true});
   });
   await prepareWorkspace(profile,null);
-  service = await startDialog({profile,port:0,resume:false,storeKit:{},sessionToken:Buffer.from('store-test')});
+  service = await startDialog({profile,port:0,resume:false,storeKit:{},sessionToken:Buffer.from('store-test'),
+    voiceData:join(root,'Voice'),allowVoiceInstall:true});
   const response = await fetch(service.origin+'/api/status',{headers:{'X-Dialog-Session':'store-test'}});
   const status = await response.json();
   assert.equal(status.storeAvailable,true);
+  assert.equal(status.voiceInstall,'idle');
+  assert.ok(status.codexLogin);
   assert.equal(status.translatorReady,false);
   assert.deepEqual(status.claude,{selection:null});
   assert.deepEqual(status.antigravity,{selection:null});
@@ -107,9 +110,11 @@ test('packaged SameReply on Mac opens the review chat and uses the production co
     const board = await app.firstWindow();
     board.setDefaultTimeout(6000);
     await board.locator('#store-settings:not([hidden])').waitFor({state:'attached'});
-    assert.equal(await board.locator('#about-license').getAttribute('hidden'),'');
+    assert.equal(await board.locator('#about-license').getAttribute('hidden'),null);
     const status = await board.evaluate(async () => (await (await fetch('/api/status')).json()));
     assert.equal(status.storeAvailable,true);
+    assert.equal(status.voiceInstall,'idle');
+    assert.ok(status.codexLogin);
     assert.equal(status.translatorReady,false);
     assert.deepEqual(status.antigravity,{selection:null});
     assert.deepEqual(status.claude,{selection:null});

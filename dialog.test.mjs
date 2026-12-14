@@ -781,10 +781,8 @@ for (const storeKit of [undefined,{}]) test((storeKit ? 'Mac App Store' : 'Deskt
   const model = openAIFixture(t);
   const f = await fixture(t,{ ...model,storeKit });
   f.store.setCodexConfigured(false);
-  if (!storeKit) {
-    await f.call('/translation/connect',{},403);
-    await f.call('/translation/device/start',{allowTextSharing:'true'},403);
-  }
+  await f.call('/translation/connect',{},403);
+  await f.call('/translation/device/start',{allowTextSharing:'true'},403);
   await f.call(directPath+'/key',{key:apiKey});
   const {token} = await f.call(directPath+'/test',{mode:'api',model:'gpt-api'});
   for (const allowTextSharing of [undefined,false,'true']) {
@@ -796,6 +794,10 @@ for (const storeKit of [undefined,{}]) test((storeKit ? 'Mac App Store' : 'Deskt
   assert.equal((await f.call('/status')).translatorReady,true);
   await f.call(directPath+'/off',{});
   assert.equal((await f.call('/status')).translatorReady,false);
+  await f.call('/translation/connect',{allowTextSharing:true});
+  assert.equal((await f.call('/status')).translationConfigured,true);
+  await f.call('/translation/disconnect',{});
+  assert.equal((await f.call('/status')).translationConfigured,false);
 });
 
 test('Chrome: Mac App Store asks for opt-in after the sample and before enabling automatic translation',
@@ -812,7 +814,7 @@ test('Chrome: Mac App Store asks for opt-in after the sample and before enabling
   await page.locator('#settings-open').click();
   await page.locator('#privacy-open').click();
   await page.locator('#privacy-dialog [data-close]').click();
-  assert.equal(await page.locator('#codex-method').isVisible(),false);
+  assert.equal(await page.locator('#codex-method').isVisible(),true);
   await page.locator('#openai-open').click();
   const next = page.locator('#openai-next');
   await page.getByRole('radio',{name:'Свой ключ API OpenAI'}).check();
@@ -930,6 +932,31 @@ test('Chrome: Apple test receipt distinguishes a free code from another unlock, 
     await page.locator('#send-delay').getByText(expected,{exact:true}).waitFor();
     await page.locator('#delay-close').click();
   }
+});
+
+test('Chrome: Mac App Store help opens localized support and About opens only Apple Plus',
+  {skip:!process.env.BROWSER_DRIVER}, async t => {
+  const f = await storeFixture(t);
+  const { chromium } = await import(process.env.BROWSER_DRIVER);
+  const browser = await chromium.launch({channel:'chrome',headless:true});
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  page.setDefaultTimeout(5000);
+  await page.addInitScript(() => {
+    window.dialogDesktop = {reviewShortcut:true,onPracticeClosed(){}};
+    window.open = url => { window.supportPage = url; };
+  });
+  await page.goto(f.url);
+  if (await page.locator('#welcome-guide').isVisible()) await page.locator('#guide-later').click();
+  await page.locator('#help-open').click();
+  await page.locator('#feedback-open').click();
+  assert.equal(await page.evaluate(() => window.supportPage),'https://samereply.impria.app/ru/support?source=appstore');
+  await page.keyboard.press('Escape');
+  await page.locator('#about-open').click();
+  await page.locator('#about-license').click();
+  await page.getByRole('button',{name:'Купить SameReply Plus за 4,99 €'}).waitFor();
+  assert.equal(await page.locator('#delay-restore').isVisible(),true);
+  assert.equal(await page.locator('#license-choose').isVisible(),false);
 });
 
 test('Chrome: Mac App Store countdown cancels safely, pauses for code entry and sends once without a second click',
@@ -3208,10 +3235,10 @@ test('WhatsApp document captions and email attachments are separate from the byt
   assert.deepEqual(reply.attachments, [{ filename:'Бронь.pdf', contentType:'application/pdf', content:pdf }]);
 });
 
-test('optional voice only installs on authenticated request and can retry without duplicating downloads', async t => {
+for (const storeKit of [undefined,{}]) test((storeKit ? 'Mac App Store' : 'Desktop')+': optional voice only installs on authenticated request and can retry without duplicating downloads', async t => {
   const retry = Promise.withResolvers();
   let calls = 0;
-  const f = await fixture(t,{ sessionToken:Buffer.from('test-voice-window'),installVoice({ onPhase }) {
+  const f = await fixture(t,{ storeKit,sessionToken:Buffer.from('test-voice-window'),installVoice({ onPhase }) {
     if (++calls === 1) throw new Error('test network failure');
     onPhase('model');
     return retry.promise;
