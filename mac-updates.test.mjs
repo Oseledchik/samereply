@@ -30,6 +30,19 @@ function fixture({current='0.1.0',owned=false,verifyApp=async()=>{}}={}) {
   return {updates,http,native,requests,files,env,expire:()=>{owned=false;},installs:()=>installs};
 }
 
+test('Updates: split catalog retains older critical releases, feeds and archives',async () => {
+  const f = fixture();
+  f.env.MAC_RELEASES = releases.slice(0,1);
+  f.env.MAC_RELEASES_2 = releases.slice(1,2);
+  f.env.MAC_RELEASES_3 = releases.slice(2);
+  assert.deepEqual(await (await f.http(origin+'/updates/mac-arm64.json')).json(),releases);
+  assert.equal((await f.updates.check()).version,'0.1.3');
+  assert.equal((await (await f.http(origin+'/updates/mac-arm64/0.1.3.json')).json()).currentRelease,'0.1.3');
+  assert.equal(await (await f.http(origin+'/updates/mac-arm64/0.1.2.zip')).text(),'zip');
+  delete f.env.MAC_RELEASES;
+  assert.equal((await f.http(origin+'/updates/mac-arm64.json')).status,404);
+});
+
 test('Updates: missed security release, normal releases, no downgrades, invalid feeds',async () => {
   assert.equal(selectUpdate(releases,'0.1.3',false),undefined);
   assert.equal(selectUpdate(releases,'0.1.9',true).version,'0.1.10');

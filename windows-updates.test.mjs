@@ -20,7 +20,7 @@ async function fixture(t,owned=true) {
   const events = [], calls = [];
   const data = {body:setup,size:setup.length,httpEtag:'"sample"'};
   const entries = [release('0.2.7',false),release('0.2.6',true)];
-  const env = { WINDOWS_RELEASES:entries, UPDATES:{
+  const env = { WINDOWS_RELEASES:entries.slice(0,1), WINDOWS_RELEASES_2:entries.slice(1), UPDATES:{
     get(file) {events.push(file); return data;}, head() {return data;},
   }};
   const http = (url,options={})=>{

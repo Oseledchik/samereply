@@ -19,8 +19,13 @@ export async function desktopUpdate(request, env) {
     } catch { return empty(503); }
   }
   const windows = path.startsWith('/updates/win-x64');
-  const entries = windows ? env.WINDOWS_RELEASES : env.MAC_RELEASES;
-  if (!Array.isArray(entries) || !env.UPDATES) return empty(404);
+  // Cloudflare limits each JSON binding to 5 KiB. Older releases follow in order.
+  const catalog = windows ? 'WINDOWS_RELEASES' : 'MAC_RELEASES';
+  if (!Array.isArray(env[catalog]) || !env.UPDATES) return empty(404);
+  const entries = [...env[catalog]];
+  for (let part=2; Array.isArray(env[catalog+'_'+part]); part++) {
+    entries.push(...env[catalog+'_'+part]);
+  }
   const json = data => head ? empty(200) : Response.json(data,{headers});
   if (windows) {
     if (path === '/updates/win-x64.json') {
