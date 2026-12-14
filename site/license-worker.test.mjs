@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict';
 import { createHmac,randomBytes } from 'node:crypto';
+import { EventEmitter } from 'node:events';
 import { DatabaseSync } from 'node:sqlite';
 import { mkdtempSync,readFileSync,readdirSync,rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { createWebsiteLicense } from '../website-license.mjs';
+import { activationTicket, createWebsiteLicense } from '../website-license.mjs';
+import { listenForActivation } from '../desktop-activation.mjs';
 import { createSendGate } from '../send-delay.mjs';
 import { handle } from './license-worker.mjs';
 import { routeTribute } from './tribute-router.mjs';
@@ -45,8 +47,8 @@ function setup(t) {
     const mac = createHmac('sha256',env.TRIBUTE_API_KEY).update(body).digest('hex');
     return post('tribute',tamper ? body+' ' : body,{'trbt-signature':mac});
   }
-  const telegram = async (id = 1111,type = 'private',secret = env.TELEGRAM_WEBHOOK_SECRET,language_code = 'ru') => {
-    const body = JSON.stringify({message:{chat:{id,type},from:{id,language_code},text:'/start license'}});
+  const telegram = async (id = 1111,type = 'private',secret = env.TELEGRAM_WEBHOOK_SECRET,language_code = 'ru',start = 'license') => {
+    const body = JSON.stringify({message:{chat:{id,type},from:{id,language_code},text:'/start '+start}});
     const r = await post('telegram',body,{'X-Telegram-Bot-Api-Secret-Token':secret});
     return r.json();
   };
@@ -293,8 +295,8 @@ test('Only $5 opens the approved Plus checkout; App Store requires a live ID',as
     assert.equal((await handle(request,env,()=>assert.fail('No checkout for other prices'))).status,403);
   }
   await a.request('delivery');
-  assert.deepEqual(opened,['https://web.tribute.tg/p/t456']
-    .concat('https://t.me/SRSampleBot?start=license'));
+  assert.equal(opened[0],'https://web.tribute.tg/p/t456');
+  assert.match(opened[1],/^https:\/\/t\.me\/SRSampleBot\?start=[a-f0-9]{64}$/);
   await a.request('buy',4);
   for (const changes of [{currency:'RUB'},{amount:1000},{acceptCards:false},{status:'pending'},{status:'new'},
     {webLink:'https://web.tribute.tg.evil.test/p/456'},{webLink:'https://web.tribute.tg/d/456'}]) {
@@ -361,7 +363,7 @@ test('Shared Tribute webhook: buyer gets the same key in five languages; paid an
     assert.match(key,/^SR-[a-f0-9]{32}$/);
     for (const [locale,label] of Object.entries({ru:'Ваш',en:'Your',es:'Tu',pt:'Sua',fr:'Votre',ar:'Your'})) {
       const {text} = await telegram(1111,'private',env.TELEGRAM_WEBHOOK_SECRET,locale);
-      assert.ok(text.startsWith(label+' ') && text.includes(key));
+      assert.ok(text.includes('\n\n'+label+' ') && text.includes(key));
     }
     const client = name=>app({directory:join(directory,name+i)});
     assert.equal((await client('first').request('activate',key)).status,'owned');
@@ -431,4 +433,186 @@ test('A failed local write cannot consume a key; signed refund wins even with sa
   assert.equal((await a.request('access')).owned,false);
   assert.equal((await app().request('activate',key)).status,'refunded');
   assert.deepEqual(readdirSync(directory),[]);
+});
+
+const button = message => message.reply_markup?.inline_keyboard[0][0];
+const codeFrom = message => new URL(button(message).url).hash.slice(1);
+
+test('Chrome: activation page removes the fragment, targets only SameReply, offers manual entry on phones',
+  {skip:!process.env.BROWSER_DRIVER,timeout:15000},async t => {
+  const {tribute,telegram,http,getKey} = setup(t);
+  await tribute();
+  const message = await telegram();
+  const url = button(message).url;
+  const {chromium} = await import(process.env.BROWSER_DRIVER);
+  const browser = await chromium.launch({channel:'chrome',headless:true});
+  t.after(()=>browser.close());
+  for (const phone of [false,true]) {
+    const page = await browser.newPage(phone ? {userAgent:'iPhone'} : {});
+    // Do not launch a real protocol handler on the test machine.
+    await page.addInitScript(()=>Object.defineProperty(document,'hidden',{value:true}));
+    const requests = [];
+    await page.route('**/*',async route=>{
+      const target = route.request().url();
+      requests.push(target);
+      const response = await http(target);
+      await route.fulfill({body:await response.text(),headers:Object.fromEntries(response.headers)});
+    });
+    await page.goto(url);
+    assert.equal(new URL(page.url()).hash,'');
+    assert.deepEqual(requests,[url.split('#')[0]]);
+    assert.equal(await page.locator('a').isVisible(),!phone);
+    if (!phone) assert.equal(activationTicket(await page.locator('a').getAttribute('href')),codeFrom(message));
+    assert.match(await page.locator('main').innerText(),/ключ из сообщения бота/);
+    await page.goto(url.split('#')[0]+'&test=1#other-scheme');
+    assert.equal(await page.locator('a').isVisible(),false);
+    assert.ok(await getKey());
+  }
+});
+
+test('Telegram activation: private paid buyer only, five languages, no credentials in the page or renderer',async t => {
+  const {app,env,tribute,telegram,opened,db,http,directory} = setup(t);
+  const client = app();
+  await client.request('product');
+  await client.request('delivery');
+  const start = new URL(opened[0]).searchParams.get('start');
+  const bot = (lang,id) => telegram(id,'private',env.TELEGRAM_WEBHOOK_SECRET,lang,start);
+  assert.equal(button(await bot('ru')),undefined);
+  await tribute();
+  assert.equal(button(await bot('ru',555)),undefined);
+  const key = (await bot('ru')).text.match(/SR-[a-f0-9]{32}/)[0];
+  for (const [lang,label] of Object.entries({ru:'Активировать',en:'Activate',fr:'Activer',pt:'Ativar',es:'Activar'})) {
+    const message = await bot(lang);
+    assert.equal(button(message).text,label+' SameReply');
+    const url = new URL(button(message).url);
+    assert.equal(url.origin+url.pathname+url.search,endpoint+'open?lang='+lang);
+    assert.ok(!url.href.includes(key) && !url.href.includes(start));
+    const ticket = codeFrom(message);
+    assert.equal(activationTicket('samereply://activate/'+ticket),ticket);
+    url.hash = '';
+    const response = await http(url);
+    assert.equal(response.headers.get('cache-control'),'no-store');
+    assert.equal(response.headers.get('referrer-policy'),'no-referrer');
+    const html = await response.text();
+    assert.match(html,new RegExp('lang="'+lang+'"'));
+    assert.ok(!html.includes(key) && !html.includes(ticket));
+  }
+  const ticket = codeFrom(await bot('ru'));
+  const other = app({directory:join(directory,'different')});
+  await other.request('product');
+  await other.request('delivery');
+  assert.equal((await other.request('link',ticket)).status,'stale');
+  assert.equal(db.prepare('SELECT installation_hash FROM samereply_purchases').get().installation_hash,null);
+  const result = await app().request('link',ticket);
+  assert.equal(result.owned,true);
+  assert.ok(!JSON.stringify(result).includes(key));
+  assert.equal(button(await bot('ru')),undefined);
+  assert.equal((await other.request('activate',key)).status,'used');
+  const restart = app({http:async()=>{throw new Error('offline');}});
+  assert.equal((await restart.request('access')).owned,true);
+});
+
+test('Telegram receipt: expired, forged, refunded and duplicate links never grant another installation',async t => {
+  const {app,tribute,telegram,advance,getKey,directory} = setup(t);
+  await tribute();
+  const ticket = codeFrom(await telegram());
+  const key = await getKey();
+  const client = app();
+  const forged = ticket.slice(0,-1)+(ticket.endsWith('0')?'1':'0');
+  assert.equal((await client.request('link',forged)).status,'stale');
+  advance(600000);
+  assert.equal((await client.request('link',ticket)).status,'stale');
+  assert.equal(await getKey(),key);
+  const fresh = codeFrom(await telegram());
+  const other = app({directory:join(directory,'other')});
+  const claims = await Promise.all([client.request('link',fresh),other.request('activate',key)]);
+  assert.deepEqual(claims.map(r=>r.status).sort(),['owned','used']);
+  const winner = claims[0].owned ? client : other;
+  const loser = claims[0].owned ? other : client;
+  assert.equal((await winner.request('link',fresh)).owned,true);
+  assert.equal((await loser.request('link',fresh)).status,'used');
+  await tribute({},'digital_product_refunded');
+  assert.equal((await loser.request('link',fresh)).status,'refunded');
+  assert.equal(button(await telegram()),undefined);
+});
+
+test('Telegram receipt: saved before binding, safe after a lost reply and restart past expiry',async t => {
+  const {app,env,tribute,http,telegram,advance,directory,getKey} = setup(t);
+  await tribute();
+  const ticket = codeFrom(await telegram());
+  const failed = app({codec:{seal(){throw new Error('denied');}}});
+  assert.equal((await failed.request('link',ticket)).owned,false);
+  assert.ok(await getKey());
+  env.SALES_ENABLED = 'false';
+  const lost = app({http:async(...args)=>{await http(...args);throw new Error('offline');}});
+  assert.equal((await lost.request('link',ticket)).status,'pending');
+  advance(day);
+  assert.equal((await app({directory:join(directory,'other')}).request('link',ticket)).owned,false);
+  assert.equal((await app().request('product')).owned,true);
+  assert.equal((await app().request('product')).expiresAt,null);
+  assert.equal(await getKey(),undefined);
+});
+
+test('Telegram: two clicks while the bot opens claim once, never replacing a different license',async t => {
+  const {app,opened,telegram,env,http,tribute,getKey} = setup(t);
+  await tribute();
+  const launched = Promise.withResolvers(), close = Promise.withResolvers();
+  let attempts = 0;
+  const client = app({
+    openCheckout(url) { launched.resolve(new URL(url).searchParams.get('start')); return close.promise; },
+    http(url,opts) { if (url === endpoint+'activate') attempts++; return http(url,opts); },
+  });
+  await client.request('product');
+  const opening = client.request('delivery');
+  const message = await telegram(1111,'private',env.TELEGRAM_WEBHOOK_SECRET,'ru',await launched.promise);
+  const claim = () => client.request('link',codeFrom(message));
+  const pair = [claim(),claim()];
+  close.resolve();
+  assert.equal((await opening).status,'delivery');
+  assert.deepEqual((await Promise.all(pair)).map(result=>result.owned),[true,true]);
+  assert.equal(attempts,1);
+  await tribute({purchase_id:713});
+  const second = await getKey();
+  assert.ok(second);
+  await client.request('link',codeFrom(await telegram()));
+  assert.equal(await getKey(),second);
+  assert.equal(attempts,1);
+  assert.deepEqual(opened,[]);
+});
+
+test('Telegram: older license service still opens the manual key flow',async t => {
+  const {app,opened} = setup(t);
+  const legacy = app({http:async()=>Response.json({bot:'SRSampleBot',enabled:false})});
+  await legacy.request('product');
+  await legacy.request('delivery');
+  assert.deepEqual(opened,['https://t.me/SRSampleBot?start=license']);
+});
+
+for (const windows of [true,false]) test('Telegram links: cold and warm '+(windows ? 'Windows' : 'Mac')+' startup, only trusted renderer can claim',async t => {
+  const {app,tribute,telegram} = setup(t);
+  await tribute();
+  const ticket = codeFrom(await telegram());
+  const url = 'samereply://activate/'+ticket;
+  for (const bad of [url+'?key=other',url+'/extra',url+'#',url.replace('activate/','activate:80/'),
+    'samereply://activate/SR-'+'f'.repeat(32),'https://activate/'+ticket,'--flag='+url]) assert.equal(activationTicket(bad),undefined);
+  const events = new EventEmitter(), ipc = new Map(), client = app();
+  const sent = [];
+  const sender = {isDestroyed:()=>false,send:(...args)=>sent.push(args)};
+  const emit = link => windows ? events.emit('second-instance',{},['SameReply.exe',link,'--other'])
+    : events.emit('open-url',{preventDefault(){}},link);
+  listenForActivation({app:events,windows,argv:windows ? ['SameReply.exe',url] : [],show(){},
+    ipc:{handle:(name,callback)=>ipc.set(name,callback)},trusted:event=>assert.equal(event.sender,sender),
+    redeem:code=>client.request('link',code)});
+  if (!windows) emit(url);
+  assert.deepEqual(sent,[]);
+  ipc.get('license:listen')({sender});
+  assert.deepEqual(sent,[['license:available']]);
+  await assert.rejects(ipc.get('license:claim')({sender:null}));
+  const claim = () => ipc.get('license:claim')({sender});
+  assert.equal((await claim()).owned,true);
+  emit(url+'/bad');
+  assert.equal(sent.length,1);
+  emit(url);
+  assert.deepEqual(sent[1],['license:available']);
+  assert.equal((await claim()).owned,true);
 });

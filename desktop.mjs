@@ -10,6 +10,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { startDialog } from './server.mjs';
 import { createWebsiteLicense } from './website-license.mjs';
+import { listenForActivation } from './desktop-activation.mjs';
 import { createMacUpdates } from './mac-updates.mjs';
 import { createWindowsUpdates } from './windows-updates.mjs';
 import { voiceInstaller } from './voice-install.mjs';
@@ -76,7 +77,12 @@ function applePurchases() {
   return { request };
 }
 
-function showWindow() { if (!exiting && window && !window.isDestroyed()) { window.show(); window.focus(); } }
+function showWindow() {
+  if (exiting || !window || window.isDestroyed()) return;
+  if (window.isMinimized()) window.restore();
+  window.show();
+  window.focus();
+}
 function installAppMenu() {
   if (windows) return Menu.setApplicationMenu(null);
   if (process.platform !== 'darwin') return;
@@ -199,11 +205,11 @@ async function openDemo(mode) {
   catch (error) { if (!child.isDestroyed()) child.destroy(); throw error; }
 }
 
+function trusted(event) {
+  if (event.sender !== window?.webContents || event.senderFrame !== window.webContents.mainFrame ||
+      new URL(event.senderFrame.url).origin !== runtime?.origin) throw new Error('Недоступно вне окна SameReply.');
+}
 function actions() {
-  const trusted = event => {
-    if (event.sender !== window?.webContents || event.senderFrame !== window.webContents.mainFrame ||
-        new URL(event.senderFrame.url).origin !== runtime?.origin) throw new Error('Недоступно вне окна SameReply.');
-  };
   if (updates) ipcMain.handle('desktop:update',async (event,operation,version) => {
     trusted(event);
     if (operation === 'startup') return updates.startup();
@@ -332,6 +338,10 @@ async function quitAfterDrafts(upgrading = false) {
 
 if (!app.requestSingleInstanceLock()) app.quit();
 else {
+  if (!appStore && (windows || process.platform === 'darwin')) {
+    listenForActivation({app,ipc:ipcMain,windows,argv:process.argv,show:showWindow,trusted,
+      redeem:ticket => websiteLicense.request('link',ticket)});
+  }
   app.on('second-instance',showWindow);
   app.on('activate',showWindow);
   app.on('before-quit',event => {
@@ -342,6 +352,8 @@ else {
     void quitAfterDrafts();
   });
   app.whenReady().then(async () => {
+    if (stable && windows && !app.isDefaultProtocolClient('samereply'))
+      app.setAsDefaultProtocolClient('samereply');
     runtime = await start();
     actions();
     installWindow();

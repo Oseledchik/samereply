@@ -1,16 +1,24 @@
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { readSecret,writeSecret } from './credentials.mjs';
 
 const endpoint = 'https://samereply.impria.app/api/license/';
 const isKey = value => typeof value === 'string' && /^SRP?-[0-9a-f]{32}$/.test(value);
+const isTicket = value => typeof value === 'string' && /^[bu]\d{10}\.[a-f0-9]{64}\.[a-f0-9]{64}$/.test(value);
+const activationPrefix = 'samereply://activate/';
+export function activationTicket(url) {
+  if (typeof url !== 'string' || !url.startsWith(activationPrefix)) return;
+  const value = url.slice(activationPrefix.length);
+  if (isTicket(value)) return value;
+}
 const validExpiry = value => value === null || (Number.isSafeInteger(value) && value > 0);
 
 // Kept outside the .app, chat profile and Workspace backups. Neither the secret
 // used for binding nor the stored receipt is returned to the renderer.
 export function createWebsiteLicense({ directory, codec, openCheckout, http = fetch, now = Date.now, version = '', os = '' }) {
   const file = join(directory,'remove-send-delay.license');
+  const challengeFile = join(directory,'telegram.request');
   let record, offer, busy = false, nextCheck = 0, unreadable = false, ended;
   const result = status => ({status,owned:record?.active === true,enabled:!!offer?.enabled,
     expiresAt:record?.active ? record.expiresAt ?? null : undefined,
@@ -18,7 +26,8 @@ export function createWebsiteLicense({ directory, codec, openCheckout, http = fe
   try {
     if (!codec) throw new Error('No secure storage');
     const data = JSON.parse(readSecret(file,codec));
-    if (!isKey(data.key) || !/^[a-f0-9]{64}$/.test(data.installation) || typeof data.active !== 'boolean')
+    const pendingLink = data.active === false && data.key === undefined && isTicket(data.ticket);
+    if ((!isKey(data.key) && !pendingLink) || !/^[a-f0-9]{64}$/.test(data.installation) || typeof data.active !== 'boolean')
       throw new Error('Invalid receipt');
     if (data.active && data.key.startsWith('SRP-') && !validExpiry(data.expiresAt))
       throw new Error('Missing promo duration');
@@ -65,17 +74,39 @@ export function createWebsiteLicense({ directory, codec, openCheckout, http = fe
     } catch { /* A confirmed purchase stays usable offline. */ }
   }
 
-  async function activate(key) {
-    if (!isKey(key)) return result('invalid');
-    if (record && record.key !== key) return result('pending');
+  function deliveryInstallation(create) {
+    try {
+      const {installation,until} = JSON.parse(readSecret(challengeFile,codec));
+      if (until > now() + (create ? 600000 : 0) && /^[a-f0-9]{64}$/.test(installation)) return installation;
+    } catch (error) {
+      if (error.code !== 'ENOENT') throw error;
+    }
+    if (!create) return;
+    const installation = randomBytes(32).toString('hex');
+    mkdirSync(directory,{recursive:true,mode:0o700});
+    writeSecret(challengeFile,JSON.stringify({installation,until:now()+3600000}),codec);
+    return installation;
+  }
+
+  async function activate(key,ticket) {
+    const link = isTicket(ticket);
+    if (!link && !isKey(key)) return result('invalid');
+    if (record && (record.key !== key || record.ticket !== ticket)) return result('pending');
     if (!record) {
+      const installation = link && ticket[0] === 'b' ? deliveryInstallation(false) : randomBytes(32).toString('hex');
+      if (!installation) return result('stale');
       mkdirSync(directory,{recursive:true,mode:0o700});
       // Persist first: retrying after a crash or timeout proves the same installation.
-      save({key,installation:randomBytes(32).toString('hex'),active:false});
+      save({key,ticket,installation,active:false});
     }
     const {installation} = record;
-    const data = await query('activate',{key,installation});
+    const data = await query('activate',{key,ticket,installation});
     if (data.status === 'valid') {
+      if (link) {
+        if (!isKey(data.key) || !data.key.startsWith('SR-') ||
+            createHash('sha256').update(data.key).digest('hex') !== ticket.split('.')[1]) return result('pending');
+        key = data.key;
+      }
       const promo = key.startsWith('SRP-');
       if (promo && !validExpiry(data.expiresAt)) return result('pending');
       const expiresAt = promo ? data.expiresAt : null;
@@ -84,13 +115,14 @@ export function createWebsiteLicense({ directory, codec, openCheckout, http = fe
         return result('expired');
       }
       save({key,installation,active:true,expiresAt});
+      try { rmSync(challengeFile,{force:true}); } catch { /* The receipt is already safe. */ }
       ended = undefined;
       nextCheck = now() + (promo ? 3600000 : 86400000);
       return result('owned');
     }
-    if (!['invalid','used','refunded','revoked','expired'].includes(data.status)) return result('pending');
+    if (!['invalid','used','refunded','revoked','expired','stale'].includes(data.status)) return result('pending');
     save(undefined);
-    return result(data.status);
+    return result(link && data.status === 'invalid' ? 'stale' : data.status);
   }
 
   let validation;
@@ -113,6 +145,8 @@ export function createWebsiteLicense({ directory, codec, openCheckout, http = fe
   void refresh();
   return {
     async request(operation,input) {
+      // A native link can arrive while opening Telegram or loading the offer.
+      if (operation === 'link') while (busy) await busy;
       if (record?.active && record.expiresAt && now() >= record.expiresAt) endLicense('expired');
       if (operation === 'access') {
         void refresh();
@@ -127,15 +161,16 @@ export function createWebsiteLicense({ directory, codec, openCheckout, http = fe
       if (record?.active) return result('owned');
       if (unreadable) return result('storage');
       if (busy) return result('unavailable');
-      busy = true;
+      const lock = Promise.withResolvers();
+      busy = lock.promise;
       try {
         if (operation === 'product') {
           offer = undefined;
-          if (record) return await activate(record.key);
+          if (record) return await activate(record.key,record.ticket);
           const data = await query('product');
           const bot = typeof data?.bot === 'string' && /^[a-zA-Z0-9_]{2,29}bot$/i.test(data.bot) ? data.bot : null;
           const store = typeof data?.store === 'string' && /^[1-9][0-9]{5,14}$/.test(data.store) ? data.store : null;
-          offer = {enabled:!!bot && data?.enabled === true,bot,store};
+          offer = {enabled:!!bot && data?.enabled === true,bot,store,activationLink:data?.activationLink === true};
           return result(offer.enabled ? 'product' : 'unconfigured');
         }
         if (operation === 'activate') {
@@ -143,6 +178,7 @@ export function createWebsiteLicense({ directory, codec, openCheckout, http = fe
           return await activate(code.replace(/^(srp?)-([a-f0-9]{32})$/i,
             (_,prefix,value) => prefix.toUpperCase()+'-'+value.toLowerCase()));
         }
+        if (operation === 'link') return await activate(undefined,input);
         if (record) return result('pending');
         // Only construct allowlisted URLs here; never open arbitrary service data.
         if (operation === 'buy' && offer?.enabled && input === 5) {
@@ -152,7 +188,9 @@ export function createWebsiteLicense({ directory, codec, openCheckout, http = fe
           return result('checkout');
         }
         if (operation === 'delivery' && offer?.bot) {
-          await openCheckout('https://t.me/'+offer.bot+'?start=license');
+          const start = offer.activationLink
+            ? createHash('sha256').update(deliveryInstallation(true)).digest('hex') : 'license';
+          await openCheckout('https://t.me/'+offer.bot+'?start='+start);
           return result('delivery');
         }
         if (operation === 'store' && offer?.store) {
@@ -161,7 +199,7 @@ export function createWebsiteLicense({ directory, codec, openCheckout, http = fe
         }
         return result('unavailable');
       } catch { return result(record ? 'pending' : 'unavailable'); }
-      finally { busy = false; }
+      finally { busy = false; lock.resolve(); }
     },
   };
 }

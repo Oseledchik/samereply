@@ -25,7 +25,8 @@ export function createSendDialog(api) {
   const form = $('license-form'), key = $('license-key'), enter = $('license-enter');
   const delivery = $('license-delivery'), store = $('license-store');
   const choose = $('license-choose'), checkout = $('license-checkout');
-  let current, website = false;
+  let current, website = false, listening = false;
+  const desktop = window.dialogDesktop;
 
   function stopTicket(state) {
     clearTimeout(state.timer);
@@ -70,7 +71,8 @@ export function createSendDialog(api) {
     form.hidden = !available || !!state.ticket || !!state.options;
     enter.hidden = !choosing || !form.hidden;
     enter.disabled = !!state.busy;
-    delivery.hidden = !state.website || !state.delivery || state.owned || state.blocked;
+    delivery.hidden = !available || !state.delivery;
+    delivery.classList.toggle('primary',!!state.entering);
     delivery.disabled = !!state.busy;
     form.querySelector('button').disabled = !!state.busy || !!state.loading;
     key.disabled = !!state.busy;
@@ -106,7 +108,7 @@ export function createSendDialog(api) {
     if (!load && state.ticket) countdown(state,reply.remaining);
   }
   function leaveCountdown(state) {
-    // Do not send while the user is choosing an amount or leaving the app.
+    // Do not send while the user is reviewing the purchase or leaving the app.
     if (state.ticket) {
       stopTicket(state);
       $('delay-footer').hidden = true;
@@ -140,9 +142,11 @@ export function createSendDialog(api) {
     const loading = operation === 'status';
     state.loading = loading;
     state.busy = !loading;
-    renderStore(state,operation === 'activate' ? t('Проверяем код…') : '');
+    renderStore(state,['activate','link'].includes(operation) ? t('Проверяем код…') : '');
     let reply;
-    try { reply = await api('/license/'+operation,input); }
+    try {
+      reply = operation === 'link' ? await desktop.claimLicenseLink() : await api('/license/'+operation,input);
+    }
     catch { reply = {status:'unavailable'}; }
     if (current !== state || state.dispatching) return;
     state.loading = false;
@@ -161,8 +165,9 @@ export function createSendDialog(api) {
     const notice = loading && !state.blocked && reply.ended ? reply.ended : reply.status;
     const message = {
       unconfigured:'Покупка пока недоступна. Можно продолжать бесплатно.',
-      checkout:'После оплаты нажмите «Получить ключ в Telegram» и вставьте ключ сюда.',
-      delivery:'Вставьте ключ из Telegram. Активировать его можно только на этой установке.',
+      checkout:'После оплаты откройте бота в том же аккаунте Telegram и нажмите «Активировать SameReply» на этом компьютере.',
+      delivery:'В боте нажмите «Активировать SameReply». Если Telegram на телефоне, введите сюда ключ из сообщения.',
+      stale:'Ссылка истекла или предназначена для другого компьютера. Откройте бота заново или введите ключ вручную. Не платите повторно.',
       used:'Этот ключ уже использован. Перенос и восстановление не предусмотрены.',
       storage:'Не удалось открыть данные активации. Проверьте доступ к связке ключей и перезапустите SameReply. Не платите повторно.',
       pending:'Не удалось подтвердить активацию. Откройте это окно ещё раз, чтобы повторить проверку. Не платите повторно.',
@@ -173,6 +178,16 @@ export function createSendDialog(api) {
       refunded:'Покупка возвращена. Задержка снова действует.',
     }[notice];
     renderStore(state,message ? t(message) : '');
+    if (operation === 'buy' && !delivery.hidden) delivery.focus();
+  }
+  function incomingLink() {
+    if (!website) return;
+    if (current?.dispatching) { current.linkAfterSend = true; return; }
+    if (current) {
+      clearTimeout(current.expiryTimer);
+      leaveCountdown(current);
+    }
+    show({link:true,entering:true});
   }
   enter.onclick = () => startActivation(current);
   choose.onclick = () => {
@@ -202,15 +217,15 @@ export function createSendDialog(api) {
     state.website = website;
     if (website) state.options = false;
     key.value = '';
-    $('license-draft').hidden = true;
+    if (!state.link || !dialog.open) $('license-draft').hidden = true;
     $('delay-footer').hidden = !state.ticket;
     $('delay-terms').hidden = !!state.ticket;
     result.hidden = true;
     close.disabled = false;
     renderStore(state,'');
-    dialog.showModal();
+    if (!dialog.open) dialog.showModal();
     if (state.ticket) cancelButton.focus();
-    if (state.website) void websiteAction(state,'status');
+    if (state.website) void websiteAction(state,state.link ? 'link' : 'status');
     else void shop(state,'product');
   }
   $('store-open').onclick = () => show({});
@@ -266,6 +281,7 @@ export function createSendDialog(api) {
       state.reject(error);
     } finally {
       state.dispatching = close.disabled = false;
+      if (state.linkAfterSend) incomingLink();
     }
   }
   async function send(saved,valid) {
@@ -279,5 +295,11 @@ export function createSendDialog(api) {
       countdown(state,remaining);
     });
   }
-  return {send,cancel,setWebsite(value) { website = !!value; }};
+  return {send,cancel,setWebsite(value) {
+    website = !!value;
+    if (website && !listening && desktop?.onLicenseLink) {
+      listening = true;
+      desktop.onLicenseLink(incomingLink);
+    }
+  }};
 }

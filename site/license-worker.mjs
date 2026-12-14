@@ -88,6 +88,44 @@ const messages = {
   fr:['Votre clé SameReply à usage unique','Paramètres → Licence SameReply → Clé ou code promo. Une seule installation, sans transfert ni récupération. Les mises à jour conservent l’activation.','Aucune clé inutilisée. Si vous venez de payer, vérifiez votre compte Telegram et réessayez /start dans une minute. Ne payez pas à nouveau.'],
 };
 
+// Telegram accepts HTTPS buttons, not a native scheme. Only the desktop app
+// redeems the ticket: loading or previewing this page cannot bind a purchase.
+const activationCopy = {
+  ru:['Активировать SameReply','Открыть SameReply','Спасибо за покупку SameReply Plus! Нажмите кнопку ниже на том компьютере, где хотите пользоваться Plus. Кнопка действует 10 минут. Если вы на телефоне, введите ключ вручную на компьютере.','Если приложение не открылось, нажмите кнопку ниже и разрешите браузеру открыть SameReply.','На телефоне или в старой версии используйте ключ из сообщения бота в настройках SameReply на компьютере.'],
+  en:['Activate SameReply','Open SameReply','Thank you for buying SameReply Plus! Click the button below on the computer you want to activate. The button works for 10 minutes. On your phone? Enter the key manually on your computer.','If the app did not launch, click below and allow your browser to open SameReply.','On a phone or with an older version, enter the key from the bot in SameReply settings on your computer.'],
+  es:['Activar SameReply','Abrir SameReply','¡Gracias por comprar SameReply Plus! Hacé clic en el botón de abajo en la computadora que querés activar. El botón funciona durante 10 minutos. Si estás en el celular, ingresá la clave a mano en la computadora.','Si la aplicación no se abrió, hacé clic abajo y permití que el navegador abra SameReply.','Si estás en el celular o usás una versión anterior, ingresá la clave del bot en los ajustes de SameReply en tu computadora.'],
+  pt:['Ativar SameReply','Abrir SameReply','Obrigado por comprar o SameReply Plus! Clique no botão abaixo no computador que deseja ativar. O botão funciona por 10 minutos. Se estiver no celular, digite a chave manualmente no computador.','Se o aplicativo não abriu, clique abaixo e permita que o navegador abra o SameReply.','Se estiver no celular ou usando uma versão antiga, insira a chave do bot nas configurações do SameReply no computador.'],
+  fr:['Activer SameReply','Ouvrir SameReply','Merci pour votre achat de SameReply Plus ! Cliquez sur le bouton ci-dessous sur l’ordinateur à activer. Le bouton fonctionne pendant 10 minutes. Sur téléphone, saisissez la clé manuellement sur votre ordinateur.','Si l’application ne s’est pas ouverte, cliquez ci-dessous et autorisez le navigateur à ouvrir SameReply.','Sur téléphone ou avec une ancienne version, saisissez la clé du bot dans les paramètres de SameReply sur votre ordinateur.'],
+};
+const linkPattern = /^([bu])(\d{10})\.([a-f0-9]{64})\.([a-f0-9]{64})$/;
+
+function activationPage(language) {
+  const lang = Object.hasOwn(activationCopy,language) ? language : 'en';
+  const [,open,,hint,manual] = activationCopy[lang];
+  const nonce = crypto.randomUUID();
+  return new Response(`<!doctype html><html lang="${lang}"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1"><title>SameReply Plus</title>
+<style nonce="${nonce}">
+body{margin:0;background:#0b121e;color:#eaf1fa;font:16px/1.5 -apple-system,"Segoe UI",sans-serif;display:grid;place-items:center;min-height:100vh}
+main{max-width:28rem;padding:2rem}h1{color:#9de5cd}p{color:#becfdf}a{display:inline-block;background:#9de5cd;color:#0b2030;text-decoration:none;padding:.7rem 1.2rem;border-radius:.6rem;font-weight:600}[hidden]{display:none}
+</style><main><h1>SameReply Plus</h1><section hidden><p>${hint}</p><a>${open}</a></section><p>${manual}</p></main>
+<script nonce="${nonce}">
+const ticket = location.hash.slice(1);
+history.replaceState(null,'',location.pathname+location.search);
+if (${linkPattern}.test(ticket) && !/Android|iPhone|iPad|iPod/i.test(navigator.userAgent) &&
+    !(navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)) {
+  const link = document.querySelector('a');
+  link.href = 'samereply://activate/'+ticket;
+  document.querySelector('section').hidden = false;
+  if (!document.hidden) location.replace(link.href);
+}
+</script></html>`,{headers:{
+    'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','Referrer-Policy':'no-referrer',
+    'X-Robots-Tag':'noindex, nofollow','X-Content-Type-Options':'nosniff',
+    'Content-Security-Policy':`default-src 'none'; script-src 'nonce-${nonce}'; style-src 'nonce-${nonce}'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'`,
+  }});
+}
+
 const day = 86400000;
 const promoEnd = row => row.days && row.activated_at != null ? row.activated_at + row.days*day : null;
 const promoCode = async (env,seed) => 'SRP-'+(await sign(env.LICENSE_SECRET,'gift:'+seed)).slice(0,32);
@@ -158,7 +196,8 @@ async function telegram(request,raw,env,ready,now,http) {
   const {message:m} = JSON.parse(new TextDecoder().decode(raw));
   if (m?.chat?.type !== 'private' || !id(m.from?.id) || m.from.id !== m.chat.id ||
       m.from.is_bot || m.forward_origin || typeof m.text !== 'string') return reply({ok:true});
-  if (env.TELEGRAM_ADMIN_ID === String(m.from.id) && m.text !== '/start license') {
+  const challenge = /^\/start ([a-f0-9]{64})$/.exec(m.text)?.[1];
+  if (env.TELEGRAM_ADMIN_ID === String(m.from.id) && m.text !== '/start license' && !challenge) {
     if (m.text === '/status') {
       const product = Number(env.TRIBUTE_PRODUCT_5);
       const result = await moderation(product,env,http);
@@ -168,7 +207,7 @@ async function telegram(request,raw,env,ready,now,http) {
     }
     return promoAdmin(env,m,now);
   }
-  if (!/^\/start(?: license)?$/.test(m.text)) return reply({ok:true});
+  if (!challenge && !/^\/start(?: license)?$/.test(m.text)) return reply({ok:true});
   const locale = m.from.language_code?.split('-')[0];
   if (!ready) {
     const closed = {ru:'Продажи ещё не открыты.',en:'Sales are not open yet.',es:'Las ventas todavía no están abiertas.',
@@ -176,18 +215,41 @@ async function telegram(request,raw,env,ready,now,http) {
     return reply({method:'sendMessage',chat_id:m.chat.id,text:'SameReply · '+(Object.hasOwn(closed,locale) ? closed[locale] : closed.en)});
   }
   const buyer = await sign(env.LICENSE_SECRET,'buyer:'+m.from.id);
-  const row = await env.LICENSES.prepare(`SELECT purchase_id FROM samereply_purchases
+  const row = await env.LICENSES.prepare(`SELECT purchase_id,key_hash FROM samereply_purchases
     WHERE buyer_hash=? AND refunded=0 AND installation_hash IS NULL ORDER BY rowid DESC LIMIT 1`).bind(buyer).first();
-  const [title,help,missing] = Object.hasOwn(messages,locale) ? messages[locale] : messages.en;
-  const text = row ? title+':\n<code>'+await issueKey(env,row.purchase_id)+'</code>\n\n'+help : missing;
-  return reply({method:'sendMessage',chat_id:m.chat.id,text,parse_mode:'HTML'});
+  const lang = Object.hasOwn(messages,locale) ? locale : 'en';
+  const [title,help,missing] = messages[lang];
+  if (!row) return reply({method:'sendMessage',chat_id:m.chat.id,text:missing});
+  const [label,,hint] = activationCopy[lang];
+  // A link requested by the app also requires proof from that installation.
+  // The fixed link in the Tribute receipt has no prior desktop session.
+  const payload = (challenge ? 'b' : 'u')+(Math.floor(now/1000)+600)+'.'+row.key_hash;
+  const mac = await sign(env.LICENSE_SECRET,'open:'+payload+':'+(challenge || ''));
+  const url = 'https://samereply.impria.app/api/license/open?lang='+lang+'#'+payload+'.'+mac;
+  const text = hint+'\n\n'+title+':\n<code>'+await issueKey(env,row.purchase_id)+'</code>\n\n'+help;
+  return reply({method:'sendMessage',chat_id:m.chat.id,text,parse_mode:'HTML',
+    reply_markup:{inline_keyboard:[[{text:label,url}]]}});
 }
 
-async function license(env,action,{key,installation},now) {
-  if (typeof key !== 'string' || !/^SRP?-[0-9a-f]{32}$/.test(key) ||
-      typeof installation !== 'string' || !/^[0-9a-f]{64}$/.test(installation)) return reply({status:'invalid'});
-  const keyHash = await digest(key), installationHash = await digest(installation);
-  if (key.startsWith('SRP-')) {
+async function license(env,action,{key,installation,ticket},now) {
+  if (typeof installation !== 'string' || !/^[0-9a-f]{64}$/.test(installation)) return reply({status:'invalid'});
+  const installationHash = await digest(installation);
+  let keyHash, stale = false;
+  if (ticket !== undefined) {
+    const parts = typeof ticket === 'string' && linkPattern.exec(ticket);
+    if (!parts || action !== 'activate' || key !== undefined) return reply({status:'invalid'});
+    const [,mode,expires,hash,signature] = parts;
+    const mac = Uint8Array.from(signature.match(/../g),part => parseInt(part,16));
+    const signed = 'open:'+mode+expires+'.'+hash+':'+(mode === 'b' ? installationHash : '');
+    if (!await crypto.subtle.verify('HMAC',await keyFor(env.LICENSE_SECRET,'verify'),mac,bytes(signed)))
+      return reply({status:'invalid'});
+    keyHash = hash;
+    stale = now >= Number(expires)*1000;
+  } else {
+    if (typeof key !== 'string' || !/^SRP?-[0-9a-f]{32}$/.test(key)) return reply({status:'invalid'});
+    keyHash = await digest(key);
+  }
+  if (key?.startsWith('SRP-')) {
     if (action === 'activate') {
       // Claim and start the clock in one write. A retry cannot restart a trial.
       await env.LICENSES.prepare(`UPDATE OR IGNORE samereply_promos SET installation_hash=?,activated_at=?
@@ -202,31 +264,34 @@ async function license(env,action,{key,installation},now) {
     if (row.installation_hash !== installationHash) return reply({status:'used'});
     return reply({status:'valid',expiresAt});
   }
-  if (action === 'activate') {
+  if (action === 'activate' && !stale) {
     // Only the first competing installation can claim the key. Same-install retries
     // are safe even if the response to a successful activation was lost.
     await env.LICENSES.prepare(`UPDATE OR IGNORE samereply_purchases SET installation_hash=?
       WHERE key_hash=? AND installation_hash IS NULL AND refunded=0`).bind(installationHash,keyHash).run();
   }
-  const row = await env.LICENSES.prepare('SELECT refunded,installation_hash FROM samereply_purchases WHERE key_hash=?')
+  const row = await env.LICENSES.prepare('SELECT purchase_id,refunded,installation_hash FROM samereply_purchases WHERE key_hash=?')
     .bind(keyHash).first();
   if (!row) return reply({status:'invalid'});
   if (row.refunded) return reply({status:'refunded'});
-  if (!row.installation_hash) return reply({status:'invalid'});
-  return reply({status:row.installation_hash === installationHash ? 'valid' : 'used'});
+  if (!row.installation_hash) return reply({status:stale ? 'stale' : 'invalid'});
+  if (row.installation_hash !== installationHash) return reply({status:'used'});
+  // After a lost reply, only the installation that already won can recover its receipt.
+  return reply({status:'valid',...(ticket && {key:await issueKey(env,row.purchase_id)})});
 }
 
 export async function handle(request,env,http = fetch,clock = Date.now) {
   const url = new URL(request.url);
   if (url.origin !== 'https://samereply.impria.app' || !url.pathname.startsWith('/api/license/')) return reject(404);
   const action = url.pathname.slice('/api/license/'.length);
+  if (action === 'open' && request.method === 'GET') return activationPage(url.searchParams.get('lang'));
   const product = Number(env.TRIBUTE_PRODUCT_5);
   const installed = env.LICENSES && env.LICENSE_SECRET?.length >= 32 && env.TELEGRAM_WEBHOOK_SECRET?.length >= 32;
   const configured = installed && env.TRIBUTE_API_KEY && id(product);
   const bot = configured && /^[a-zA-Z0-9_]{2,29}bot$/i.test(env.TELEGRAM_BOT || '') ? env.TELEGRAM_BOT : null;
   if (action === 'product' && request.method === 'GET') {
     const store = env.APP_STORE_LIVE === 'true' && /^[1-9][0-9]{5,14}$/.test(env.APP_STORE_ID) ? env.APP_STORE_ID : null;
-    return reply({enabled:!!bot && env.SALES_ENABLED === 'true',bot,store});
+    return reply({enabled:!!bot && env.SALES_ENABLED === 'true',bot,store,activationLink:!!bot});
   }
   if (!installed) return reject(503);
   if (request.method !== 'POST' || !['check','activate','checkout','tribute','telegram'].includes(action)) return reject(404);

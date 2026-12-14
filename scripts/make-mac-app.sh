@@ -102,6 +102,14 @@ mv "$app/Contents/MacOS/Electron" "$app/Contents/MacOS/SameReply"
   -c "Set :CFBundleVersion $version" -c "Set :CFBundleShortVersionString $version" \
   -c 'Set :CFBundleIconFile SameReply.icns' \
   -c 'Set :NSMicrophoneUsageDescription SameReply uses the microphone for voice messages, dictation and microphone tests.' "$plist"
+if [[ "$target" == --stable || "$target" == --dmg ]]; then
+  "$buddy" -c 'Add :CFBundleURLTypes array' \
+    -c 'Add :CFBundleURLTypes:0 dict' \
+    -c 'Add :CFBundleURLTypes:0:CFBundleURLName string app.samereply.desktop.activation' \
+    -c 'Add :CFBundleURLTypes:0:CFBundleTypeRole string Editor' \
+    -c 'Add :CFBundleURLTypes:0:CFBundleURLSchemes array' \
+    -c 'Add :CFBundleURLTypes:0:CFBundleURLSchemes:0 string samereply' "$plist"
+fi
 if [[ "$target" == --app-store ]]; then
   # Only modify our disposable copy, not the Electron cache or the desktop app.
   rm -rf -- "$app/Contents/Library/LoginItems/Electron Login Helper.app"

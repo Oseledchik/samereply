@@ -71,7 +71,7 @@ test('Support: five languages, source-specific instructions, direct Apple links 
         assert.ok(!html.includes(text('Ключ или промокод')));
       } else {
         assert.ok(html.includes(text('Настройки')+' → '+text('Лицензия SameReply')+' → SameReply Plus · '+text('Ключ или промокод')));
-        assert.ok(html.includes(text('Активировать')));
+        assert.ok(html.includes(text('Активировать')+' SameReply'));
         assert.match(html,/https:\/\/t\.me\/SameReplyKeysBot\?start=license/);
         assert.match(html,/https:\/\/t\.me\/TributeSupportBot/);
         assert.doesNotMatch(html,/support\.apple\.com/);

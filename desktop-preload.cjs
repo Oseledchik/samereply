@@ -12,4 +12,9 @@ contextBridge.exposeInMainWorld('dialogDesktop',{
   desktopUpdate: process.argv.includes('--samereply-updates')
     ? (operation,version) => ipcRenderer.invoke('desktop:update',operation,version) : undefined,
   onWindowHidden(listener) { ipcRenderer.on('workspace:window-hidden',() => listener()); },
+  onLicenseLink(listener) {
+    ipcRenderer.on('license:available',() => listener());
+    void ipcRenderer.invoke('license:listen').catch(() => {});
+  },
+  claimLicenseLink: () => ipcRenderer.invoke('license:claim'),
 });

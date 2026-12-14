@@ -515,6 +515,65 @@ test('Chrome: one key field with sales closed, timed or lifetime licenses, expir
   assert.equal(f.sent.length,8);
 });
 
+test('Chrome: Telegram activation opens the license dialog, leaves the 16th unsent and keeps manual entry',
+  {skip:!process.env.BROWSER_DRIVER,timeout:20000}, async t => {
+  let owned = false;
+  const calls = [];
+  const f = await storeFixture(t,{},{
+    async request(action) {
+      calls.push(action);
+      return {owned,enabled:true,delivery:true,status:({buy:'checkout',delivery:'delivery'})[action] || 'product'};
+    },
+  });
+  await f.first15();
+  const {chromium} = await import(process.env.BROWSER_DRIVER);
+  const browser = await chromium.launch({channel:'chrome',headless:true});
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  page.setDefaultTimeout(4500);
+  const errors = [];
+  page.on('pageerror',e=>errors.push(e.message));
+  await page.exposeFunction('claim',status => {
+    owned = status === 'owned';
+    return {owned,status,delivery:true,enabled:true};
+  });
+  await page.addInitScript(() => {
+    window.dialogDesktop = {onPracticeClosed(){},onLicenseLink(fn){window.openLink=fn;},
+      claimLicenseLink(){return window.claim(window.statusForLink);}};
+  });
+  await page.goto(f.url);
+  await page.locator('#chat-list').getByRole('button',{name:/Ana/}).click();
+  const input = page.locator('#compose-text'), send = page.locator('#create-draft[data-ready]');
+  const status = page.locator('#delay-store-status');
+  const activate = value => page.evaluate(status=>{window.statusForLink=status;window.openLink();},value);
+  await activate('stale');
+  await status.getByText(/Ссылка истекла/).waitFor();
+  await page.locator('#license-key:enabled').waitFor();
+  await page.locator('#delay-close').click();
+  await input.fill('16');
+  await send.click();
+  await page.locator('#license-choose').click();
+  await page.locator('#license-checkout').click();
+  await page.getByRole('button',{name:'Открыть бота в Telegram'}).click();
+  await status.getByText(/В боте нажмите/).waitFor();
+  await activate('owned');
+  await status.getByText('Бессрочная лицензия · Активирована').waitFor();
+  assert.equal(await page.locator('#license-draft').isVisible(),true);
+  assert.equal(await page.locator('#delay-footer').isVisible(),false);
+  assert.equal(calls.includes('activate'),false);
+  assert.deepEqual(calls.filter(action=>['delivery','buy'].includes(action)),['buy','delivery']);
+  await page.clock.install();
+  await page.clock.fastForward(12000);
+  assert.equal(f.sent.length,8);
+  await page.locator('#delay-close').click();
+  assert.equal(await input.inputValue(),'16');
+  await send.click();
+  await page.waitForFunction(()=>!document.querySelector('#compose-text').value);
+  assert.equal(f.sent.length,9);
+  assert.equal(f.sent.at(-1).body,'16');
+  assert.deepEqual(errors,[]);
+});
+
 test('Chrome: direct download sends the 16th after ten seconds, cancels the 17th for Tribute and keeps the draft',
   {skip:!process.env.BROWSER_DRIVER,timeout:30000}, async t => {
   let owned = false, visits = 0;
