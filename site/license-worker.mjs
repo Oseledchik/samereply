@@ -11,23 +11,47 @@ const issueKey = async (env,purchase) => 'SR-'+(await sign(env.LICENSE_SECRET,'r
 
 const priceUSD = 5;
 
-async function readProduct(product,env,http) {
-  if (!id(product) || !env.TRIBUTE_API_KEY) return null;
+async function readProduct(product,env,http,catalog=false) {
+  if (!id(product) || !env.TRIBUTE_API_KEY) return {error:'нет настроек товара'};
+  const path = catalog ? '?type=digital&size=100&page=1&desc=true' : '/'+product;
   try {
-    const response = await http('https://tribute.tg/api/v1/products/'+product,{
-      headers:{'Api-Key':env.TRIBUTE_API_KEY},redirect:'manual',signal:AbortSignal.timeout(5500),cache:'no-store',
+    const response = await http('https://tribute.tg/api/v1/products'+path,{
+      headers:{'Api-Key':env.TRIBUTE_API_KEY,'Cache-Control':'no-cache'},redirect:'manual',signal:AbortSignal.timeout(5500),
     });
-    if (!response.ok) return null;
-    const item = await response.json();
-    return item?.id === product ? item : null;
-  } catch { return null; }
+    if (!response.ok) return {error:'HTTP '+response.status};
+    const body = await response.json();
+    if (catalog && !Array.isArray(body?.rows)) return {error:'неожиданный формат'};
+    const matches = row => row?.id === product || row?.id === String(product);
+    const item = catalog ? body.rows.find(matches) : body;
+    if (!matches(item)) return {error:catalog ? 'товар не найден' : 'не совпал номер товара'};
+    return {item};
+  } catch (e) {
+    return {error:e instanceof SyntaxError ? 'неверный формат' : e?.name === 'TimeoutError' ? 'тайм-аут' : 'ошибка связи'};
+  }
+}
+
+async function moderation(product,env,http) {
+  // Tribute also returns "new" for a live card. Do not infer moderation from its availability.
+  const labels = {new:'Новый товар, решение не указано',pending:'На проверке',approved:'Одобрен',rejected:'Отклонён'};
+  const errors = [];
+  for (const catalog of [false,true]) {
+    const {item,error} = await readProduct(product,env,http,catalog);
+    const status = item?.status;
+    if (typeof status === 'string' && Object.hasOwn(labels,status))
+      return labels[status]+' ('+status+')'+(catalog ? ' · по каталогу' : '');
+    const reason = typeof status === 'string' && /^[a-z_]{1,24}$/i.test(status)
+      ? 'неизвестный статус: '+status : 'нет статуса';
+    errors.push((catalog ? 'каталог: ' : 'карточка: ')+(error || reason));
+    if (!id(product) || !env.TRIBUTE_API_KEY || ['HTTP 401','HTTP 403','HTTP 429','тайм-аут'].includes(error)) break;
+  }
+  return 'Не удалось получить статус ('+errors.join('; ')+').';
 }
 
 async function checkout(dollars,product,env,http) {
   if (env.SALES_ENABLED !== 'true' || dollars !== priceUSD) return reject(403);
-  const item = await readProduct(product,env,http);
+  const {item} = await readProduct(product,env,http);
   if (!item) return reject(503);
-  if (item.type !== 'digital' || item.isCustom !== false ||
+  if (item.id !== product || item.type !== 'digital' || item.isCustom !== false ||
       item.status !== 'approved' || item.acceptCards !== true ||
       item.amount !== priceUSD*100 || item.currency?.toLowerCase() !== 'usd') return reject(409);
   const slug = /^https:\/\/web\.tribute\.tg\/p\/([A-Za-z0-9_-]{1,100})\/?$/.exec(item.webLink)?.[1];
@@ -137,10 +161,7 @@ async function telegram(request,raw,env,ready,now,http) {
   if (env.TELEGRAM_ADMIN_ID === String(m.from.id) && m.text !== '/start license') {
     if (m.text === '/status') {
       const product = Number(env.TRIBUTE_PRODUCT_5);
-      const item = await readProduct(product,env,http);
-      const labels = {pending:'На проверке',approved:'Одобрен',rejected:'Отклонён'};
-      const result = typeof item?.status === 'string' && Object.hasOwn(labels,item.status)
-        ? labels[item.status]+' ('+item.status+')' : 'Не удалось получить статус. Повторите /status позже.';
+      const result = await moderation(product,env,http);
       const sales = env.SALES_ENABLED === 'true' ? 'включены' : 'выключены';
       const title = id(product) ? 'SameReply Plus №'+product : 'SameReply Plus';
       return reply({method:'sendMessage',chat_id:m.chat.id,text:title+'\nTribute: '+result+'\nПродажи в приложении: '+sales+'.'});

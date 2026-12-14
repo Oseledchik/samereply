@@ -111,7 +111,7 @@ test('Tribute status: only a private owner command reads the configured product,
   });
   const calls = [];
   const lookup = async (url,opts) => {
-    calls.push([url,opts.method || 'GET',opts.redirect,opts.cache]);
+    calls.push([url,opts.method || 'GET',opts.redirect,opts.headers['Cache-Control']]);
     return Response.json({id:456,status:'pending',webLink:'private',description:'private'});
   };
   for (const m of [{from:{id:555},chat:{id:555,type:'private'}},{from:{id:555}},
@@ -122,10 +122,18 @@ test('Tribute status: only a private owner command reads the configured product,
   assert.equal((await handle(new Request(endpoint+'status'),env,lookup)).status,404);
   assert.equal(calls.length,0);
   const result = await (await handle(request(),env,lookup)).json();
-  assert.deepEqual(calls,[['https://tribute.tg/api/v1/products/456','GET','manual','no-store']]);
+  assert.deepEqual(calls,[['https://tribute.tg/api/v1/products/456','GET','manual','no-cache']]);
   assert.deepEqual(result,{method:'sendMessage',chat_id:123,
     text:'SameReply Plus №456\nTribute: На проверке (pending)\nПродажи в приложении: выключены.'});
-  for (const [status,label] of [['approved','Одобрен'],['rejected','Отклонён']]) {
+  const viaCatalog = async (url,opts) => {
+    if (url.endsWith('/456')) return new Response(null,{status:404});
+    assert.equal(opts.headers['Api-Key'],env.TRIBUTE_API_KEY);
+    return Response.json({rows:[{id:455,status:'rejected'},{id:'456',status:'approved'}]});
+  };
+  const catalog = await (await handle(request(),env,viaCatalog)).json();
+  assert.match(catalog.text,/Одобрен .*по каталогу/);
+  assert.match(catalog.text,/выключены/);
+  for (const [status,label] of [['new','Новый товар, решение не указано'],['approved','Одобрен'],['rejected','Отклонён']]) {
     product.status = status;
     const answer = await admin('/status');
     assert.ok(answer.text.includes(label+' ('+status+')'));
@@ -139,6 +147,8 @@ test('Tribute status: only a private owner command reads the configured product,
     assert.doesNotMatch(error.text,/pending|approved|rejected|private/);
   }
   assert.deepEqual(opened,[]);
+  const denied = await handle(request(),env,async()=>new Response('private',{status:401}));
+  assert.match((await denied.json()).text,/карточка: HTTP 401\)/);
   for (const table of ['samereply_purchases','samereply_promos'])
     assert.equal(db.prepare('SELECT count(*) n FROM '+table).get().n,0);
 });
@@ -286,7 +296,7 @@ test('Only $5 opens the approved Plus checkout; App Store requires a live ID',as
   assert.deepEqual(opened,['https://web.tribute.tg/p/t456']
     .concat('https://t.me/SRSampleBot?start=license'));
   await a.request('buy',4);
-  for (const changes of [{currency:'RUB'},{amount:1000},{acceptCards:false},{status:'pending'},
+  for (const changes of [{currency:'RUB'},{amount:1000},{acceptCards:false},{status:'pending'},{status:'new'},
     {webLink:'https://web.tribute.tg.evil.test/p/456'},{webLink:'https://web.tribute.tg/d/456'}]) {
     Object.assign(product,changes);
     assert.equal((await a.request('buy',5)).status,'unavailable');
