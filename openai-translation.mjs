@@ -4,6 +4,7 @@ import OpenAI from 'openai';
 import { fail, languages } from './store.mjs';
 import { instructions, partInstructions, speechTask, translationValue } from './translate.mjs';
 import { readSecret, writeSecret } from './credentials.mjs';
+import packageInfo from './package.json' with { type:'json' };
 
 const issuer = 'https://auth.openai.com';
 const resource = 'https://api.openai.com/v1';
@@ -113,7 +114,7 @@ export function createOpenAITranslation({ file, codec, getSetting, setSetting, h
     message = '';
     const url = new URL(issuer + '/api/accounts/authorize');
     url.search = new URLSearchParams({
-      client_id:old?.clientId || 'dynamic_agent_client', ...(!old ? { agent_name_hint:'Dialog' } : {}),
+      client_id:old?.clientId || 'dynamic_agent_client', ...(!old ? { agent_name_hint:packageInfo.productName } : {}),
       ext_agent_host_id:config.host,
       ...(old && (!old.sharing || old.reconnect) ? { prompt:'consent' } : {}),
       response_type:'code', redirect_uri:attempt.redirect, resource, state:attempt.state, nonce:attempt.nonce,

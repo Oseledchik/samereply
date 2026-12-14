@@ -1307,6 +1307,7 @@ async function connectPlan(f) {
   const sign = new URL(started.url);
   assert.equal(sign.origin,'https://auth.openai.com');
   assert.equal(sign.searchParams.get('client_id'),'dynamic_agent_client');
+  assert.equal(sign.searchParams.get('agent_name_hint'),'SameReply');
   assert.equal(sign.searchParams.get('redirect_uri'), f.url + '/auth/callback');
   const parent = f.url + '/auth/callback?code=code-from-openai&client_id=oaiapp_dialog_test&state=';
   assert.equal((await fetch(parent + 'bad-state',{ redirect:'manual' })).status,400);
@@ -1506,6 +1507,7 @@ test('Chrome: ChatGPT reconnect opens the existing sign-in flow and keeps the dr
     signIns++;
     const sign = new URL(route.request().url());
     assert.equal(sign.searchParams.get('client_id'),'oaiapp_dialog_test');
+    assert.equal(sign.searchParams.has('agent_name_hint'),false);
     assert.equal(sign.searchParams.get('prompt'),'consent');
     const cb = new URL(sign.searchParams.get('redirect_uri'));
     assert.equal(cb.origin,f.url);
