@@ -30,8 +30,11 @@ const launch = {
 const live = (path,method='GET') => worker.fetch(new Request(new URL(path,origin),{method}),launch);
 
 test('Both downloads in five languages, no checkout, no unknown files, no changes to Mac feed',async()=>{
+  const soon = {'/':'Coming soon','/ru':'Скоро','/es':'Próximamente','/pt':'Em breve','/fr':'Bientôt'};
   for (const path of Object.keys(locales)) {
     const html = await (await live(path)).text();
+    assert.ok(html.includes(` DMG</a><button type="button" class="store-soon" disabled>Mac App Store · ${soon[path]}</button></div>`));
+    assert.doesNotMatch(html,/href="[^"]*apps\.apple\.com/);
     assert.match(html,/href="#CTA"/);
     assert.doesNotMatch(html,/downloads-note|Unsigned installer/);
     assert.match(html,/<div class="windows"><h2>Windows<\/h2><p>x64 · 0\.2\.6<\/p><a [^>]+ download>[^<]+ EXE<\/a><\/div>/);

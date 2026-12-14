@@ -5,6 +5,7 @@ const labels = {
   pt:['Baixar grátis','Baixar','Mac e Windows','As vendas ainda não começaram. Insira sua chave ou código promocional nas configurações.'],
   fr:['Télécharger gratuitement','Télécharger','Mac et Windows','Les ventes ne sont pas encore ouvertes. Vous pouvez saisir une clé ou un code promo dans les paramètres.'],
 };
+const storeSoon = { ru:'Скоро', en:'Coming soon', es:'Próximamente', pt:'Em breve', fr:'Bientôt' };
 const pricing = {
   ru: {
     menu:'Бесплатная версия и Plus', question:'Сколько ждать после 15-го сообщения за день?', wait:'10 секунд',
@@ -40,6 +41,7 @@ const style = `<style>
 #CTA .download:focus-visible,header .download:focus-visible{outline:2px solid white;outline-offset:4px}
 #CTA .download::before{content:"↓";font-size:20px;line-height:1}
 #CTA.directCTA{align-items:start}
+#CTA .store-soon:disabled{display:block;max-width:100%;margin:12px auto 0;padding:10px 16px;border:1px solid #51616e;border-radius:10px;background:#2b3945;color:#c0c9d0;font:inherit;font-size:14px;font-weight:600;line-height:1.35;opacity:1;cursor:default}
 .directVersion p{max-width:58ch;margin:6px auto}
 .directVersion p:last-of-type{color:var(--m);font-weight:600}
 .directVersion .sale-note{display:block;color:#b7cbda;font-size:14px;line-height:1.45;max-width:38ch;margin:14px auto 0}
@@ -61,12 +63,13 @@ export function downloadPage(html,lang,env) {
   if (!version.test(mac?.version) || !version.test(win?.version)) return html;
   const button = (file,href) => `<a class="download" href="${href}" download>${download} ${file}</a>`;
   const macLink = button('DMG','/downloads/mac-arm64/'+mac.version+'.dmg');
+  const store = `<button type="button" class="store-soon" disabled>Mac App Store · ${storeSoon[lang] || storeSoon.en}</button>`;
   const winLink = button('EXE','/updates/win-x64/'+win.version+'.exe');
   return html.replace(/Mac(?=\s*:)/g,platforms)
     .replace('</head>',style+'</head>')
     .replace(/(<button data-dest="CTA">)[^<]+/, '$1'+free)
     .replace('</select></header>',`</select><a class="download" href="#CTA">${free}</a></header>`)
     .replace(/<div class="mac">[\s\S]*?<div class="mockStatus"/,
-      `<div class="mac"><h2>macOS</h2><p>Apple Silicon · ${mac.version}</p>${macLink}</div>`+
+      `<div class="mac"><h2>macOS</h2><p>Apple Silicon · ${mac.version}</p>${macLink}${store}</div>`+
       `<div class="windows"><h2>Windows</h2><p>x64 · ${win.version}</p>${winLink}</div><div class="mockStatus"`);
 }
