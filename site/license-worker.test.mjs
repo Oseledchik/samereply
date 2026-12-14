@@ -212,6 +212,32 @@ test('Dodo: reject test on public host, disabled sales, wrong price, unsafe link
   assert.deepEqual(results.map(r=>r.status).sort(),[200,409]);
 });
 
+test('Dodo: public checkout requires a rate limit and never throttles a pending purchase',async t => {
+  const {env,product,session} = dodoFixture(t);
+  env.DODO_MODE = 'live';
+  let calls = 0;
+  const http = async url => {
+    calls++;
+    if (url.endsWith('/products/'+product.product_id)) return Response.json(product);
+    if (url.endsWith('/checkouts')) return Response.json({session_id:session.id,
+      checkout_url:'https://checkout.dodopayments.com/session/'+session.id});
+    return Response.json(session);
+  };
+  const input = {installation:'a'.repeat(64),dollars:5};
+  const post = (action,body) => handle(new Request(endpoint+action,{method:'POST',
+    headers:{'CF-Connecting-IP':'192.0.2.2'},body:JSON.stringify(body)}),env,http,
+    ()=>Date.parse(session.created_at));
+  assert.equal((await post('card',input)).status,403);
+  assert.equal((await (await handle(new Request(endpoint+'product'),env,http)).json()).card,undefined);
+  const keys = [];
+  env.CARD_LIMIT = {limit:async ({key})=>({success:keys.push(key)===1})};
+  const {proof} = await (await post('card',input)).json();
+  assert.equal((await post('card',input)).status,429);
+  assert.equal(calls,2);
+  assert.equal((await (await post('card-check',{...input,proof,session:session.id})).json()).status,'cardOpen');
+  assert.deepEqual(keys,['192.0.2.2','192.0.2.2']);
+});
+
 test('Dodo: only the approved one-use Plus discount permits a zero total',async t => {
   const {env,app,payment,pay,db,opened} = dodoFixture(t);
   const client = app();

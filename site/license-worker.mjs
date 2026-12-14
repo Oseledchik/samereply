@@ -397,7 +397,7 @@ export async function handle(request,env,http = fetch,clock = Date.now) {
   const product = Number(env.TRIBUTE_PRODUCT_5);
   const installed = env.LICENSES && env.LICENSE_SECRET?.length >= 32;
   const configured = installed && env.TELEGRAM_WEBHOOK_SECRET?.length >= 32 && env.TRIBUTE_API_KEY && id(product);
-  const card = !!installed && dodoReady(env,local) && env.DODO_ENABLED === 'true';
+  const card = !!installed && dodoReady(env,local) && env.DODO_ENABLED === 'true' && (local || !!env.CARD_LIMIT);
   const bot = configured && /^[a-zA-Z0-9_]{2,29}bot$/i.test(env.TELEGRAM_BOT || '') ? env.TELEGRAM_BOT : null;
   if (action === 'product' && request.method === 'GET') {
     const store = env.APP_STORE_LIVE === 'true' && /^[1-9][0-9]{5,14}$/.test(env.APP_STORE_ID) ? env.APP_STORE_ID : null;
@@ -424,7 +424,12 @@ export async function handle(request,env,http = fetch,clock = Date.now) {
     if (action === 'telegram') return await telegram(request,raw,env,configured,clock(),http);
     const input = JSON.parse(new TextDecoder().decode(raw));
     if (action === 'checkout') return bot ? await checkout(input.dollars,product,env,http) : reject(503);
-    if (action === 'card') return await cardCheckout(env,http,input);
+    if (action === 'card') {
+      // Limit new sessions only. Checking an existing purchase must still work.
+      const key = request.headers.get('CF-Connecting-IP') || 'unknown';
+      if (!local && !(await env.CARD_LIMIT.limit({key})).success) return reject(429);
+      return await cardCheckout(env,http,input);
+    }
     if (action === 'card-check') return await cardCheck(env,http,input,clock());
     return await license(env,action,input,clock(),http,local);
   } catch (error) { return reject(error instanceof SyntaxError ? 400 : 503); }
