@@ -15,7 +15,7 @@ const allowedEnv = ['HOME','PATH','CODEX_HOME','TMPDIR','TEMP','LANG','LC_ALL','
 
 function codexEnv(home) {
   const env = Object.fromEntries(allowedEnv.filter(k => process.env[k] !== undefined).map(k => [k, process.env[k]]));
-  if (process.platform === 'darwin' && process.env.APP_SANDBOX_CONTAINER_ID) env.PATH = localAgentEnvironment().PATH;
+  env.PATH = localAgentEnvironment().PATH;
   if (home) env.CODEX_HOME = home;
   return env;
 }
@@ -72,7 +72,8 @@ export function createCodexTranslation({ cwd, binary = 'codex', directory = agen
   authSource = () => 'local', deviceHome, run = runCodex, launch = spawn }) {
   let notify = () => {}, attempt, snapshot = { state:'idle' };
   const publish = (state, detail = {}) => { snapshot = { state, ...detail }; notify(); };
-  const call = (args, timeout, input, source, signal) => run({ binary, args, cwd, timeout, input, signal, home: source === 'device' ? deviceHome : undefined });
+  const executable = () => typeof binary === 'function' ? binary() : binary;
+  const call = (args, timeout, input, source, signal) => run({ binary:executable(), args, cwd, timeout, input, signal, home: source === 'device' ? deviceHome : undefined });
   async function checkLogin(source) {
     let status;
     try { status = await call(['login', 'status'], 5000, undefined, source); }
@@ -121,7 +122,7 @@ export function createCodexTranslation({ cwd, binary = 'codex', directory = agen
     if (!deviceHome) throw fail(503, 'Вход по коду пока недоступен.');
     if (configured() && authSource() === 'device') throw fail(409, 'Сначала отключи текущий вход в настройках.');
     mkdirSync(deviceHome, { recursive:true, mode:0o700 });
-    const child = launch(binary, [...separateAuth, 'login', '--device-auth'], {
+    const child = launch(executable(), [...separateAuth, 'login', '--device-auth'], {
       cwd, env:codexEnv(deviceHome), stdio:['ignore','pipe','pipe'], windowsHide:true,
     });
     const job = attempt = { child };

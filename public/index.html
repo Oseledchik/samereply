@@ -472,9 +472,17 @@
       </details>
       <details id="codex-method" hidden>
       <summary>Через установленный Codex</summary>
-      <p>Codex доступен и с бесплатным аккаунтом ChatGPT. Если прямой вход не даёт переводить, попробуй этот способ. Действуют лимиты OpenAI.</p>
-      <a href="https://developers.openai.com/codex/cli/" target="_blank" rel="noopener noreferrer">Как установить Codex CLI</a>
+      <div id="codex-setup" hidden>
+        <p id="codex-status" role="status"></p>
+        <div class="setting-actions">
+          <button id="codex-install" type="button" class="button primary" hidden>Установить Codex</button>
+          <a id="codex-manual" href="https://developers.openai.com/codex/cli/" target="_blank" rel="noopener noreferrer" hidden>Как установить Codex CLI</a>
+          <button id="codex-recheck" type="button" class="button" hidden>Проверить снова</button>
+        </div>
+      </div>
+      <div id="codex-auth">
       <div id="codex-consent">
+        <p>Для другого аккаунта ChatGPT выбери вход по коду. Если ты уже вошёл в Codex на этом компьютере, можно использовать этот вход.</p>
         <p>Входящие, подписи и черновики переводятся автоматически. Для контекста используются до трёх последних сообщений и то, на которое ты отвечаешь. Замок отключает ИИ в чате.</p>
         <div class="setting-actions">
           <button type="button" class="button" data-translation-terms>Условия перевода</button>
@@ -486,6 +494,7 @@
       <button id="translation-connect" class="button" type="button" aria-describedby="translation-help">Использовать вход Codex на компьютере</button>
       <button id="translation-stop" class="button" type="button" hidden>Отключить перевод</button>
       <button id="translation-cancel" class="button" type="button" hidden>Отменить вход</button></div>
+      </div>
       <p id="translation-progress" role="status" hidden></p>
       <div id="device-instructions" hidden>
         <p>Открой страницу OpenAI и введи одноразовый код. Пароль сюда вводить не нужно.</p>
@@ -559,7 +568,13 @@
         <button type="button" class="button" id="method-key" aria-pressed="false">API-ключ</button>
       </div>
       <div id="method-accounts">
-        <label><img src="icons/chatgpt.svg" alt=""><span>ChatGPT<small id="chatgpt-method-hint">С подпиской напрямую, с бесплатным аккаунтом попробуй Codex</small></span><input type="radio" name="openai-method" value="chatgpt" checked></label>
+        <div id="chatgpt-choice">
+          <label><img src="icons/chatgpt.svg" alt=""><span>ChatGPT</span><input type="radio" name="openai-method" value="chatgpt" checked></label>
+          <div id="chatgpt-actions">
+            <div><button type="button" class="button" id="chatgpt-direct">Войти напрямую</button><small>С подпиской ChatGPT</small></div>
+            <div id="chatgpt-codex-option" hidden><button type="button" class="button" id="chatgpt-codex">Войти через Codex</button><small>В том числе с бесплатным аккаунтом</small></div>
+          </div>
+        </div>
         <label id="antigravity-method" hidden><img src="icons/gemini.png" alt=""><span>Google Gemini<small>Через Antigravity, есть бесплатный тариф</small></span><input type="radio" name="openai-method" value="antigravity"></label>
         <label id="claude-method" hidden><img src="icons/claude.svg" alt=""><span>Claude<small>Через Claude Code с подходящей подпиской</small></span><input type="radio" name="openai-method" value="claude"></label>
       </div>

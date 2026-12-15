@@ -14,6 +14,7 @@ import { cppVoice } from './voice-cpp.mjs';
 import { createApp } from './server.mjs';
 import { openStore } from './store.mjs';
 import { createCodexTranslation, deviceCode } from './translate.mjs';
+import { codexRuntime } from './codex-runtime.mjs';
 import { createEmail, parseIncomingEmail, replyOptions } from './email.mjs';
 import { findMailConfig, isPublicMailAddress } from './email-discovery.mjs';
 import { createOpenAITranslation } from './openai-translation.mjs';
@@ -31,7 +32,7 @@ import { maxIncomingTranslationChars } from './public/message-limits.js';
 const waitForTranslation = (page,text) =>
   page.waitForFunction(expected => document.getElementById('compose-translation').value === expected,text);
 
-async function fixture(t, { timeout = false, translateRequest, login = 'Logged in using ChatGPT', liveCodex = false, createDirect, createAntigravity, createClaude, createKeys,
+async function fixture(t, { timeout = false, translateRequest, login = 'Logged in using ChatGPT', liveCodex = false, codex, createDirect, createAntigravity, createClaude, createKeys,
   discoverMail = async () => null, recognizeVoice, installVoice, sessionToken, waContacts = [], waGroups = [], waStatus = { state:'idle' }, database = ':memory:', createMail, storeKit, websiteLicense } = {}) {
   const store = openStore(database);
   if (!store.getSetting('language_preferences')) store.setLanguagePreferences({ primary:'ru',fluent:['en'] });
@@ -52,7 +53,7 @@ async function fixture(t, { timeout = false, translateRequest, login = 'Logged i
       const answer = { 'Привет':'Hola', 'Привет, как дела?':'Hola, ¿cómo estás?', 'Todo bien!':'Всё хорошо!' }[payload.message];
       return JSON.stringify({ translation: answer ?? 'OK' });
     } });
-  const service = createApp({ store, translation, direct:createDirect?.(store), antigravity:createAntigravity?.(store), claude:createClaude?.(store),
+  const service = createApp({ store, translation, codex, direct:createDirect?.(store), antigravity:createAntigravity?.(store), claude:createClaude?.(store),
     ...createKeys?.(store), discoverMail, recognizeVoice, installVoice, sessionToken, storeKit, websiteLicense, transport: handlers => {
     hooks = handlers;
     return {
@@ -818,8 +819,8 @@ test('Chrome: Mac App Store asks for opt-in after the sample and before enabling
   assert.equal(await page.locator('#codex-method').isVisible(),false);
   await page.locator('#openai-open').click();
   const next = page.locator('#openai-next');
-  await next.click();
-  await page.locator('#chatgpt-alternative #codex-method summary').click();
+  await page.click('#chatgpt-codex');
+  await page.waitForSelector('#translation-device');
   assert.equal(await page.locator('#translation-device').isDisabled(),true);
   await page.locator('#openai-back').click();
   await page.locator('#method-key').click();
@@ -838,6 +839,80 @@ test('Chrome: Mac App Store asks for opt-in after the sample and before enabling
   await page.locator('#openai-dialog').waitFor({state:'hidden'});
   assert.equal((await f.call('/status')).translatorReady,true);
   assert.equal(model.requests.length,1);
+});
+
+test('Codex download is unavailable to the browser and Store, even with an installer supplied', async t => {
+  for (const options of [{},{storeKit:{},sessionToken:Buffer.from('test-session')}]) {
+    const codex = {check:async()=>({installed:false}),install:async()=>assert.fail('unexpected install')};
+    const f = await fixture(t,{...options,codex});
+    assert.deepEqual(await f.call('/translation/codex'),{installed:false,installable:false});
+    const result = await fetch(f.url+'/api/translation/codex/install',{method:'POST',headers:{
+      'Content-Type':'application/json',origin:f.url,'X-Dialog-Session':'test-session'},body:'{}'});
+    assert.equal(result.status,404);
+  }
+});
+
+test('Chrome: Codex setup installs only on request, retries a broken download and keeps consent separate',
+  {skip:!process.env.BROWSER_DRIVER},async t => {
+  const {chromium} = await import(process.env.BROWSER_DRIVER);
+  const browser = await chromium.launch({channel:'chrome',headless:true});
+  t.after(()=>browser.close());
+  const sessionToken = Buffer.from('test-session');
+  let downloads = 0, installed = false;
+  const codex = {
+    check:async()=>({installed}),
+    async install() {
+      if (!downloads++) throw new Error('interrupted');
+      installed = true;
+    }
+  };
+  const f = await fixture(t,{...openAIFixture(t),sessionToken,codex});
+  f.store.setCodexConfigured(false);
+  const page = await browser.newPage({extraHTTPHeaders:{'X-Dialog-Session':sessionToken.toString()}});
+  page.setDefaultTimeout(6000);
+  await page.goto(f.url);
+  await page.click('#settings-open');
+  await page.click('#openai-open');
+  await page.getByRole('button',{name:'Войти через Codex',exact:true}).click();
+  await page.waitForSelector('#codex-install');
+  assert.equal(downloads,0);
+  assert.ok(!await page.isVisible('#codex-share'));
+  await page.click('#codex-install');
+  await page.getByText(/Не удалось установить Codex/).waitFor();
+  await page.click('#codex-install');
+  await page.waitForSelector('#codex-share');
+  assert.equal(downloads,2);
+  assert.ok(await page.isDisabled('#translation-device'));
+  assert.equal((await f.call('/status')).translatorReady,false);
+  await page.click('#openai-back');
+  await page.click('#chatgpt-codex');
+  await page.waitForSelector('#codex-share');
+  assert.equal(downloads,2);
+});
+
+test('Chrome: verified Codex CLI installs in an isolated folder without an account',
+  {skip:!process.env.BROWSER_DRIVER || process.env.SAMEREPLY_TEST_CODEX_DOWNLOAD !== '1',timeout:330000},async t => {
+  const {chromium} = await import(process.env.BROWSER_DRIVER);
+  const browser = await chromium.launch({channel:'chrome',headless:true});
+  t.after(()=>browser.close());
+  const dir = mkdtempSync(join(tmpdir(),'sr-cli-'));
+  const env = {HOME:dir,TMPDIR:dir,PATH:'/usr/bin:/bin'};
+  const make = () => codexRuntime(join(dir,'Tools'),{allowInstall:true,env,override:''});
+  const codex = make();
+  t.after(async()=>{await codex.stop();rmSync(dir,{recursive:true,force:true});});
+  const sessionToken = Buffer.from('test-session');
+  const f = await fixture(t,{...openAIFixture(t),sessionToken,codex});
+  f.store.setCodexConfigured(false);
+  const page = await browser.newPage({extraHTTPHeaders:{'X-Dialog-Session':sessionToken.toString()}});
+  await page.goto(f.url);
+  await page.click('#settings-open');
+  await page.click('#openai-open');
+  await page.click('#chatgpt-codex');
+  await page.click('#codex-install');
+  await page.waitForSelector('#codex-share',{timeout:310000});
+  assert.equal(make().binary(),join(dir,'Tools','codex'));
+  assert.ok((await make().check()).installed);
+  assert.equal((await f.call('/status')).translatorReady,false);
 });
 
 test('Chrome: six translator methods plus Codex fallback on direct and Store builds', {skip:!process.env.BROWSER_DRIVER}, async t => {
@@ -864,8 +939,9 @@ test('Chrome: six translator methods plus Codex fallback on direct and Store bui
         assert.ok(await page.locator('#openai-dialog').evaluate(el => el.scrollWidth <= el.clientWidth));
       }
       await page.click('#method-account');
-      await page.click('#openai-next');
-      await page.click('#codex-method summary');
+      await page.waitForSelector('#chatgpt-direct');
+      await page.click('#chatgpt-codex');
+      await page.waitForSelector('#codex-share');
       await page.waitForSelector('#openai-next',{state:'hidden'});
       assert.ok(await page.isDisabled('#translation-connect'));
       if (locale !== 'ru') {
@@ -1928,10 +2004,9 @@ test('Chrome: official sign-in returns to model picker; test enables chosen plan
   await page.getByRole('button',{ name:'Сменить переводчик' }).click();
   const dialog = page.locator('#openai-dialog');
   await dialog.getByRole('heading',{ name:'Способ подключения' }).waitFor();
-  await dialog.getByRole('button',{ name:'Далее' }).click();
   await Promise.all([
     page.waitForResponse(res => new URL(res.url()).pathname === '/auth/callback' && res.status() === 303),
-    page.getByRole('button',{ name:'Войти через ChatGPT', exact:true }).click(),
+    page.getByRole('button',{ name:'Войти напрямую', exact:true }).click(),
   ]);
   await dialog.getByRole('heading',{ name:'Модель переводчика' }).waitFor();
   await dialog.getByRole('combobox',{name:'Модель переводчика'}).selectOption('gpt-6-luna');

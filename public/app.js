@@ -992,7 +992,9 @@ function selectMethod(method) {
   $('method-account').setAttribute('aria-pressed',String(!key));
   $('method-key').setAttribute('aria-pressed',String(key));
   method.checked = true;
+  positionCodex();
 }
+$('openai-method').onchange = () => positionCodex();
 for (const [id,key] of [['method-account',false],['method-key',true]]) {
   $(id).onclick = () => {
     const chosen = methods.find(input => input.checked);
@@ -1002,19 +1004,45 @@ for (const [id,key] of [['method-account',false],['method-key',true]]) {
     selectMethod(available.find(input => input === chosen || input.value === match) || available[0]);
   };
 }
-let devicePending = false, hasCodex = false;
+let devicePending = false, hasCodex = false, codexCheck = 0;
 function positionCodex() {
   // Keep a pending device code accessible even if the wizard was closed.
-  const inWizard = aiState && aiDialog.open && !reviewTranslatorSteps && aiStep === 1 && aiMode === 'chatgpt';
+  const inWizard = aiState && aiDialog.open && !reviewTranslatorSteps && aiStep === 1 && aiMode === 'codex';
   const host = inWizard ? alternative : $('translator-settings');
   codexMethod.hidden = !hasCodex || !!aiState && !devicePending && !inWizard;
   if (codexMethod.parentElement !== host) host.append(codexMethod);
   alternative.hidden = !inWizard || codexMethod.hidden;
-  if (!inWizard && aiState && !devicePending) codexMethod.open = false;
-  if (devicePending) codexMethod.open = true;
-  aiNext.hidden = !!inWizard && codexMethod.open;
+  if (aiState) codexMethod.open = !!inWizard || devicePending;
+  aiNext.hidden = !!inWizard || (!reviewTranslatorSteps && aiStep === 0 && $('chatgpt-choice').querySelector('input').checked);
 }
-codexMethod.ontoggle = positionCodex;
+async function checkCodex(install = false) {
+  const check = ++codexCheck;
+  const setup = $('codex-setup'), status = $('codex-status');
+  const button = $('codex-install'), manual = $('codex-manual'), recheck = $('codex-recheck');
+  setup.hidden = false;
+  $('codex-auth').hidden = button.hidden = manual.hidden = recheck.hidden = true;
+  status.textContent = install ? t('Скачиваем и проверяем Codex…') : t('Проверяем Codex…');
+  try {
+    if (install) await api('/translation/codex/install',{});
+    const {installed,installable} = await api('/translation/codex');
+    if (check !== codexCheck) return;
+    setup.hidden = installed;
+    $('codex-auth').hidden = !installed;
+    if (installed) return;
+    status.textContent = installable ? t('Codex не найден. Установи его для SameReply. Терминал и пароль администратора не нужны.') :
+      t('Codex не найден. Установи Codex CLI по инструкции OpenAI, затем нажми «Проверить снова».');
+    button.hidden = !installable;
+    manual.hidden = installable;
+    recheck.hidden = false;
+  } catch (error) {
+    if (check !== codexCheck) return;
+    status.textContent = localizedError(error.message);
+    button.hidden = !install;
+    recheck.hidden = manual.hidden = false;
+  }
+}
+$('codex-install').onclick = () => void checkCodex(true);
+$('codex-recheck').onclick = () => void checkCodex();
 let translatorFingerprint = '';
 const effortLabel = value => t(effortLabels[value] || value);
 let waRetryTimer;
@@ -1097,7 +1125,7 @@ async function refreshStatus() {
     sendDialog.setWebsite(websiteLicense);
     websiteActions.enable(websiteLicense,storeAvailable);
     hasCodex = !!status.codexLogin;
-    $('chatgpt-method-hint').hidden = !hasCodex;
+    $('chatgpt-codex-option').hidden = !hasCodex;
     $('about-license').hidden = !websiteLicense && !storeAvailable;
     if (demo && !reviewDemo) showReviewDemo(demo);
     const practiceChanged = translatorReady !== readyForPractice;
@@ -1221,11 +1249,13 @@ function setupError(error) {
   target.focus();
 }
 function setupHint(step) {
+  if (step === 1 && aiMode === 'codex') return t('Проверь, какой аккаунт хочешь использовать. Вход по коду не заменит аккаунт Codex на компьютере.');
   if (step === 1 && hasConnection()) return tip('alreadyIn');
   return tip(['provider',isKeyMode(aiMode) ? 'key' : 'signIn','model','consent'][step]);
 }
 function showAIStep(step) {
   aiStep = step;
+  resetCodexConsent();
   positionCodex();
   modelVersion++;
   formError(aiDialog);
@@ -1268,6 +1298,10 @@ function showAIStep(step) {
     return;
   }
   if (step === 1) {
+    if (aiMode === 'codex') {
+      title.textContent = t('Войти через Codex');
+      if (!devicePending) void checkCodex();
+    }
     const linked = hasConnection();
     keyForm.hidden = !isKeyMode(aiMode) || !!linked;
     $('openai-key').value = '';
@@ -1442,6 +1476,19 @@ async function loadAgentConnection(signIn) {
   }
 }
 agentExistingLogin.onclick = () => void loadAgentConnection(false);
+function chooseConnection(mode) {
+  if (aiMode !== mode) { aiMode = mode; aiChoices = []; }
+  showAIStep(1);
+}
+$('chatgpt-codex').onclick = () => {
+  selectMethod($('chatgpt-choice').querySelector('input'));
+  chooseConnection('codex');
+};
+$('chatgpt-direct').onclick = () => {
+  selectMethod($('chatgpt-choice').querySelector('input'));
+  chooseConnection('chatgpt');
+  aiNext.click();
+};
 aiNext.onclick = () => {
   if (aiNext.type === 'submit') return;
   if (reviewTranslatorSteps) {
@@ -1450,10 +1497,9 @@ aiNext.onclick = () => {
     return;
   }
   if (!aiStep) {
-    const choice = aiDialog.querySelector('[name=openai-method]:checked').value;
-    if (aiMode !== choice) { aiMode = choice; aiChoices = []; }
-    showAIStep(1);
+    chooseConnection(aiDialog.querySelector('[name=openai-method]:checked').value);
   } else if (aiStep === 1) {
+    if (aiMode === 'codex') return;
     if (isCliLogin(aiMode)) { void loadAgentConnection(true); return; }
     if (hasConnection()) { void enterModels(); return; }
     void execute(aiNext, async () => {

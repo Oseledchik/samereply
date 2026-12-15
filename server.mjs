@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import packageInfo from './package.json' with { type:'json' };
 import { fail, isGroupJid, openStore, outgoingText } from './store.mjs';
 import { createCodexTranslation } from './translate.mjs';
+import { codexRuntime } from './codex-runtime.mjs';
 import { createWhatsApp } from './whatsapp.mjs';
 import { createEmail } from './email.mjs';
 import { findMailConfig } from './email-discovery.mjs';
@@ -603,6 +604,16 @@ export function createApp(options) {
     return mail.recover(b);
   });
   if (translation) {
+    const runtime = options.codex;
+    const canInstall = !!(sessionToken && runtime?.install && !apple && !demo);
+    app.get('/api/translation/codex', async (_req,res) => {
+      const installed = runtime ? (await runtime.check()).installed : true;
+      res.json({installed,installable:canInstall});
+    });
+    if (canInstall) action('/translation/codex/install', async () => {
+      try { await runtime.install(); }
+      catch { throw fail(503,'Не удалось установить Codex. Проверь подключение и попробуй ещё раз.'); }
+    });
     action('/translation/connect', async b => {
       requireSharing(b);
       await translation.connect();
@@ -710,7 +721,7 @@ export async function startDialog({ profile, voiceData, legacyVoiceData, voiceKi
     server.once('error',reject);
     server.listen(port,'127.0.0.1',ok);
   });
-  let store;
+  let store, codex;
   try {
     if (demoLocale) {
       store = openStore(':memory:');
@@ -721,6 +732,7 @@ export async function startDialog({ profile, voiceData, legacyVoiceData, voiceKi
       if (initialLocale && !store.getSetting('interface_locale')) store.setSetting('interface_locale',initialLocale);
       const secrets = join(profile,'Connections');
       const agentWork = join(profile,'agent-run');
+      codex = codexRuntime(join(profile,'Tools'),{allowInstall:!!sessionToken && !storeKit});
       mkdirSync(agentWork, { recursive: true, mode: 0o700 });
       const direct = createOpenAITranslation({ file:join(secrets,'openai-translation.json'), codec, getSetting:store.getSetting, setSetting:store.setSetting });
       const antigravity = createAntigravityTranslation({ getSetting:store.getSetting, setSetting:store.setSetting });
@@ -738,13 +750,14 @@ export async function startDialog({ profile, voiceData, legacyVoiceData, voiceKi
         installVoice:allowVoiceInstall && managedVoice && sessionToken ?
           nativeVoice?.install ?? (options => installLocalVoice(managedVoice,options)) : undefined,
         translation: createCodexTranslation({ cwd: agentWork, deviceHome:join(secrets,'codex-device'),
-        binary: process.env.DIALOG_CODEX_BIN || undefined,
+        binary:codex.binary,
         configured:store.codexConfigured, authSource:store.authSource,
         setConfigured(enabled,source) {
           store.setCodexConfigured(enabled,source);
           if (enabled) { direct.deactivate(); store.setSetting('external_translation',''); service.cancelTranslations(); }
         },
       }),
+        codex,
         transport: hooks => createWhatsApp({ ...hooks, directory:join(secrets,'whatsapp'), codec }),
         emailTransport: hooks => createEmail({ ...hooks, file:join(secrets,'email.json'), codec,
           getSetting:store.getSetting, setSetting:store.setSetting }),
@@ -763,7 +776,7 @@ export async function startDialog({ profile, voiceData, legacyVoiceData, voiceKi
         service.closeStreams();
         service.stopDeviceLogin();
         service.stopSubscriptionTranslation();
-        await Promise.all([service.wa.stop(),service.mail?.stop(),service.stopVoiceInstall(),new Promise(done => server.close(done))]);
+        await Promise.all([service.wa.stop(),service.mail?.stop(),service.stopVoiceInstall(),codex?.stop(),new Promise(done => server.close(done))]);
         await service.waitForIncoming();
         store.close();
       })();
