@@ -312,6 +312,33 @@ dialog::backdrop { background:#050a12ba; overflow:hidden; overscroll-behavior:co
 .setting a.button { color:var(--blue); text-decoration:none; }
 .ai-method { min-width:0; margin:0; padding:5px 10px 8px; border:1px solid var(--border); border-radius:7px; }
 .ai-method label { display:flex; align-items:center; gap:7px; padding:3px 0; }
+#translator-settings { gap:12px; }
+#openai-manage .setting-actions { align-items:center; }
+#openai-usage { font-size:13px; margin-inline:4px; }
+.translator-heading,.translator-summary,#translator-actions { display:flex; align-items:center; gap:12px; flex-wrap:wrap; }
+.translator-heading { justify-content:space-between; width:100%; }
+#translator-connected { color:var(--green); font-size:13px; }
+#translator-connected::before { content:""; display:inline-block; width:7px; height:7px; border-radius:50%; background:currentColor; margin-right:6px; }
+.translator-summary { flex-wrap:nowrap; overflow-wrap:anywhere; }
+.translator-summary img { width:30px; flex:none; }
+#openai-manage { width:100%; padding-top:10px; border-top:1px solid var(--border); }
+#openai-manage summary,#codex-method summary { cursor:pointer; color:var(--muted); }
+#codex-method summary { color:var(--blue); }
+#codex-method p { margin:8px 0; }
+#codex-method .setting-actions { margin:10px 0; }
+#codex-share { width:auto; accent-color:var(--green); }
+#openai-method { padding:0; border:0; display:grid; gap:12px; }
+.method-switch { display:flex; padding:3px; gap:3px; background:var(--bg); border:1px solid var(--border); border-radius:9px; }
+.method-switch .button { flex:1; color:var(--muted); background:transparent; border-color:transparent; }
+.method-switch [aria-pressed=true] { background:#1b354a; border-color:#326685; color:#edf6ff; }
+#openai-method > div:not(.method-switch) { display:grid; gap:7px; }
+#openai-method label { padding:10px 12px; gap:12px; border-radius:8px; border:1px solid var(--border); background:#152231; cursor:pointer; }
+#openai-method label:hover { border-color:#527a94; }
+#openai-method label:has(input:checked) { border-color:var(--green); background:#162c33; }
+#openai-method label img { width:26px; height:26px; object-fit:contain; }
+#openai-method label span { flex:1; font-weight:700; }
+#openai-method small,#openai-method p { display:block; color:var(--muted); font-weight:400; font-size:13px; }
+#openai-method input { accent-color:var(--green); }
 #language-dialog { block-size:min(540px,calc(100dvh - 24px)); container-type:size; }
 #language-form { display:flex; flex-direction:column; block-size:100%; gap:12px; }
 .primary-language-row { display:grid; grid-template-columns:auto minmax(0,1fr); gap:12px; align-items:center; }

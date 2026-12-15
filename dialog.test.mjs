@@ -815,9 +815,14 @@ test('Chrome: Mac App Store asks for opt-in after the sample and before enabling
   await page.locator('#settings-open').click();
   await page.locator('#privacy-open').click();
   await page.locator('#privacy-dialog [data-close]').click();
-  assert.equal(await page.locator('#codex-method').isVisible(),true);
+  assert.equal(await page.locator('#codex-method').isVisible(),false);
   await page.locator('#openai-open').click();
   const next = page.locator('#openai-next');
+  await next.click();
+  await page.locator('#chatgpt-alternative #codex-method summary').click();
+  assert.equal(await page.locator('#translation-device').isDisabled(),true);
+  await page.locator('#openai-back').click();
+  await page.locator('#method-key').click();
   await page.getByRole('radio',{name:'Свой ключ API OpenAI'}).check();
   await next.click();
   await page.locator('#openai-key').fill(apiKey);
@@ -833,6 +838,54 @@ test('Chrome: Mac App Store asks for opt-in after the sample and before enabling
   await page.locator('#openai-dialog').waitFor({state:'hidden'});
   assert.equal((await f.call('/status')).translatorReady,true);
   assert.equal(model.requests.length,1);
+});
+
+test('Chrome: six translator methods plus Codex fallback on direct and Store builds', {skip:!process.env.BROWSER_DRIVER}, async t => {
+  const {chromium} = await import(process.env.BROWSER_DRIVER);
+  const browser = await chromium.launch({channel:'chrome',headless:true});
+  t.after(() => browser.close());
+  for (const storeKit of [undefined,{}]) {
+    const f = await fixture(t,{...openAIFixture(t),...keyApiFixture(t),...antigravityFixture(),...claudeFixture(),storeKit});
+    f.store.setCodexConfigured(false);
+    const page = await browser.newPage({viewport:{width:430,height:520}});
+    page.setDefaultTimeout(5000);
+    await page.goto(f.url);
+    await page.click('#settings-open');
+    for (const locale of ['en','es','pt','fr','ru']) {
+      await page.selectOption('#interface-language',locale);
+      await page.waitForFunction(l => document.documentElement.lang.startsWith(l),locale);
+      await page.click('#openai-open');
+      for (const [group,values] of [['account',['chatgpt','antigravity','claude']],['key',['api','gemini-api','claude-api']]]) {
+        await page.click('#method-'+group);
+        const methods = page.locator('#openai-method label:visible');
+        assert.deepEqual(await methods.locator('input').evaluateAll(nodes => nodes.map(n => n.value)),values);
+        assert.ok(await methods.locator('img').evaluateAll(nodes => nodes.every(n => n.complete && n.naturalWidth > 0)));
+        if (locale !== 'ru') assert.doesNotMatch(await page.innerText('#openai-method'),/[а-яё]/i);
+        assert.ok(await page.locator('#openai-dialog').evaluate(el => el.scrollWidth <= el.clientWidth));
+      }
+      await page.click('#method-account');
+      await page.click('#openai-next');
+      await page.click('#codex-method summary');
+      await page.waitForSelector('#openai-next',{state:'hidden'});
+      assert.ok(await page.isDisabled('#translation-connect'));
+      if (locale !== 'ru') {
+        assert.doesNotMatch(await page.innerText('#openai-connection'),/[а-яё]/i);
+        await page.press('#openai-dialog','Escape');
+      }
+    }
+    await page.check('#codex-share');
+    await page.click('#translation-connect');
+    await page.waitForSelector('#openai-dialog',{state:'hidden'});
+    await page.waitForSelector('#translator-connected');
+    assert.equal(await page.innerText('#translator-name'),'ChatGPT · Codex');
+    assert.equal(await page.isVisible('#codex-method'),false);
+    assert.equal((await f.call('/status')).translatorReady,true);
+    await page.click('#openai-manage summary');
+    await page.click('#translation-stop');
+    await page.waitForSelector('#translator-connected',{state:'hidden'});
+    assert.equal((await f.call('/status')).translatorReady,false);
+    await page.close();
+  }
 });
 
 test('Chrome: Store subscription login asks for consent to the selected service before translating',
@@ -1872,7 +1925,7 @@ test('Chrome: official sign-in returns to model picker; test enables chosen plan
   });
   await page.goto(f.url);
   await page.getByRole('button',{ name:'Настройки' }).click();
-  await page.getByRole('button',{ name:'Настроить переводчик' }).click();
+  await page.getByRole('button',{ name:'Сменить переводчик' }).click();
   const dialog = page.locator('#openai-dialog');
   await dialog.getByRole('heading',{ name:'Способ подключения' }).waitFor();
   await dialog.getByRole('button',{ name:'Далее' }).click();
@@ -1907,6 +1960,7 @@ test('Chrome: official sign-in returns to model picker; test enables chosen plan
   assert.equal(f.sent.length + f.mailed.length,0);
   assert.equal((await f.call('/status')).openai.mode,'chatgpt');
   await page.locator('#translator-indicator').click();
+  await dialog.locator('#method-key').click();
   await dialog.getByRole('radio',{ name:'Свой ключ API OpenAI' }).check();
   await dialog.getByRole('button',{ name:'Далее' }).click();
   await dialog.getByLabel('Свой API-ключ').fill(apiKey);
@@ -2059,9 +2113,9 @@ test('Chrome: Google sign-in, thinking, automatic preview and explicit send of t
   page.setDefaultTimeout(5000);
   await page.goto(f.url);
   await page.getByRole('button',{name:'Настройки'}).click();
-  await page.getByRole('button',{name:'Настроить переводчик'}).click();
+  await page.getByRole('button',{name:'Сменить переводчик'}).click();
   const dialog = page.locator('#openai-dialog');
-  await dialog.getByRole('radio',{name:'Antigravity · аккаунт Google'}).check();
+  await dialog.getByRole('radio',{name:/Google Gemini/}).check();
   await dialog.getByRole('button',{name:'Далее'}).click();
   await dialog.getByRole('link',{name:'Установка и вход в Antigravity CLI'}).waitFor();
   agy.flags.signedIn = false;
@@ -2206,9 +2260,9 @@ test('Chrome: Claude subscription sign-in is in settings and restores the chosen
   page.setDefaultTimeout(5000);
   await page.goto(f.url);
   await page.getByRole('button',{name:'Настройки'}).click();
-  await page.getByRole('button',{name:'Настроить переводчик'}).click();
+  await page.getByRole('button',{name:'Сменить переводчик'}).click();
   const dialog = page.locator('#openai-dialog');
-  await dialog.getByRole('radio',{name:'Моя подписка Claude'}).check();
+  await dialog.getByRole('radio',{name:/Claude Code/}).check();
   await dialog.getByRole('button',{name:'Далее'}).click();
   assert.equal(await dialog.getByLabel('Свой API-ключ').isVisible(),false);
   await dialog.getByRole('button',{name:'Войти через Claude'}).click();
@@ -2226,7 +2280,7 @@ test('Chrome: Claude subscription sign-in is in settings and restores the chosen
   await badge.getByText('Sonnet · Высокий',{exact:true}).waitFor();
   assert.equal(await badge.getAttribute('title'),'Claude · Sonnet · Высокий (High)');
   await badge.click();
-  assert.equal(await dialog.getByRole('radio',{name:'Моя подписка Claude'}).isChecked(),true);
+  assert.equal(await dialog.getByRole('radio',{name:/Claude Code/}).isChecked(),true);
   await dialog.getByRole('button',{name:'Далее'}).click();
   await dialog.getByRole('button',{name:'Использовать существующий вход'}).click();
   await model.waitFor();
@@ -2348,8 +2402,9 @@ test('Chrome: choose an API provider, model and thinking, then restore them afte
   page.setDefaultTimeout(5000);
   await page.goto(f.url);
   await page.getByRole('button',{name:'Настройки'}).click();
-  await page.getByRole('button',{name:'Настроить переводчик'}).click();
+  await page.getByRole('button',{name:'Сменить переводчик'}).click();
   const dialog = page.locator('#openai-dialog');
+  await dialog.locator('#method-key').click();
   for (const name of ['OpenAI','Claude','Gemini']) await dialog.getByRole('radio',{name:'Свой ключ API '+name}).waitFor();
   await dialog.getByRole('radio',{name:'Свой ключ API Gemini'}).check();
   await dialog.getByRole('button',{name:'Далее'}).click();

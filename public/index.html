@@ -447,22 +447,33 @@
         <button type="button" class="button" id="settings-update-check" hidden>Проверить обновления</button>
       </div>
     </section>
-    <section class="setting"><h2>Агент-переводчик</h2><p id="translation-status" role="status"></p>
+    <section class="setting" id="translator-settings">
+      <div class="translator-heading"><h2>ИИ-переводчик</h2><span id="translator-connected" hidden>Подключён</span></div>
+      <div class="translator-summary">
+        <img id="translator-logo" alt="" width="30" height="30" hidden>
+        <div><strong id="translator-name"></strong><p id="translation-status" role="status"></p></div>
+      </div>
       <p id="translation-help">Переводчику передаётся текст сообщения. Отправляешь его только ты.</p>
-      <button id="openai-open" class="button primary" type="button" hidden>Настроить переводчик</button>
+      <div class="setting-actions" id="translator-actions">
+        <button id="openai-open" class="button primary" type="button" hidden>Настроить переводчик</button>
+        <a id="openai-usage" href="https://chatgpt.com/settings/usage" target="_blank" rel="noopener noreferrer" hidden>Лимиты ChatGPT</a>
+      </div>
       <details id="openai-manage" hidden>
-        <summary>Управление подключениями</summary>
+        <summary>Дополнительно</summary>
         <div class="setting-actions">
           <button id="openai-off" type="button" class="button" hidden>Выключить перевод</button>
           <button id="openai-remove-chatgpt" type="button" class="button" hidden>Отключить ChatGPT</button>
           <button id="openai-remove-api" type="button" class="button" hidden>Удалить ключ API</button>
           <button id="openai-remove-claude-api" type="button" class="button" hidden>Удалить ключ API Claude</button>
           <button id="openai-remove-gemini-api" type="button" class="button" hidden>Удалить ключ API Gemini</button>
-          <a id="openai-usage" class="button" href="https://chatgpt.com/settings/usage" target="_blank" rel="noopener noreferrer" hidden>Лимиты ChatGPT</a>
+          <button type="button" class="button" data-translation-terms>Условия перевода</button>
+          <a class="button" data-policy target="_blank" rel="noopener noreferrer">Политика конфиденциальности</a>
         </div>
       </details>
-      <details id="codex-method">
+      <details id="codex-method" hidden>
       <summary>Через установленный Codex</summary>
+      <p>Codex доступен и с бесплатным аккаунтом ChatGPT. Если прямой вход не даёт переводить, попробуй этот способ. Действуют лимиты OpenAI.</p>
+      <a href="https://developers.openai.com/codex/cli/" target="_blank" rel="noopener noreferrer">Как установить Codex CLI</a>
       <div id="codex-consent">
         <p>Входящие, подписи и черновики переводятся автоматически. Для контекста используются до трёх последних сообщений и то, на которое ты отвечаешь. Замок отключает ИИ в чате.</p>
         <div class="setting-actions">
@@ -542,22 +553,32 @@
     <header class="ai-header"><p id="openai-step"></p><h1 id="openai-title" tabindex="-1" autofocus>Способ подключения</h1></header>
     <p id="openai-tour-hint" hidden></p>
     <fieldset id="openai-method" class="ai-method">
-      <legend>Как подключиться</legend>
-      <label><input type="radio" name="openai-method" value="chatgpt" checked> Моя подписка ChatGPT</label>
-      <label><input type="radio" name="openai-method" value="api"> Свой ключ API OpenAI</label>
-      <label id="claude-method" hidden><input type="radio" name="openai-method" value="claude"> Моя подписка Claude</label>
-      <label id="claude-api-method" hidden><input type="radio" name="openai-method" value="claude-api"> Свой ключ API Claude</label>
-      <label id="antigravity-method" hidden><input type="radio" name="openai-method" value="antigravity"> Antigravity · аккаунт Google</label>
-      <label id="gemini-api-method" hidden><input type="radio" name="openai-method" value="gemini-api"> Свой ключ API Gemini</label>
+      <legend class="sr-only">Как подключиться</legend>
+      <div class="method-switch">
+        <button type="button" class="button" id="method-account" aria-pressed="true">Аккаунт</button>
+        <button type="button" class="button" id="method-key" aria-pressed="false">API-ключ</button>
+      </div>
+      <div id="method-accounts">
+        <label><img src="icons/chatgpt.svg" alt=""><span>ChatGPT<small id="chatgpt-method-hint">С подпиской напрямую, с бесплатным аккаунтом попробуй Codex</small></span><input type="radio" name="openai-method" value="chatgpt" checked></label>
+        <label id="antigravity-method" hidden><img src="icons/gemini.png" alt=""><span>Google Gemini<small>Через Antigravity, есть бесплатный тариф</small></span><input type="radio" name="openai-method" value="antigravity"></label>
+        <label id="claude-method" hidden><img src="icons/claude.svg" alt=""><span>Claude<small>Через Claude Code с подходящей подпиской</small></span><input type="radio" name="openai-method" value="claude"></label>
+      </div>
+      <div id="method-keys" hidden>
+        <label><img src="icons/chatgpt.svg" alt=""><span>OpenAI</span><input type="radio" name="openai-method" value="api" aria-label="Свой ключ API OpenAI"></label>
+        <label id="gemini-api-method" hidden><img src="icons/gemini.png" alt=""><span>Gemini</span><input type="radio" name="openai-method" value="gemini-api" aria-label="Свой ключ API Gemini"></label>
+        <label id="claude-api-method" hidden><img src="icons/claude.svg" alt=""><span>Claude</span><input type="radio" name="openai-method" value="claude-api" aria-label="Свой ключ API Claude"></label>
+        <p>Запросы по ключу оплачиваются отдельно.</p>
+      </div>
     </fieldset>
     <section class="ai-step-body" id="openai-connection" hidden>
       <p id="openai-account"></p>
+      <div id="chatgpt-alternative" hidden></div>
       <div id="antigravity-help" class="ai-step-body" hidden>
-        <p>Для подписки Google используется установленный Antigravity. Вход откроется в браузере.</p>
+        <p>Для входа через Google нужен Antigravity CLI. Личный аккаунт Google можно использовать без подписки в пределах бесплатного лимита.</p>
         <p><a href="https://antigravity.google/docs/getting-started/?tab=cli" target="_blank" rel="noopener noreferrer">Установка и вход в Antigravity CLI</a></p>
       </div>
       <div id="claude-help" class="ai-step-body" hidden>
-        <p>Для подписки Claude используется установленный Claude Code. Вход откроется в браузере.</p>
+        <p>Установи Claude Code и войди в аккаунт Claude с подходящей подпиской.</p>
         <p><a href="https://code.claude.com/docs/en/overview" target="_blank" rel="noopener noreferrer">Установить Claude Code</a></p>
       </div>
       <div id="agent-login" class="ai-step-body" hidden>

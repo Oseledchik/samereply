@@ -336,7 +336,7 @@ test('Mac tour walks through every step, dismisses unused windows and preserves 
   assert.equal(await board.locator('#context-coach:popover-open').count(),0);
   assert.equal(await board.locator('#tour-demo-open').isVisible(),false);
   await run.widen();
-  await wizard.getByRole('radio',{name:'Antigravity · Google account'}).check();
+  await wizard.getByRole('radio',{name:/Google Gemini/}).check();
   await next('Next');
   await step(2);
   await wizard.getByRole('button',{name:'Back',exact:true}).click();

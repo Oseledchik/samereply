@@ -125,8 +125,9 @@ test('packaged SameReply on Mac opens the review chat and uses the production co
     await board.locator('#openai-open').click();
     const methods = board.locator('#openai-dialog input[name="openai-method"]:visible');
     await methods.first().waitFor();
-    assert.deepEqual((await methods.evaluateAll(items => items.map(item => item.value))).sort(),
-      ['antigravity','api','chatgpt','claude','claude-api','gemini-api']);
+    assert.deepEqual((await methods.evaluateAll(items => items.map(item => item.value))).sort(),['antigravity','chatgpt','claude']);
+    await board.locator('#method-key').click();
+    assert.deepEqual((await methods.evaluateAll(items => items.map(item => item.value))).sort(),['api','claude-api','gemini-api']);
     await board.locator('#openai-dialog').press('Escape');
     await board.locator('#settings [data-close]').first().click();
     const opened = app.waitForEvent('window',{ timeout:6000 });

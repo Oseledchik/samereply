@@ -6,6 +6,7 @@ inventory of an installer.
 
 | Component | License or notice location |
 | --- | --- |
+| Provider marks | Original site icons from [ChatGPT](https://chatgpt.com/cdn/assets/startup-v2/optimized/assets/favicon.6a33781f61.svg), [Gemini](https://www.gstatic.com/lamda/images/gemini_sparkle_4g_512_lt_f94943af3be039176192d.png) and [Claude](https://claude.ai/favicon.svg). Used to identify the services; trademarks belong to their respective owners. |
 | Baileys | MIT, shipped by the Baileys npm package. The WhatsApp integration is unofficial. |
 | libsignal 7.x | MIT, see the resolved package's `LICENSE`. This replaces the GPL-3.0 libsignal 6.x from earlier builds. |
 | baileys-core, protococktail | MIT. Keep the resolved packages' notices, including `baileys-core/THIRD_PARTY_LICENSES.md` and `protococktail/LICENSE`. |
