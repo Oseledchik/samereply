@@ -6,7 +6,7 @@ These instructions apply only to SameReply. Do not change IMPRIA or its reposito
 - Keep one feature set for Mac, Windows and Mac App Store. Only payment, activation and update delivery are distribution-specific by default. Check actual capabilities, not the store flag, for other features. Verify the action and its result, not just the presence of a button. Record unverified platform behavior explicitly.
 - Direct downloads use one app per platform, not one build per payment method. Offer Dodo Payments and Tribute independently for the same SameReply Plus purchase. The Mac App Store build uses StoreKit.
 - Verify each completed change with the relevant checks. Then make a separate commit and push it to `origin` so the history stays current. Stage only the files for that change; leave unrelated edits alone.
-- Before every push, verify that `origin` points to `Oseledchik/samereply` and that GitHub reports the repository as private. If verification fails or a normal push is refused, report it instead of forcing the push or changing repository visibility.
+- Before every push, verify that `origin` points to `Oseledchik/samereply` and that GitHub reports repository ID `1493072808` with the expected visibility (private before launch, public after launch). If verification fails or a normal push is refused, report it instead of forcing the push or changing repository visibility.
 - Keep user profiles, messages, credentials, backups, downloaded models, dependencies and installers out of Git. A push of source changes is not permission to publish a release or change an installation.
 
 ## Stable Mac builds
