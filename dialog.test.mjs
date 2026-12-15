@@ -126,7 +126,7 @@ async function fixture(t, { timeout = false, translateRequest, login = 'Logged i
     assert.equal(res.status, code, JSON.stringify(value));
     return value;
   }
-  return { call, stop, url, sent, mailed, requests, hooks, emailHooks, store, waitForIncoming:service.waitForIncoming };
+  return { call, stop, url, sent, mailed, requests, hooks, emailHooks, store, waitForIncoming:service.waitForIncoming, closeStreams:service.closeStreams };
 }
 const inbound = { number:'+12025550101', name:'Client', body:'Todo bien!', providerId:'incoming-1', timestamp:Date.now() + 2000 };
 
@@ -1430,6 +1430,63 @@ test('Chrome: a vCard file is previewed and selected email contacts stay off the
   assert.equal(await page.locator('#book-rows tr').count(),1);
   assert.equal((await f.call('/board')).contacts.length,0);
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),true);
+});
+
+test('incoming sound: a fresh message rings once, not a receipt, duplicate, replay or outgoing copy', async t => {
+  const f = await fixture(t);
+  assert.deepEqual((await f.call('/interface')).sound,{enabled:true,volume:50});
+  await f.call('/sound',{enabled:false,volume:101},400);
+  await f.call('/sound',{enabled:false,volume:25});
+  assert.deepEqual((await f.call('/interface')).sound,{enabled:false,volume:25});
+  const response = await fetch(f.url+'/api/events');
+  f.hooks.onMessage(inbound);
+  f.hooks.onMessage(inbound);
+  f.hooks.onReceipt('out-0','delivered');
+  f.hooks.onExternalMessage({...inbound,providerId:'from-phone'});
+  const mail = {email:'ana@example.com',body:'Hola',providerId:'email-1'};
+  f.emailHooks.onMessage({...mail,replayed:true});
+  f.emailHooks.onMessage({...mail,providerId:'email-2'});
+  await f.waitForIncoming();
+  f.closeStreams();
+  assert.equal((await response.text()).match(/event: incoming/g).length,2);
+});
+
+test('Chrome: notification chime follows volume and mute after reload', {skip:!process.env.BROWSER_DRIVER}, async t => {
+  const {chromium} = await import(process.env.BROWSER_DRIVER);
+  const browser = await chromium.launch({channel:'chrome',headless:true});
+  t.after(() => browser.close());
+  const f = await fixture(t);
+  const page = await browser.newPage();
+  page.setDefaultTimeout(5000);
+  await page.addInitScript(() => {
+    window.levels = [];
+    const ramp = AudioParam.prototype.linearRampToValueAtTime;
+    AudioParam.prototype.linearRampToValueAtTime = function(value,at) {
+      window.levels.push(value);
+      return ramp.call(this,value,at);
+    };
+  });
+  await page.goto(f.url);
+  await page.click('#settings-open');
+  const save = () => page.waitForResponse(r => r.url().endsWith('/api/sound') && r.ok());
+  const saved = save();
+  await page.locator('#sound-volume').press('ArrowRight');
+  await saved;
+  f.hooks.onMessage(inbound);
+  await page.waitForFunction(() => window.levels.length === 2);
+  assert.deepEqual(await page.evaluate(() => window.levels),[0.0016*51,0.0016*51]);
+  await page.click('#sound-preview');
+  await page.waitForFunction(() => window.levels.length === 4);
+  const muted = save();
+  await page.uncheck('#sound-enabled');
+  await muted;
+  await page.reload();
+  await page.click('#settings-open');
+  await page.waitForSelector('#sound-volume:disabled');
+  assert.equal(await page.inputValue('#sound-volume'),'51');
+  f.emailHooks.onMessage({email:'quiet@example.com',body:'Silencio',providerId:'quiet-1'});
+  await page.locator('#chat-list').getByText('quiet@example.com').first().waitFor();
+  assert.deepEqual(await page.evaluate(() => window.levels),[]);
 });
 
 test('interface and conversation languages are independent, including languages outside the original four', async t => {

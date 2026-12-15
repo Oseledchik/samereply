@@ -3155,6 +3155,48 @@ draftArrow.onkeydown = e => {
   else rememberArrow();
 };
 const stream = new EventSource('/api/events');
+const soundEnabled = $('sound-enabled'), soundVolume = $('sound-volume');
+let audioOutput, lastChime = -Infinity, saveSound = Promise.resolve();
+function renderSound() {
+  soundVolume.disabled = !soundEnabled.checked;
+  $('sound-percent').value = soundVolume.value + '%';
+  $('sound-preview').disabled = soundVolume.disabled || !soundVolume.valueAsNumber;
+}
+soundVolume.oninput = renderSound;
+soundVolume.onchange = soundEnabled.onchange = () => {
+  renderSound();
+  const sound = {enabled:soundEnabled.checked,volume:soundVolume.valueAsNumber};
+  saveSound = saveSound.then(() => api('/sound',sound,undefined,true))
+    .catch(error => showError(error,formError(settings)));
+};
+async function chime(preview = false) {
+  if (!soundEnabled.checked || !soundVolume.valueAsNumber || dictation || micTrial) return;
+  // Coalesce a burst of messages after reconnect into one quiet two-note chime.
+  if (!preview && performance.now() - lastChime < 900) return;
+  const requested = lastChime = performance.now();
+  try {
+    audioOutput ??= new AudioContext();
+    if (audioOutput.state === 'suspended') await audioOutput.resume();
+    if (!soundEnabled.checked || !soundVolume.valueAsNumber || dictation || micTrial ||
+        requested !== lastChime || performance.now() - requested > 1000) return;
+    const start = audioOutput.currentTime;
+    for (const [frequency,offset] of [[660,0],[880,0.09]]) {
+      const tone = audioOutput.createOscillator(), gain = audioOutput.createGain();
+      const at = start + offset;
+      tone.frequency.value = frequency;
+      gain.gain.setValueAtTime(0,at);
+      gain.gain.linearRampToValueAtTime(0.0016 * soundVolume.valueAsNumber,at+0.012);
+      gain.gain.exponentialRampToValueAtTime(0.0001,at+0.28);
+      tone.connect(gain).connect(audioOutput.destination);
+      tone.start(at);
+      tone.stop(at+0.29);
+    }
+  } catch {
+    if (preview) showError(new Error(t('Не удалось воспроизвести звук.')),formError(settings));
+  }
+}
+$('sound-preview').onclick = () => void chime(true);
+stream.addEventListener('incoming',() => void chime());
 const interfaceSelect = $('interface-language');
 const welcomeLanguage = $('welcome-language');
 welcomeLanguage.replaceChildren(...[...interfaceSelect.options].map(option => option.cloneNode(true)));
@@ -3206,7 +3248,13 @@ function changeInterface(e) {
   }, formError(welcomeGuide.open ? welcomeGuide : settings));
 }
 interfaceSelect.onchange = welcomeLanguage.onchange = changeInterface;
-void api('/interface').then(async ({ locale }) => {
+void api('/interface').then(async ({ locale,sound }) => {
+  if (sound && !reviewDemo) {
+    soundEnabled.checked = sound.enabled;
+    soundVolume.value = sound.volume;
+    renderSound();
+    $('sound-settings').hidden = false;
+  }
   if (!localeVersion) applyInterface(locale);
   if (!desktop) return;
   const guide = await api('/guide');

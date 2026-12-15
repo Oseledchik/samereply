@@ -211,7 +211,12 @@ export function createApp(options) {
     if (row.voice_state === 'recognizing') trackIncoming(processVoice(row));
     else if (row.state === 'translating') translateIncoming(row);
   }
-  const onMessage = input => received(store.inbound(input));
+  const onMessage = input => {
+    const row = store.inbound(input);
+    received(row);
+    if (!row || demo || input.replayed) return;
+    for (const stream of listeners) stream.write('event: incoming\ndata: new\n\n');
+  };
   translation?.onChange?.(change);
   direct?.onChange?.(change);
   const wa = transport({
@@ -359,7 +364,16 @@ export function createApp(options) {
   action('/lanes/:id', (b, { id }) => store.renameLane(id, b.name));
   app.get('/api/languages', (_req, res) => res.json(store.languagePreferences()));
   action('/languages', b => store.setLanguagePreferences(b));
-  app.get('/api/interface', (_req,res) => res.json({ locale:store.getSetting('interface_locale') || 'ru' }));
+  app.get('/api/interface', (_req,res) => res.json({
+    locale:store.getSetting('interface_locale') || 'ru',
+    sound:{enabled:store.getSetting('incoming_sound') !== '0',volume:Number(store.getSetting('incoming_volume') ?? 50)}
+  }));
+  action('/sound', ({enabled,volume}) => {
+    if (typeof enabled !== 'boolean' || !Number.isInteger(volume) || volume < 0 || volume > 100)
+      throw fail(400,'Не удалось сохранить настройки звука.');
+    store.setSetting('incoming_sound',enabled ? '1' : '0');
+    store.setSetting('incoming_volume',String(volume));
+  });
   action('/interface', b => {
     if (!isInterfaceLanguage(b.locale)) throw fail(400,'Не удалось сохранить язык интерфейса.');
     store.setSetting('interface_locale',b.locale);

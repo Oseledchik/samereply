@@ -303,6 +303,11 @@ dialog::backdrop { background:#050a12ba; overflow:hidden; overscroll-behavior:co
 .setting p { color:var(--muted); }
 .setting img { border-radius:8px; max-width:100%; height:auto; }
 .setting-actions { display:flex; flex-wrap:wrap; gap:6px; }
+#sound-settings label { display:flex; align-items:center; gap:8px; }
+#sound-settings input { accent-color:var(--green); padding:0; }
+.sound-level { display:grid; width:100%; gap:10px; grid-template-columns:auto minmax(0,1fr) 4ch; align-items:center; }
+#sound-volume { width:100%; min-width:0; }
+#sound-percent { text-align:right; color:var(--muted); font-variant-numeric:tabular-nums; }
 .setting details > .setting-actions { margin-top:8px; }
 .setting a.button { color:var(--blue); text-decoration:none; }
 .ai-method { min-width:0; margin:0; padding:5px 10px 8px; border:1px solid var(--border); border-radius:7px; }

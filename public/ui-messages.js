@@ -1,5 +1,11 @@
 // Russian source text, then English, Spanish (Argentina), Portuguese (Brazil), and French.
 export const uiMessages = [
+  ["Звук уведомлений","Notification sound","Sonido de notificaciones","Som das notificações","Son des notifications"],
+  ["Новые сообщения в WhatsApp и почте","New WhatsApp messages and emails","Mensajes nuevos de WhatsApp y correos","Novas mensagens do WhatsApp e e-mails","Nouveaux messages WhatsApp et e-mails"],
+  ["Громкость","Volume","Volumen","Volume","Volume"],
+  ["Послушать","Play sound","Escuchar","Ouvir","Écouter"],
+  ["Не удалось сохранить настройки звука.","Could not save sound settings.","No se pudo guardar la configuración de sonido.","Não foi possível salvar as configurações de som.","Impossible d’enregistrer les réglages du son."],
+  ["Не удалось воспроизвести звук.","Could not play the sound.","No se pudo reproducir el sonido.","Não foi possível reproduzir o som.","Impossible de lire le son."],
   ["Открытая карточка: {0}","Current card: {0}","Ficha abierta: {0}","Cartão aberto: {0}","Fiche ouverte : {0}"],
   ["Эта почта уже указана в другой карточке: {0}","This email is already on another card: {0}","Este correo ya figura en otra ficha: {0}","Este e-mail já está em outro cartão: {0}","Cette adresse e-mail figure déjà sur une autre fiche : {0}"],
   ["Этот номер WhatsApp уже указан в другой карточке: {0}","This WhatsApp number is already on another card: {0}","Este número de WhatsApp ya figura en otra ficha: {0}","Este número de WhatsApp já está em outro cartão: {0}","Ce numéro WhatsApp figure déjà sur une autre fiche : {0}"],

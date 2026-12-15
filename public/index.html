@@ -393,6 +393,16 @@
       <p id="language-summary"></p>
       <button id="language-open" type="button" class="button">Настроить языки</button>
     </section>
+    <section class="setting" id="sound-settings" hidden>
+      <h2>Звук уведомлений</h2>
+      <label><input type="checkbox" id="sound-enabled"> Новые сообщения в WhatsApp и почте</label>
+      <div class="sound-level">
+        <label for="sound-volume">Громкость</label>
+        <input type="range" id="sound-volume" min="0" max="100" value="50">
+        <output for="sound-volume" id="sound-percent"></output>
+      </div>
+      <button class="button" id="sound-preview" type="button">Послушать</button>
+    </section>
     <section class="setting" id="voice-settings" hidden>
       <h2>Распознавание речи</h2>
       <div class="voice-options" id="voice-catalog" hidden>
