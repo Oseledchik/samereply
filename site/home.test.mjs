@@ -32,7 +32,10 @@ const live = (path,method='GET') => worker.fetch(new Request(new URL(path,origin
 test('Both downloads in five languages, no checkout, no unknown files, no changes to Mac feed',async()=>{
   const soon = {'/':'Coming soon','/ru':'Скоро','/es':'Próximamente','/pt':'Em breve','/fr':'Bientôt'};
   for (const path of Object.keys(locales)) {
-    const html = await (await live(path)).text();
+    const page = await live(path);
+    assert.match(page.headers.get('content-security-policy'),/connect-src 'self';/);
+    const html = await page.text();
+    assert.equal(html.split('<script defer src="/funnel.js"></script>').length,2);
     assert.ok(html.includes(` DMG</a><button type="button" class="store-soon" disabled>Mac App Store · ${soon[path]}</button></div>`));
     assert.doesNotMatch(html,/href="[^"]*apps\.apple\.com/);
     assert.match(html,/href="#CTA"/);

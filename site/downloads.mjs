@@ -66,7 +66,7 @@ export function downloadPage(html,lang,env) {
   const store = `<button type="button" class="store-soon" disabled>Mac App Store · ${storeSoon[lang] || storeSoon.en}</button>`;
   const winLink = button('EXE','/updates/win-x64/'+win.version+'.exe');
   return html.replace(/Mac(?=\s*:)/g,platforms)
-    .replace('</head>',style+'</head>')
+    .replace('</head>',style+'<script defer src="/funnel.js"></script></head>')
     .replace(/(<button data-dest="CTA">)[^<]+/, '$1'+free)
     .replace('</select></header>',`</select><a class="download" href="#CTA">${free}</a></header>`)
     .replace(/<div class="mac">[\s\S]*?<div class="mockStatus"/,

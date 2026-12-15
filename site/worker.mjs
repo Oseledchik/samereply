@@ -207,7 +207,7 @@ const headers = {
 const immutable = /^\/assets\/[\w-]+\.[0-9a-f]{12}\.(?:css|js|svg|woff2|avif|webp)$/;
 const homeHeaders = {
   ...headers,
-  'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'; font-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'"
+  'Content-Security-Policy': "default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'; font-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'"
 };
 
 async function homeFile(request, env, filename, lang) {
