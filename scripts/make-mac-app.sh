@@ -17,8 +17,10 @@ esac
 revision="$(git rev-parse --verify HEAD)"
 [[ -z "$(git status --porcelain)" ]] || { echo "Commit your changes before building SameReply." >&2; exit 1; }
 version="$(git show "$revision:package.json" | node -p 'JSON.parse(require("fs").readFileSync(0)).version')"
+if [[ "$target" == --stable || "$target" == --app-store ]]; then
+  : "${SAMEREPLY_VOICE_KIT:?Provide the arm64 whisper.cpp kit for the Mac build}"
+fi
 if [[ "$target" == --app-store ]]; then
-  : "${SAMEREPLY_VOICE_KIT:?Provide the arm64 whisper.cpp kit for the App Store build}"
   version="${SAMEREPLY_MAS_VERSION:-$version}"
   [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Invalid Mac App Store version." >&2; exit 1; }
 fi
@@ -136,7 +138,7 @@ if [[ "$target" == --stable || ( "$target" == --dev && -n "${SAMEREPLY_SIGN_IDEN
     "${sign[@]}" "$binary"
   done < <(find "$runtime/node_modules" "$app/Contents/Frameworks" -type f \( -name '*.node' -o -name '*.dylib' -o -name chrome_crashpad_handler -o -name app_shim_loader -o -name ShipIt \) -print0)
 fi
-if [[ "$target" == --app-store || ( "$target" == --dev && -n "${SAMEREPLY_VOICE_KIT:-}" ) ]]; then
+if [[ "$target" == --stable || "$target" == --app-store || ( "$target" == --dev && -n "${SAMEREPLY_VOICE_KIT:-}" ) ]]; then
   kit="$SAMEREPLY_VOICE_KIT"
   mkdir -p "$app/Contents/Helpers" "$resources/voice"
   for name in whisper-cli voice-decode; do
