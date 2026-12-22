@@ -329,8 +329,8 @@ dialog::backdrop { background:#050a12ba; overflow:hidden; overscroll-behavior:co
 .phone-event-row time { color:var(--muted); font-size:12px; font-variant-numeric:tabular-nums; }
 .phone-event-row span { grid-column:1/-1; color:var(--muted); font-size:13px; }
 #phone-settings .form-error { width:100%; }
-#startup-settings .startup-toggle { display:flex; align-items:center; gap:8px; cursor:pointer; }
-#startup-settings input { accent-color:var(--green); padding:0; }
+.setting .startup-toggle { display:flex; align-items:center; gap:8px; cursor:pointer; }
+.setting .startup-toggle input { accent-color:var(--green); padding:0; }
 #launch-status[data-state="requires-approval"] { color:#e7bd76; }
 #launch-status[data-state="enabled"] { color:var(--green); }
 .setting details > .setting-actions { margin-top:8px; }

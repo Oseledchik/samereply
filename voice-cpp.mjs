@@ -33,7 +33,9 @@ function run(file,args,input,options) {
 async function decode(decoder,audio,format) {
   const container = {ogg:'ogg',webm:'matroska',mp4:'mov'}[format];
   const limit = 44 + 120 * 16000 * 2;
-  const wav = await run(decoder,['-nostdin','-v','error','-xerror','-protocol_whitelist','pipe',
+  // Safari's WebM starts with a timestamp step back that -xerror treats as fatal, so WebM is decoded without it.
+  const strict = format === 'webm' ? [] : ['-xerror'];
+  const wav = await run(decoder,['-nostdin','-v','error',...strict,'-protocol_whitelist','pipe',
     '-codec_whitelist','opus,aac','-f',container,'-i','pipe:0','-map','0:a:0','-t','120.1',
     '-ac','1','-ar','16000','-bitexact','-c:a','pcm_s16le','-f','wav','pipe:1'],audio,
     {timeout:30000,maxBuffer:limit+6400}).catch(()=>{ throw fail(422,voiceErrors.invalid); });
