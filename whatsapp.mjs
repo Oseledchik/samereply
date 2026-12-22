@@ -246,7 +246,8 @@ export function createWhatsApp({ directory, codec, bind, onMessage, onExternalMe
       if (epoch !== generation) return;
       const current = socket = openSocket({
         ...(version ? { version } : {}), auth: state, logger,
-        browser: process.platform === 'win32' ? Browsers.windows('Chrome') : Browsers.macOS('Chrome'),
+        // WhatsApp lists the linked device as "Google Chrome (SameReply)"; the name applies when pairing.
+        browser: ['SameReply', 'Chrome', (process.platform === 'win32' ? Browsers.windows('Chrome') : Browsers.macOS('Chrome'))[2]],
         markOnlineOnConnect: false, syncFullHistory: false, shouldSyncHistoryMessage: () => false,
         getMessage: async () => ({ conversation: '' }),
       });

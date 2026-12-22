@@ -1,6 +1,6 @@
 # Third-party components
 
-Dialog's own code is GPL-3.0-only. Third-party components keep their licenses.
+SameReply's own code is GPL-3.0-only. Third-party components keep their licenses.
 The checked-in npm lockfile is the reference for the source checkout, not an
 inventory of an installer.
 
