@@ -734,7 +734,27 @@ function initBrowserApp() {
     navigator.serviceWorker.addEventListener('message', handleSwMessage);
   }
 
+  // Android: offer the Home Screen app. Browsers without their own prompt get the menu path.
+  function offerInstall() {
+    if (!/Android/i.test(navigator.userAgent) || window.matchMedia?.('(display-mode: standalone)').matches) return;
+    const buttons = document.querySelectorAll('[data-install]');
+    const show = visible => buttons.forEach(button => { button.hidden = !visible; });
+    let prompt;
+    window.addEventListener('beforeinstallprompt', event => { event.preventDefault(); prompt = event; show(true); });
+    window.addEventListener('appinstalled', () => show(false));
+    buttons.forEach(button => button.addEventListener('click', () => {
+      if (!prompt) {
+        window.alert('Откройте меню браузера (⋮ или ≡) и выберите «Добавить на главный экран» или «Установить приложение».');
+        return;
+      }
+      prompt.prompt();
+      prompt = null;
+    }));
+    show(true);
+  }
+
   async function init() {
+    offerInstall();
     try {
       const saved = await idbGet(PAIRING_KEY);
       if (saved?.relay && saved?.pairing) {
