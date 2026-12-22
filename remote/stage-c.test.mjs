@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { needsHomeScreenHint } from './sw-core.mjs';
 import { randomBytes } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
@@ -10,19 +11,14 @@ import { createRemoteClient } from './client.mjs';
 import { parseInviteInput } from './invite.mjs';
 import { createPairingSession } from './pairing-session.mjs';
 import { scanDesktopInvite } from './protocol.mjs';
-import {
-  buildResponseBody,
-  buildResponseHeaders,
-  detectDeviceInfo,
-  findOwnerClient,
-  formatSseEvent,
-  formatVerificationCode,
-  HTML_CSP,
-  injectRemoteMobileFlag,
-  isSseRequest,
-  serializeRequestHeaders,
-  shouldBypassSw,
-} from './sw-core.mjs';
+import { detectDeviceInfo, formatVerificationCode } from './sw-core.mjs';
+
+const swSource = await readFile(new URL('./sw.js', import.meta.url), 'utf8');
+const {
+  HTML_CSP, buildResponseBody, buildResponseHeaders, findOwnerClient, formatSseEvent,
+  injectRemoteMobileFlag, isSseRequest, serializeRequestHeaders, shouldBypassSw,
+} = new Function('self', `${swSource}\nreturn { HTML_CSP, buildResponseBody, buildResponseHeaders, findOwnerClient,
+  formatSseEvent, injectRemoteMobileFlag, isSseRequest, serializeRequestHeaders, shouldBypassSw };`)({ addEventListener() {} });
 
 const TEST_TIMEOUT = 25_000;
 const PUBLIC_DIR = fileURLToPath(new URL('../public/', import.meta.url));
@@ -45,7 +41,7 @@ function createMemoryStore() {
   };
 }
 
-test('sw-core pure helpers route paths, headers, CSP, SSE, and device metadata safely', () => {
+test('service worker helpers route paths, headers, CSP, SSE, and device metadata safely', () => {
   const origin = 'https://samereply-relay.impria.app';
   assert.equal(shouldBypassSw(`${origin}/relay`, origin), true);
   assert.equal(shouldBypassSw(`${origin}/relay/foo`, origin), true);
@@ -84,12 +80,12 @@ test('sw-core pure helpers route paths, headers, CSP, SSE, and device metadata s
     'Content-Type': 'text/html; charset=UTF-8',
     'Content-Security-Policy': "frame-ancestors 'none'",
     'Set-Cookie': 'bad=1',
-  }, { status: 200 });
+  }, 200);
   assert.equal(htmlResHeaders['content-security-policy'], HTML_CSP);
   assert.equal(htmlResHeaders['x-content-type-options'], 'nosniff');
   assert.equal(htmlResHeaders['set-cookie'], undefined);
 
-  const jsResHeaders = buildResponseHeaders({ 'Content-Type': 'application/javascript' }, { status: 200 });
+  const jsResHeaders = buildResponseHeaders({ 'Content-Type': 'application/javascript' }, 200);
   assert.equal(jsResHeaders['content-security-policy'], undefined);
   assert.equal(jsResHeaders['x-content-type-options'], 'nosniff');
 
@@ -117,18 +113,8 @@ test('sw-core pure helpers route paths, headers, CSP, SSE, and device metadata s
   assert.equal(formatVerificationCode('482913'), '482 913');
 });
 
-test('sw.js is a valid classic Service Worker without ES module imports and matches sw-core CSP', async () => {
-  const swSource = await readFile(new URL('./sw.js', import.meta.url), 'utf8');
+test('sw.js stays a classic script and flags only the entry page as mobile', async () => {
   assert.equal(/^\s*(?:import|export)\s/m.test(swSource), false, 'sw.js must not use ES module import/export');
-  assert.doesNotThrow(() => new Function(swSource), 'sw.js must parse as a classic script');
-  const [line1, line2, line3] = HTML_CSP.split('; ').reduce((acc, part, idx) => {
-    if (idx < 4) acc[0] = acc[0] ? `${acc[0]}; ${part}` : part;
-    else if (idx < 7) acc[1] = acc[1] ? `${acc[1]}; ${part}` : part;
-    else acc[2] = acc[2] ? `${acc[2]}; ${part}` : part;
-    return acc;
-  }, ['', '', '']);
-  assert.ok(swSource.includes(line1) && swSource.includes(line2) && swSource.includes(line3), 'sw.js CSP must match sw-core.mjs');
-  assert.ok(swSource.includes('injectRemoteMobileFlag'), 'sw.js must inject data-remote-mobile flag on entry HTML');
 
   const sampleHtml = new TextEncoder().encode('<!doctype html><html lang="ru"><body>hi</body></html>');
   const injected = new TextDecoder().decode(injectRemoteMobileFlag(sampleHtml, 'text/html; charset=utf-8', '/'));
@@ -298,4 +284,15 @@ test('Stage C end-to-end: pairing with verification code, approval gate, static 
   await revokedPromise;
   assert.equal(mobileRevoked, true);
   assert.equal(manager.status().count, 0);
+});
+
+test('Home Screen hint appears only in an unpaired iOS browser tab', () => {
+  const iphone = { userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X)', maxTouchPoints: 5 };
+  assert.equal(needsHomeScreenHint(iphone), true);
+  assert.equal(needsHomeScreenHint({ userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)', maxTouchPoints: 5 }), true);
+  assert.equal(needsHomeScreenHint({ ...iphone, standalone: true }), false);
+  assert.equal(needsHomeScreenHint({ ...iphone, hasPairing: true }), false);
+  assert.equal(needsHomeScreenHint({ userAgent: 'Mozilla/5.0 (Linux; Android 16)', maxTouchPoints: 5 }), false);
+  assert.equal(needsHomeScreenHint({ userAgent: 'Mozilla/5.0 (Macintosh)', maxTouchPoints: 0 }), false);
+  assert.equal(needsHomeScreenHint(), false);
 });

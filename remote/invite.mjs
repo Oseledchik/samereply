@@ -134,12 +134,9 @@ export async function decodeCompactInvite(bytes, meta = {}) {
   return JSON.stringify(qr);
 }
 
-export function buildInviteUrl(appUrl, qrJson, { format = 'compact' } = {}) {
+export function buildInviteUrl(appUrl, qrJson) {
   const base = appUrl.endsWith('/') ? appUrl : `${appUrl}/`;
-  const payload = format === 'json'
-    ? bytesToBase64Url(encodeUtf8(qrJson))
-    : encodeCompactInvite(qrJson);
-  return `${base}#${payload}`;
+  return `${base}#${encodeCompactInvite(qrJson)}`;
 }
 
 function normalizeCandidate(raw, source) {
@@ -147,10 +144,7 @@ function normalizeCandidate(raw, source) {
   if (!text) {
     throw new InviteParseError({ step: 'empty', reason: 'empty_input', length: 0, head: '', source });
   }
-  // Preserve spaces only for raw JSON input; URLs and base64 payloads never need whitespace.
-  if (!text.startsWith('{')) {
-    text = text.replace(STRIP_WS_RE, '');
-  }
+  text = text.replace(STRIP_WS_RE, '');
   if (/^https?:\/\//i.test(text)) {
     const hashIndex = text.indexOf('#');
     if (hashIndex === -1) {
@@ -169,9 +163,7 @@ function normalizeCandidate(raw, source) {
   if (!text) {
     throw new InviteParseError({ step: 'extract_hash', reason: 'empty_hash', length: 0, head: '', source });
   }
-  if (!text.startsWith('{')) {
-    text = text.replace(TRAILING_PUNCT_RE, '');
-  }
+  text = text.replace(TRAILING_PUNCT_RE, '');
   if (text.includes('%')) {
     try {
       text = decodeURIComponent(text);
@@ -184,30 +176,13 @@ function normalizeCandidate(raw, source) {
         source,
       });
     }
-    if (!text.startsWith('{')) {
-      text = text.replace(STRIP_WS_RE, '').replace(TRAILING_PUNCT_RE, '');
-    }
+    text = text.replace(STRIP_WS_RE, '').replace(TRAILING_PUNCT_RE, '');
   }
   return text;
 }
 
 export async function parseInviteInput(raw, { source = '' } = {}) {
   const cleaned = normalizeCandidate(raw, source);
-  const meta = { length: cleaned.length, head: cleaned, source };
-
-  if (cleaned.startsWith('{')) {
-    let parsed;
-    try {
-      parsed = JSON.parse(cleaned);
-    } catch {
-      throw new InviteParseError({ step: 'json_parse', reason: 'invalid_json', ...meta });
-    }
-    if (!parsed || typeof parsed !== 'object') {
-      throw new InviteParseError({ step: 'json_parse', reason: 'not_object', ...meta });
-    }
-    return cleaned;
-  }
-
   // Normalize standard base64 (+, /, =) into unpadded base64url.
   const normalized = cleaned.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
   const normMeta = { length: normalized.length, head: normalized, source };
@@ -222,21 +197,5 @@ export async function parseInviteInput(raw, { source = '' } = {}) {
     throw new InviteParseError({ step: 'base64_decode', reason: 'decode_failed', ...normMeta });
   }
 
-  if (bytes[0] === COMPACT_INVITE_VERSION) {
-    return decodeCompactInvite(bytes, normMeta);
-  }
-
-  let jsonText;
-  try {
-    jsonText = decodeUtf8(bytes);
-  } catch {
-    throw new InviteParseError({ step: 'utf8_decode', reason: 'invalid_utf8', ...normMeta });
-  }
-  try {
-    const parsed = JSON.parse(jsonText);
-    if (!parsed || typeof parsed !== 'object') throw new Error('NOT_OBJECT');
-  } catch {
-    throw new InviteParseError({ step: 'json_parse', reason: 'invalid_json', ...normMeta });
-  }
-  return jsonText;
+  return decodeCompactInvite(bytes, normMeta);
 }

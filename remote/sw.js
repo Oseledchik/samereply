@@ -1,5 +1,5 @@
 // Classic Service Worker (no ES module imports) for maximum iOS Safari / Android Chrome compatibility.
-// Pure helper logic mirrors remote/sw-core.mjs (verified by remote/stage-c.test.mjs).
+// remote/stage-c.test.mjs evaluates this file and tests these helpers directly.
 const ALLOWED_REQ_HEADERS = new Set(['content-type', 'x-file-name', 'range', 'accept']);
 const ALLOWED_RES_HEADERS = new Set([
   'content-type',

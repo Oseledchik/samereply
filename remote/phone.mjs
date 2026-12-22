@@ -3,7 +3,7 @@ import { InviteParseError, parseInviteInput } from './invite.mjs';
 import { createPairingSession } from './pairing-session.mjs';
 import { scanDesktopInvite } from './protocol.mjs';
 import { createQrScanner } from './qr-scanner.mjs';
-import { detectDeviceInfo, formatVerificationCode } from './sw-core.mjs';
+import { detectDeviceInfo, formatVerificationCode, needsHomeScreenHint } from './sw-core.mjs';
 
 const DB_NAME = 'samereply-remote';
 const STORE_NAME = 'state';
@@ -744,6 +744,23 @@ function initBrowserApp() {
       showOutput('IndexedDB недоступна в этом браузере.');
     }
     const hashInvite = takeHashInvite();
+    const hint = needsHomeScreenHint({
+      userAgent: navigator.userAgent,
+      maxTouchPoints: navigator.maxTouchPoints,
+      standalone: Boolean(navigator.standalone) || Boolean(window.matchMedia?.('(display-mode: standalone)').matches),
+      hasPairing: Boolean(savedRecord),
+    });
+    if (!hint) return connect(hashInvite);
+    const hintEl = document.getElementById('ios-hint');
+    hintEl.hidden = false;
+    setStatus('нет пары');
+    document.getElementById('ios-continue').addEventListener('click', () => {
+      hintEl.hidden = true;
+      void connect(hashInvite);
+    }, { once: true });
+  }
+
+  async function connect(hashInvite) {
     if (hashInvite) {
       const result = await actions.beginPairingFromRaw(hashInvite, 'hash');
       if (result.ok) return;

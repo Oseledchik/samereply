@@ -230,9 +230,19 @@
       <button id="scanner-close" type="button" class="secondary">Закрыть камеру</button>
     </section>
 
+    <section id="ios-hint" hidden>
+      <p>Сначала добавьте SameReply на экран «Домой», иначе значок не увидит подключение.</p>
+      <ol>
+        <li>Нажмите «Поделиться» (или «⋯», затем «Поделиться») → «На экран Домой».</li>
+        <li>Откройте значок SameReply.</li>
+        <li>Нажмите «Сканировать QR».</li>
+      </ol>
+      <button id="ios-continue" type="button" class="secondary">Продолжить в браузере</button>
+    </section>
+
     <section id="pair-section" hidden>
       <button id="scan-qr" type="button">Сканировать QR</button>
-      <label for="qr">Ссылка или JSON приглашения</label>
+      <label for="qr">Ссылка приглашения</label>
       <textarea id="qr" rows="3" spellcheck="false" autocomplete="off"></textarea>
       <p id="pair-hint" class="hint" role="alert" hidden></p>
       <button id="pair" type="button" class="secondary">Спарить</button>
