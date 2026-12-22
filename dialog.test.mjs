@@ -3861,8 +3861,7 @@ test('Chrome: record a WhatsApp voice note without Whisper, preview, discard, re
   await page.waitForFunction(async id => !(await (await fetch('/api/chats/'+id)).json()).messages.length,c.id);
   await page.locator('#right-lang').selectOption('es');
   await page.getByRole('button',{name:'Начать диктовку'}).waitFor();
-  await page.locator('#mic-mode').click();
-  await page.locator('#mic-voice').click();
+  await page.locator('#right-lang').selectOption('ru');
   await record();
   await page.waitForTimeout(1050);
   await page.locator('#mic-stop').click();

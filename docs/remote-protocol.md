@@ -154,7 +154,7 @@ payload:    uint8[payloadLen]
 | Воспроизведение `audio/ogg` (Opus) в `<audio>` | На Android Chrome работает; на iOS Safari `audio/ogg` исторически не поддерживается | Плеер ловит `error` и показывает «Не удалось воспроизвести аудио.» (без падения); позже понадобится транскодирование/fallback для iOS. |
 | Звук уведомлений (`AudioContext` chime) | На мобильных заблокирован до первого касания пользователя | В `public/app.js` обёрнут в `try/catch`. |
 | Буфер обмена (`navigator.clipboard`) | В `public/` не используется | Штатные копирование/вставка ОС работают в `<textarea>`. |
-| Popover API (`#emoji-picker`, `#mic-options`, `#context-coach`) | Работает в iOS Safari 17+ / Android Chrome 114+ | На более старых версиях вызовы защищены `?.hidePopover?.()`. |
+| Popover API (`#emoji-picker`, `#context-coach`) | Работает в iOS Safari 17+ / Android Chrome 114+ | На более старых версиях вызовы защищены `?.hidePopover?.()`. |
 | Запрещённые маршруты настроек (WhatsApp/Email/ИИ/контакты/`exit`/`lanes`) | Возвращают `403` с ПК | Отображаются штатным `showError` без падения интерфейса. |
 
 ### 9.3. Минимальное расширение allowlist для статики UI (`GET`)

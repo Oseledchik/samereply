@@ -331,7 +331,7 @@ html[data-remote-mobile] .compose-tools {
   gap: 2px;
 }
 
-html[data-remote-mobile] :is(#compose-attach, #compose-emoji, #compose-mic) {
+html[data-remote-mobile] :is(#compose-attach, #compose-emoji) {
   width: 34px;
   height: 38px;
 }
@@ -340,9 +340,19 @@ html[data-remote-mobile] #composer[data-recording] .mobile-lang-row {
   display: none;
 }
 
+html[data-remote-mobile] .compose-actions {
+  margin-inline-start: auto;
+  flex: none;
+  gap: 12px;
+}
+
+html[data-remote-mobile] #compose-mic {
+  width: 44px;
+  height: 40px;
+}
+
 html[data-remote-mobile] #create-draft,
 html[data-remote-mobile] #mic-stop {
-  margin-inline-start: auto;
   flex: none;
   width: 44px;
   height: 40px;

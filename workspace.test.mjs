@@ -573,12 +573,11 @@ test('Mac microphone test and voice recording use the chosen input without Whisp
   const id = await page.evaluate(() => fetch('/api/contacts',{method:'POST',headers:{'Content-Type':'application/json'},
     body:JSON.stringify({name:'Голос',number:'+12025550101',right_lang:'ru'})}).then(r => r.json()).then(c => c.id));
   await page.locator('#chat-list').getByText('Голос',{exact:true}).click();
-  await page.locator('#mic-mode').click();
-  await page.locator('#mic-dictate').click();
+  await page.locator('#right-lang').selectOption('es');
   await page.getByRole('button',{name:'Начать диктовку'}).click();
   assert.ok(await page.locator('#mic-error').isVisible());
-  await page.locator('#mic-mode').click();
-  await page.locator('#mic-voice').click();
+  await page.locator('#right-lang').selectOption('ru');
+  await page.getByRole('button',{name:'Записать голосовое'}).waitFor();
   await page.locator('#compose-mic').click();
   await page.waitForFunction(() => [...document.querySelectorAll('#mic-wave i')].some(bar => bar.offsetHeight > 3));
   await page.locator('#mic-stop').click();

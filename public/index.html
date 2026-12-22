@@ -846,26 +846,22 @@
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M8 14.5a4.8 4.8 0 0 0 8 0M9 9.5h.1m5.8 0h.1"/></svg>
           </button>
           <div id="emoji-picker" popover="auto" role="group" aria-label="Смайлики"></div>
-          <button id="compose-mic" type="button" class="button icon" aria-label="Начать диктовку" aria-describedby="dictation-status">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3"/></svg>
-          </button>
-          <button type="button" id="mic-mode" class="button icon" aria-label="Режим микрофона" popovertarget="mic-options">
-            <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="m2 4 4 4 4-4" stroke="currentColor" stroke-width="1.6" fill="none"/></svg>
-          </button>
-          <div id="mic-options" popover="auto">
-            <button type="button" id="mic-voice" class="button">Голосовое сообщение</button>
-            <button type="button" id="mic-dictate" class="button">Диктовка текста</button>
-          </div>
           <button type="button" id="mic-discard" class="button icon" title="Удалить запись" aria-label="Удалить запись" hidden>
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7"/></svg>
           </button>
         </div>
         <label class="chat-language chat-language-mine"><span class="sr-only">Язык А · мой</span><select id="left-lang"></select></label>
-        <button id="create-draft" type="submit" class="button icon" aria-label="Подготовить предпросмотр" aria-describedby="create-draft-hint">
-          <svg width="22" height="24" viewBox="0 0 22 24" aria-hidden="true"><path fill="currentColor" d="M4 3 20 12 4 21Z"/></svg>
-        </button>
-        <span id="create-draft-hint" role="tooltip">Подготовить перевод без отправки</span>
-        <button type="button" id="mic-stop" class="button icon" hidden><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><rect x="4" y="4" width="12" height="12" rx="2" fill="currentColor"/></svg></button>
+        <div class="compose-actions">
+          <button id="compose-mic" type="button" class="button icon" aria-label="Начать диктовку" aria-describedby="dictation-status">
+            <svg class="mic-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3"/></svg>
+            <svg class="wave-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M3 10v4M7.5 6v12M12 3v18M16.5 7v10M21 10v4"/></svg>
+          </button>
+          <button id="create-draft" type="submit" class="button icon" aria-label="Подготовить предпросмотр" aria-describedby="create-draft-hint">
+            <svg width="22" height="24" viewBox="0 0 22 24" aria-hidden="true"><path fill="currentColor" d="M4 3 20 12 4 21Z"/></svg>
+          </button>
+          <span id="create-draft-hint" role="tooltip">Подготовить перевод без отправки</span>
+          <button type="button" id="mic-stop" class="button icon" hidden><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><rect x="4" y="4" width="12" height="12" rx="2" fill="currentColor"/></svg></button>
+        </div>
       </div>
     </form>
     <section id="compose-preview" class="compose-preview" aria-label="Предпросмотр перевода" hidden>

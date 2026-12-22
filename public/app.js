@@ -88,7 +88,7 @@ if (remoteMobile) {
   const hint = $('reply-language-hint');
   composeEl.append(hint);
   mobileLangRow.append(mineLangLabel, langArrow, theirsLangLabel);
-  toolbarEl.insertBefore(mobileLangRow, $('create-draft'));
+  toolbarEl.insertBefore(mobileLangRow, toolbarEl.querySelector('.compose-actions'));
   const sideBtn = $('mobile-side-toggle');
   sideBtn.onclick = () => {
     delete sideBtn.dataset.hint;
@@ -2313,7 +2313,6 @@ for (const [id, prop] of [['chat-name','name'], ['move','lane'], ['left-lang','l
     const ctrl = event.currentTarget, value = ctrl.value, opened = active;
     if (prop.endsWith('_lang') || prop === 'channel_pin') {
       cancelDictation();
-      delete composition().voiceMode;
       micError();
     }
     const changes = { [prop]: prop === 'channel_pin' ? value || null : value };
@@ -2794,7 +2793,7 @@ micTest.onclick = async () => {
 function micRoute() { return composition()?.reply?.channel || activeContact?.channel; }
 function voiceMode() {
   if (micRoute() !== 'whatsapp' || !activeContact) return false;
-  return composition()?.voiceMode ?? (activeContact.left_lang === activeContact.right_lang);
+  return activeContact.left_lang === activeContact.right_lang;
 }
 function micError(text) {
   $('mic-error').hidden = !text;
@@ -2806,13 +2805,10 @@ function showDictation() {
   const label = voice ? t('Записать голосовое') : t('Начать диктовку');
   const blocked = !activeContact || !!activeContact.closed || inactiveGroup(activeContact) || !!reviewDemo || state?.pending === 'send';
   mic.disabled = !canRecord || blocked || !!phase;
+  mic.hidden = !!phase || playback;
+  mic.toggleAttribute('data-voice',voice);
   mic.setAttribute('aria-label',label);
   mic.title = !canRecord ? t('Этот браузер не даёт записать звук') : label;
-  $('mic-mode').hidden = micRoute() !== 'whatsapp' || !!reviewDemo;
-  $('mic-mode').disabled = mic.disabled;
-  $('mic-mode').title = voice ? t('Голосовое сообщение') : t('Диктовка текста');
-  $('mic-voice').setAttribute('aria-pressed',String(voice));
-  $('mic-dictate').setAttribute('aria-pressed',String(!voice));
   $('mic-live').hidden = !recording;
   $('mic-stop').hidden = !recording;
   const stop = voice ? t('Остановить запись') : t('Остановить диктовку');
@@ -2844,7 +2840,6 @@ function cancelDictation() {
   dictation?.abort.abort();
   dictation = undefined;
   micError();
-  $('mic-options').hidePopover?.();
 }
 window.addEventListener('pagehide',() => { cancelDictation(); micTrial?.abort.abort(); });
 $('mic-stop').onclick = () => dictation?.stop?.();
@@ -2875,27 +2870,16 @@ $('mic-retry').onclick = () => {
   if (state?.voice) void autosaveDraft(state,active);
   else mic.click();
 };
-for (const [id,voice] of [['mic-voice',true],['mic-dictate',false]]) {
-  $(id).onclick = () => {
-    $('mic-options').hidePopover();
-    if (mic.disabled) return;
-    composition().voiceMode = voice;
-    micError();
-    showDictation();
-    mic.focus();
-  };
-}
 mic.onclick = async () => {
   const state = composition();
   if (mic.disabled || dictation || micTrial || state?.voice || !state?.hydrated) return;
   const voice = voiceMode();
   if (voice && (state.text || state.files.length)) {
-    micError(t('Сначала отправь или удали черновик. Для добавления текста выбери диктовку.'));
+    micError(t('Сначала отправь или удали черновик.'));
     return;
   }
   if (!voice && !voiceReady) { micError(t('Локальное распознавание не установлено')); return; }
   const opened = active, language = activeContact.left_lang;
-  $('mic-options').hidePopover?.();
   const session = dictation = { phase:'requesting', abort:new AbortController() };
   const current = () => dictation === session && active === opened && chat.open && !activeContact?.closed;
   micError();
