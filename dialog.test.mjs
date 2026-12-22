@@ -3804,7 +3804,24 @@ test('voice notes in a shared language only transcribe on request, never silentl
   assert.equal(f.sent.length,0);
   const path = '/contacts/'+c.id+'/draft';
   const attachment = {name:'attached.ogg',base64:audio.toString('base64')};
-  await f.call(path,{voice:true,attachments:[attachment]},400);
+  // iPhone Safari records Ogg/Opus directly via WASM; valid <=120s Ogg/Opus is accepted, invalid or >120s is rejected.
+  const brokenOgg = Buffer.alloc(100); brokenOgg.write('OggS',0);
+  await f.call(path,{voice:true,attachments:[{name:'broken.ogg',base64:brokenOgg.toString('base64')}]},400);
+  const tooLongOgg = (() => {
+    const mk = (payload,seq,flags,pos) => {
+      const out = Buffer.alloc(28 + payload.length);
+      out.write('OggS',0); out[5] = flags; out.writeBigUInt64LE(pos,6);
+      out.writeUInt32LE(1,14); out.writeUInt32LE(seq,18); out[26] = 1; out[27] = payload.length;
+      payload.copy(out,28); return out;
+    };
+    const head = Buffer.alloc(19); head.write('OpusHead',0); head[8] = 1; head[9] = 1; head.writeUInt32LE(48000,12);
+    const tags = Buffer.alloc(16); tags.write('OpusTags',0);
+    return Buffer.concat([mk(head,0,2,0n),mk(tags,1,0,0n),mk(Buffer.from([0xf8,0xff,0xfe]),2,4,122n * 48000n)]);
+  })();
+  await f.call(path,{voice:true,attachments:[{name:'long.ogg',base64:tooLongOgg.toString('base64')}]},400);
+  const oggDraft = await f.call(path,{voice:true,attachments:[attachment]});
+  assert.equal(oggDraft.voice_state,'audio');
+  await f.call('/drafts/'+oggDraft.id+'/delete',{revision:oggDraft.revision});
   await f.call(path,{voice:true,attachments:[]},400);
   const normal = await f.call(path,{attachments:[attachment]});
   assert.equal(normal.voice_state,null);

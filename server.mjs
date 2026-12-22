@@ -266,7 +266,7 @@ export function createApp(options) {
   const action = (path, handler) => app.post(`/api${path}`, async (req, res, next) => {
     try {
       if (!req.body || Array.isArray(req.body) || typeof req.body !== 'object') throw fail(400, 'Запрос не распознан.');
-      const result = await handler(req.body, req.params,res);
+      const result = await handler(req.body, req.params, res, req);
       if (res.destroyed) return;
       // Local draft edits already update the only composer. They do not change the board.
       if (path !== '/contacts/:id/draft' && (!path.startsWith('/drafts/') || path.endsWith('/send'))) change();
@@ -447,7 +447,19 @@ export function createApp(options) {
     store.setSetting('board_layout',b.layout);
   });
   action('/contacts', b => store.createContact(b.number, b.name, b.email, b.right_lang));
-  action('/contacts/:id', (b, { id }) => store.updateContact(id,demo?.practice ? { left_lang:b.left_lang,right_lang:b.right_lang } : b));
+  action('/contacts/:id', (b, { id }, _res, req) => {
+    if (req.isPhoneProxy) {
+      const keys = Object.keys(b);
+      if (!keys.length || keys.some(k => k !== 'left_lang' && k !== 'right_lang')) {
+        throw fail(403, 'Маршрут недоступен с телефона.');
+      }
+      return store.updateContact(id, {
+        ...(b.left_lang !== undefined ? { left_lang: b.left_lang } : {}),
+        ...(b.right_lang !== undefined ? { right_lang: b.right_lang } : {}),
+      });
+    }
+    return store.updateContact(id, demo?.practice ? { left_lang: b.left_lang, right_lang: b.right_lang } : b);
+  });
   action('/contacts/:id/ai-lock', ({ locked }, { id }) => {
     store.setAILocked(id,locked);
     if (locked) stopChatAI(id);

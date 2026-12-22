@@ -78,12 +78,30 @@ export function validateOggOpus(bytes) {
   if (headOffset + 19 > bytes.length) invalid();
   const head = bytes.subarray(headOffset, headOffset + 19);
   if (head.toString('ascii', 0, 8) !== 'OpusHead' || ![1, 2].includes(head[9]) || head[18] !== 0) invalid();
-  // Verify the Ogg stream contains an OpusTags header page as well.
-  const page2Offset = headOffset + [...bytes.subarray(27, headOffset)].reduce((sum, n) => sum + n, 0);
-  if (page2Offset + 27 >= bytes.length || bytes.toString('ascii', page2Offset, page2Offset + 4) !== 'OggS') invalid();
-  const page2Segments = bytes[page2Offset + 26];
-  const tagsOffset = page2Offset + 27 + page2Segments;
-  if (tagsOffset + 8 > bytes.length || bytes.toString('ascii', tagsOffset, tagsOffset + 8) !== 'OpusTags') invalid();
+  const preSkip = head.readUInt16LE(10);
+  // Walk Ogg pages sequentially: verify OpusTags on page 2 and enforce the 120s duration cap (same 121s ceiling as WebM).
+  let pageOffset = 0;
+  let pageIndex = 0;
+  let lastGranule = null;
+  while (pageOffset < bytes.length) {
+    if (pageOffset + 27 > bytes.length || bytes.toString('ascii', pageOffset, pageOffset + 4) !== 'OggS') invalid();
+    const segCount = bytes[pageOffset + 26];
+    const bodyStart = pageOffset + 27 + segCount;
+    if (bodyStart > bytes.length) invalid();
+    let bodyLength = 0;
+    for (let i = 0; i < segCount; i++) bodyLength += bytes[pageOffset + 27 + i];
+    if (bodyStart + bodyLength > bytes.length) invalid();
+    if (pageIndex === 1 && (bodyLength < 8 || bytes.toString('ascii', bodyStart, bodyStart + 8) !== 'OpusTags')) invalid();
+    const granule = bytes.readBigUInt64LE(pageOffset + 6);
+    if (granule !== 0xffffffffffffffffn) {
+      lastGranule = granule;
+      if (pageIndex >= 2 && lastGranule > BigInt(preSkip) && lastGranule - BigInt(preSkip) > 121n * 48000n) invalid();
+    }
+    pageOffset = bodyStart + bodyLength;
+    pageIndex++;
+  }
+  if (pageIndex < 3 || lastGranule === null) invalid();
+  if (lastGranule > BigInt(preSkip) && lastGranule - BigInt(preSkip) > 121n * 48000n) invalid();
   return { content: bytes, name: 'Voice.ogg', mime: 'audio/ogg' };
 }
 

@@ -1,4 +1,4 @@
-import { app, autoUpdater, BrowserWindow, dialog, ipcMain, Menu, powerMonitor, safeStorage, session, shell } from 'electron';
+import { app, autoUpdater, BrowserWindow, dialog, ipcMain, Menu, powerMonitor, powerSaveBlocker, safeStorage, session, shell } from 'electron';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { randomBytes } from 'node:crypto';
@@ -64,6 +64,7 @@ const loginItem = createLoginItem({ app, platform:process.platform, appStore, ex
 const phonePairing = createPhonePairing({
   store:createPhonePairingStore({ file:join(profile,'Connections','phone-pairs.enc'), codec }),
   publicDir:local('./public/'),
+  powerSaveBlocker,
   onChange(status) {
     if (window && !window.isDestroyed()) window.webContents.send('phone-pairing:changed',status);
   },

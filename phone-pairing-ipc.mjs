@@ -10,6 +10,7 @@ export function registerPhonePairingIpc({ ipc, trusted, phonePairing, loginItem 
   handle('phone-pairing:approve', name => phonePairing.approveCandidate(typeof name === 'string' ? name : undefined));
   handle('phone-pairing:reject', () => phonePairing.rejectCandidate());
   handle('phone-pairing:forget', id => phonePairing.forgetDevice(typeof id === 'string' ? id : ''));
+  handle('phone-pairing:set-prevent-sleep', enabled => phonePairing.setPreventSleep(enabled === true));
   handle('login-item:get', () => loginItem.get());
   handle('login-item:set', enabled => loginItem.set(enabled === true));
 }
@@ -18,13 +19,9 @@ export function bindPhonePairingPowerEvents({ powerMonitor, phonePairing }) {
   const onPause = () => phonePairing.pause();
   const onResume = () => phonePairing.resume();
   powerMonitor.on('suspend', onPause);
-  powerMonitor.on('lock-screen', onPause);
   powerMonitor.on('resume', onResume);
-  powerMonitor.on('unlock-screen', onResume);
   return () => {
     powerMonitor.removeListener?.('suspend', onPause);
-    powerMonitor.removeListener?.('lock-screen', onPause);
     powerMonitor.removeListener?.('resume', onResume);
-    powerMonitor.removeListener?.('unlock-screen', onResume);
   };
 }

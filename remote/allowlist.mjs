@@ -59,6 +59,7 @@ const ALLOWED_ROUTES = [
   }),
   route('POST', /^\/api\/chats\/[^/]+\/read$/),
   route('POST', /^\/api\/chats\/[^/]+\/files\/[^/]+\/remove$/),
+  route('POST', /^\/api\/contacts\/[^/]+$/),
   route('POST', /^\/api\/contacts\/[^/]+\/draft$/, { maxBodyBytes: DRAFT_JSON_LIMIT }),
   route('POST', /^\/api\/drafts\/[^/]+\/edit$/),
   route('POST', /^\/api\/drafts\/[^/]+\/edit-translation$/),

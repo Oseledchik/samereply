@@ -50,14 +50,24 @@ function createFakeIpc() {
 }
 
 function createFakeStore(initialPairs = []) {
-  let saved = { v: 1, pairs: [...initialPairs], events: [] };
+  let saved = { v: 1, pairs: [...initialPairs], events: [], preventSleep: false };
   return {
     checkAvailable() {},
     load() {
-      return { v: 1, pairs: saved.pairs.map(item => ({ ...item })), events: saved.events.map(item => ({ ...item })) };
+      return {
+        v: 1,
+        pairs: saved.pairs.map(item => ({ ...item })),
+        events: saved.events.map(item => ({ ...item })),
+        preventSleep: Boolean(saved.preventSleep),
+      };
     },
     save(next) {
-      saved = { v: 1, pairs: next.pairs.map(item => ({ ...item })), events: next.events.map(item => ({ ...item })) };
+      saved = {
+        v: 1,
+        pairs: next.pairs.map(item => ({ ...item })),
+        events: next.events.map(item => ({ ...item })),
+        preventSleep: Boolean(next.preventSleep),
+      };
       return this.load();
     },
     appendEvent(state, { device, event }) {
@@ -128,6 +138,7 @@ test('phone-pairing IPC enforces trusted(event) on all handlers and sanitizes in
     approveCandidate: name => { calls.push(['approve', name]); return { ok: true }; },
     rejectCandidate: () => { calls.push(['reject']); return { ok: true }; },
     forgetDevice: id => { calls.push(['forget', id]); return { ok: true }; },
+    setPreventSleep: enabled => { calls.push(['setPreventSleep', enabled]); return { ok: true }; },
   };
   const loginItem = {
     get: () => { calls.push(['loginGet']); return { supported: true, enabled: false, status: 'disabled' }; },
@@ -142,6 +153,7 @@ test('phone-pairing IPC enforces trusted(event) on all handlers and sanitizes in
     'phone-pairing:approve',
     'phone-pairing:reject',
     'phone-pairing:forget',
+    'phone-pairing:set-prevent-sleep',
     'login-item:get',
     'login-item:set',
   ];
@@ -160,6 +172,8 @@ test('phone-pairing IPC enforces trusted(event) on all handlers and sanitizes in
   await ipc.invoke('phone-pairing:reject', trustedEvent);
   await ipc.invoke('phone-pairing:forget', trustedEvent, { bad: true });
   await ipc.invoke('phone-pairing:forget', trustedEvent, 'dev-1');
+  await ipc.invoke('phone-pairing:set-prevent-sleep', trustedEvent, 'yes');
+  await ipc.invoke('phone-pairing:set-prevent-sleep', trustedEvent, true);
   await ipc.invoke('login-item:get', trustedEvent);
   await ipc.invoke('login-item:set', trustedEvent, 'yes');
   await ipc.invoke('login-item:set', trustedEvent, true);
@@ -173,6 +187,8 @@ test('phone-pairing IPC enforces trusted(event) on all handlers and sanitizes in
     ['reject'],
     ['forget', ''],
     ['forget', 'dev-1'],
+    ['setPreventSleep', false],
+    ['setPreventSleep', true],
     ['loginGet'],
     ['loginSet', false],
     ['loginSet', true],
@@ -208,9 +224,24 @@ test('phone-pairing lifecycle reacts to powerMonitor, emits safe changes, and ca
     },
   };
 
+  let nextBlockerId = 1;
+  const activeBlockers = new Set();
+  const blockerModes = [];
+  const powerSaveBlocker = {
+    start(mode) {
+      blockerModes.push(mode);
+      const id = nextBlockerId++;
+      activeBlockers.add(id);
+      return id;
+    },
+    stop(id) { activeBlockers.delete(id); },
+    isStarted(id) { return activeBlockers.has(id); },
+  };
+
   const manager = createPhonePairing({
     store: createFakeStore([savedPair]),
     relayUrl: 'wss://relay.test/relay',
+    powerSaveBlocker,
     now: () => time,
     setTimer(fn, ms) {
       const id = nextTimerId++;
@@ -274,28 +305,44 @@ test('phone-pairing lifecycle reacts to powerMonitor, emits safe changes, and ca
     assert.equal(snapshotJson.includes(secret), false, `status leaked secret ${secret}`);
   }
 
+  assert.equal(activeBlockers.size, 0, 'sleep blocker stays off while preventSleep is false');
+  manager.setPreventSleep(true);
+  assert.deepEqual(blockerModes, ['prevent-app-suspension']);
+  assert.equal(activeBlockers.size, 1);
+
   powerMonitor.emit('lock-screen');
+  assert.equal(manager.status().paused, false, 'lock-screen must not pause phones');
+  assert.equal(manager.status().invite?.state, 'waiting', 'lock-screen must not cancel active QR');
+  assert.equal(sessions[2].cancelled, 0);
+  assert.equal(proxies[0].closed, 0);
+  assert.equal(activeBlockers.size, 1);
+
+  powerMonitor.emit('unlock-screen');
+  assert.equal(manager.status().paused, false);
+  assert.equal(sessions.length, 3, 'unlock-screen must not restart active pairs');
+
+  powerMonitor.emit('suspend');
   assert.equal(manager.status().paused, true);
   assert.equal(manager.status().invite, null);
   assert.equal(sessions[2].cancelled, 1);
   assert.equal(proxies[0].closed, 1);
-
-  powerMonitor.emit('unlock-screen');
-  assert.equal(manager.status().paused, false);
-  assert.equal(manager.status().invite, null);
-  assert.equal(sessions.length, 4, 'saved pair restored on unlock without recreating QR');
-
-  powerMonitor.emit('suspend');
-  assert.equal(manager.status().paused, true);
-  assert.equal(sessions[3].closed, 1);
+  assert.equal(activeBlockers.size, 0);
 
   powerMonitor.emit('resume');
   assert.equal(manager.status().paused, false);
-  assert.equal(sessions.length, 5);
+  assert.equal(manager.status().invite, null);
+  assert.equal(sessions.length, 4, 'saved pair restored on resume without recreating QR');
+  assert.equal(activeBlockers.size, 1);
+
+  manager.setPreventSleep(false);
+  assert.equal(activeBlockers.size, 0);
+  manager.setPreventSleep(true);
+  assert.equal(activeBlockers.size, 1);
 
   manager.stop();
-  assert.equal(sessions[4].closed, 1);
-  assert.equal(proxies[2].closed, 1);
+  assert.equal(sessions[3].closed, 1);
+  assert.equal(proxies[1].closed, 1);
+  assert.equal(activeBlockers.size, 0);
   detach();
 });
 
@@ -355,8 +402,8 @@ test('Stage B UI strings are complete across all 5 languages without duplicates'
 
   const errorKeys = [
     'Не удалось изменить настройку автозапуска.',
-    'Экран заблокирован.',
-    'Можно подключить до 3 устройств. Сначала забудьте одно.',
+    'Связь с телефонами на паузе.',
+    'Можно подключить до 3 устройств. Сначала отсоедините одно.',
     'Срок приглашения истёк.',
     'Не удалось сохранить состояние телефона.',
     'Хранилище ключей системы недоступно.',
@@ -405,6 +452,7 @@ test('Stage B HTML sections satisfy static keyboard, ARIA, placement, and Electr
   }
 
   assert.match(html, /<label for="phone-device-name">[\s\S]*?<input id="phone-device-name"[^>]*maxlength="60"/);
+  assert.match(html, /<label[^>]*for="phone-prevent-sleep"><input type="checkbox" id="phone-prevent-sleep">/);
   assert.match(html, /<label[^>]*for="launch-at-login"><input type="checkbox" id="launch-at-login">/);
   assert.match(html, /<img id="phone-qr"[^>]*width="280"[^>]*height="280"[^>]*alt="[^"]+"/);
   assert.match(html, /<p id="phone-qr-timer" role="timer" aria-live="off"><\/p>/);

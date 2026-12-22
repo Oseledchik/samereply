@@ -514,7 +514,7 @@ function initBrowserApp() {
         if (myGen !== generation) return;
         stopCurrent({ resetFrame: true });
         const message = reason === 'LIMIT'
-          ? 'На ПК уже подключены 3 устройства. Забудьте одно на компьютере и попробуйте снова.'
+          ? 'На ПК уже подключены 3 устройства. Отсоедините одно на компьютере и попробуйте снова.'
           : reason === 'EXPIRED'
             ? 'Срок приглашения истёк. Создайте новый QR на ПК.'
             : 'Подключение отклонено на компьютере.';
@@ -532,7 +532,7 @@ function initBrowserApp() {
         savedRecord = null;
         void idbDelete(PAIRING_KEY).catch(() => {});
         setStatus('нет пары');
-        showOutput('Этот телефон был отключён на компьютере. Отсканируйте новый QR, чтобы подключиться снова.');
+        showOutput('Этот телефон был отсоединён на компьютере. Отсканируйте новый QR, чтобы подключиться снова.');
         updateControls({ paired: false, ready: false });
       },
       onOnline() {

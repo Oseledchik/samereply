@@ -1070,14 +1070,14 @@ const phoneErrorCodes = {
   RUNTIME_UNAVAILABLE:'Не удалось создать приглашение. Попробуй ещё раз.',
   NO_PENDING_CANDIDATE:'Срок приглашения истёк.',
   PAIRING_NOT_READY:'Не удалось создать приглашение. Попробуй ещё раз.',
-  LIMIT_REACHED:'Можно подключить до 3 устройств. Сначала забудьте одно.',
+  LIMIT_REACHED:'Можно подключить до 3 устройств. Сначала отсоедините одно.',
   PHONE_STORE_INVALID:'Не удалось сохранить состояние телефона.',
 };
 const phoneEventLabels = {
   paired:'Сопряжение подтверждено',
   connected:'Подключение к каналу',
   disconnected:'Связь прервана',
-  revoked:'Устройство забыто',
+  revoked:'Устройство отсоединено',
   rejected:'Запрос отклонён',
   expired:'Приглашение истекло',
 };
@@ -1195,6 +1195,7 @@ function renderPhonePairing(status = phoneState) {
   $('phone-settings').hidden = false;
   $('phone-count').textContent = t('{0} из {1}', status.count, status.limit);
   $('phone-paused').hidden = !status.paused;
+  $('phone-prevent-sleep').checked = Boolean(status.preventSleep);
   const storageError = $('phone-storage-error');
   storageError.textContent = status.storageError ? localizedError(status.storageError) : '';
   storageError.hidden = !status.storageError;
@@ -1210,13 +1211,13 @@ function renderPhonePairing(status = phoneState) {
       const state = el('span', device.online ? t('На связи сейчас') : t('Сопряжено, сейчас нет связи'), 'phone-device-status');
       state.dataset.online = String(Boolean(device.online));
       info.append(el('strong', device.name), state);
-      const forget = button(t('Забыть устройство'), () => {
+      const forget = button(t('Отсоединить'), () => {
         forgetTarget = { id:device.id, name:device.name };
         $('phone-forget-description').textContent = t('«{0}» потеряет доступ к SameReply на этом компьютере. Чтобы подключить телефон снова, понадобится новый QR.', device.name);
         formError(phoneForgetDialog);
         phoneForgetDialog.showModal();
       });
-      forget.setAttribute('aria-label', `${t('Забыть устройство')}: ${device.name}`);
+      forget.setAttribute('aria-label', `${t('Отсоединить')}: ${device.name}`);
       item.append(info, forget);
       return item;
     }));
@@ -1323,6 +1324,19 @@ if (desktop?.phonePairingStatus) {
   $('phone-events-open').onclick = () => {
     renderPhoneEvents();
     phoneEventsDialog.showModal();
+  };
+  $('phone-prevent-sleep').onchange = async () => {
+    const box = $('phone-prevent-sleep');
+    const desired = box.checked;
+    box.disabled = true;
+    try {
+      renderPhonePairing(await desktop.phonePairingSetPreventSleep(desired));
+    } catch (error) {
+      showError(formatPhoneError(error), formError(settings));
+      await refreshPhonePairing();
+    } finally {
+      box.disabled = false;
+    }
   };
   void refreshPhonePairing();
 }
@@ -3165,7 +3179,7 @@ function messageRow(row, reply, previous) {
     if (voiceError && !voiceReady) {
       original.append(el('small', install.textContent || t('Локальное распознавание не установлено')));
       if (!$('voice-install').hidden) original.append(button(t('Установить распознавание'), e =>
-        void execute(e.currentTarget,async () => { await api('/voice/install',{}); await refreshStatus(); })));
+        void execute(e.currentTarget,async () => { await api('/voice/install',{}); await refreshStatus(); }), 'voice-install-inline'));
     } else if (detail) original.append(el('small', detail));
     if (!activeContact.ai_locked && row.left_lang !== row.right_lang && originalText.length > maxIncomingTranslationChars)
       original.append(el('small',t('Оригинал сохранён целиком. Сообщение слишком длинное для перевода в SameReply.')));

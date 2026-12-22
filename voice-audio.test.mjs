@@ -8,12 +8,13 @@ import { matchRoute } from './remote/allowlist.mjs';
 import { validateOggOpus, voiceNote } from './voice-note.mjs';
 import { createVoiceWavConverter } from './voice-wav.mjs';
 
-function makeValidOggOpus() {
-  // Build a minimal valid Ogg/Opus two-page header + short silent Opus packet.
-  const makePage = (payload, seq, flags) => {
+function makeValidOggOpus(granule = 960n) {
+  // Build a minimal valid Ogg/Opus header + short silent Opus packet.
+  const makePage = (payload, seq, flags, pos = 0n) => {
     const out = Buffer.alloc(28 + payload.length);
     out.write('OggS', 0);
     out[5] = flags;
+    out.writeBigUInt64LE(pos, 6);
     out.writeUInt32LE(1, 14);
     out.writeUInt32LE(seq, 18);
     out[26] = 1;
@@ -30,13 +31,17 @@ function makeValidOggOpus() {
   const tags = Buffer.alloc(16);
   tags.write('OpusTags', 0);
   const packet = Buffer.from([0xf8, 0xff, 0xfe]); // valid Opus silence frame
-  return Buffer.concat([makePage(head, 0, 2), makePage(tags, 1, 0), makePage(packet, 2, 4)]);
+  return Buffer.concat([makePage(head, 0, 2, 0n), makePage(tags, 1, 0, 0n), makePage(packet, 2, 4, granule)]);
 }
 
-test('voiceNote accepts valid Ogg/Opus directly and rejects malformed OggS', () => {
+test('voiceNote accepts valid Ogg/Opus directly and rejects malformed or >120s OggS', () => {
   const valid = makeValidOggOpus();
   assert.deepEqual(validateOggOpus(valid), { content: valid, name: 'Voice.ogg', mime: 'audio/ogg' });
   assert.deepEqual(voiceNote(valid), { content: valid, name: 'Voice.ogg', mime: 'audio/ogg' });
+
+  const tooLong = makeValidOggOpus(122n * 48000n);
+  assert.throws(() => validateOggOpus(tooLong));
+  assert.throws(() => voiceNote(tooLong));
 
   const fakeOgg = Buffer.alloc(100);
   fakeOgg.write('OggS', 0);

@@ -8,7 +8,7 @@ const STORE_VERSION = 1;
 const ALLOWED_EVENTS = new Set(['paired', 'connected', 'disconnected', 'revoked', 'rejected', 'expired']);
 
 function emptyState() {
-  return { v: STORE_VERSION, pairs: [], events: [] };
+  return { v: STORE_VERSION, pairs: [], events: [], preventSleep: false };
 }
 
 function sanitizeEvent(entry) {
@@ -46,7 +46,8 @@ function normalizeState(raw) {
   }
   const pairs = Array.isArray(raw.pairs) ? raw.pairs.map(sanitizePair).filter(Boolean) : [];
   const events = Array.isArray(raw.events) ? raw.events.map(sanitizeEvent).filter(Boolean).slice(-MAX_EVENTS) : [];
-  return { v: STORE_VERSION, pairs, events };
+  const preventSleep = typeof raw.preventSleep === 'boolean' ? raw.preventSleep : false;
+  return { v: STORE_VERSION, pairs, events, preventSleep };
 }
 
 export function createPhonePairingStore({ file, codec, now = Date.now } = {}) {

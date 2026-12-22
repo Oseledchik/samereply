@@ -392,11 +392,13 @@
     </section>
     <section class="setting" id="phone-settings" hidden>
       <div class="phone-heading"><h2>Телефон</h2><span id="phone-count" class="count"></span></div>
-      <p id="phone-paused" role="status" hidden>Связь с телефонами на паузе, пока экран заблокирован.</p>
+      <p id="phone-paused" role="status" hidden>Связь с телефонами на паузе во время сна компьютера.</p>
       <p id="phone-storage-error" class="form-error" role="alert" hidden></p>
       <ul id="phone-devices" class="phone-devices" aria-label="Подключённые телефоны" hidden></ul>
       <p id="phone-empty" hidden>Подключённых телефонов пока нет.</p>
-      <p id="phone-limit-note" hidden>Подключены 3 из 3 устройств. Чтобы добавить новое, сначала забудь одно.</p>
+      <p id="phone-limit-note" hidden>Подключены 3 из 3 устройств. Чтобы добавить новое, сначала отсоедини одно.</p>
+      <label class="startup-toggle" for="phone-prevent-sleep"><input type="checkbox" id="phone-prevent-sleep"> <span>Не давать компьютеру засыпать, чтобы телефон был на связи</span></label>
+      <p>На батарее разряжается быстрее. С закрытой крышкой ноутбук всё равно уснёт.</p>
       <div class="setting-actions">
         <button id="phone-connect" type="button" class="button primary">Подключить телефон</button>
         <button id="phone-events-open" type="button" class="button">Последние подключения</button>
@@ -555,12 +557,12 @@
 </dialog>
 <dialog id="phone-forget-dialog" aria-labelledby="phone-forget-title">
   <div class="simple-form">
-    <h1 id="phone-forget-title" tabindex="-1" autofocus>Забыть устройство?</h1>
+    <h1 id="phone-forget-title" tabindex="-1" autofocus>Отсоединить телефон?</h1>
     <p id="phone-forget-description"></p>
     <p class="form-error" role="alert" hidden></p>
     <div class="actions">
       <button type="button" data-close class="button">Отмена</button>
-      <button id="phone-forget-confirm" type="button" class="button danger">Забыть устройство</button>
+      <button id="phone-forget-confirm" type="button" class="button danger">Отсоединить</button>
     </div>
   </div>
 </dialog>

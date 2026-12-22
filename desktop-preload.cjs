@@ -23,6 +23,7 @@ contextBridge.exposeInMainWorld('dialogDesktop',{
   phonePairingApprove: name => ipcRenderer.invoke('phone-pairing:approve',name),
   phonePairingReject: () => ipcRenderer.invoke('phone-pairing:reject'),
   phonePairingForget: id => ipcRenderer.invoke('phone-pairing:forget',id),
+  phonePairingSetPreventSleep: enabled => ipcRenderer.invoke('phone-pairing:set-prevent-sleep',Boolean(enabled)),
   onPhonePairingChanged(listener) {
     ipcRenderer.on('phone-pairing:changed',(_event,status) => listener(status));
   },

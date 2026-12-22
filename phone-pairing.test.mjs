@@ -224,7 +224,7 @@ test('phone-pairing store encrypts data, caps pairs at 3 and events at 20, and f
   const store = createPhonePairingStore({ file, codec, now: clock.now });
 
   let state = store.load();
-  assert.deepEqual(state, { v: 1, pairs: [], events: [] });
+  assert.deepEqual(state, { v: 1, pairs: [], events: [], preventSleep: false });
   for (let i = 0; i < 25; i++) {
     state = store.appendEvent(state, { device: `Device ${i}`, event: 'connected' });
   }
@@ -276,10 +276,24 @@ test('Stage A: approval gate, verification code, TTL 120s, cancel, 3-pair limit,
   const store = createPhonePairingStore({ file, codec, now: clock.now });
 
   const lastInviteUrls = [];
+  const activeBlockers = new Set();
+  let nextBlockerId = 1;
+  const blockerModes = [];
+  const powerSaveBlocker = {
+    start(mode) {
+      blockerModes.push(mode);
+      const id = nextBlockerId++;
+      activeBlockers.add(id);
+      return id;
+    },
+    stop(id) { activeBlockers.delete(id); },
+    isStarted(id) { return activeBlockers.has(id); },
+  };
   const manager = createPhonePairing({
     store,
     relayUrl: relay.url,
     publicDir: fileURLToPath(new URL('./public/', import.meta.url)),
+    powerSaveBlocker,
     now: clock.now,
     setTimer: clock.setTimer,
     clearTimer: clock.clearTimer,
@@ -360,9 +374,21 @@ test('Stage A: approval gate, verification code, TTL 120s, cancel, 3-pair limit,
     manager.approveCandidate(`Custom ${i}`);
     await waitFor(() => m.approved() !== null);
     assert.equal(m.approved().deviceName, `Custom ${i}`);
+    if (i === 1) {
+      assert.equal(manager.status().preventSleep, true, 'first paired phone must auto-enable preventSleep');
+      assert.deepEqual(blockerModes, ['prevent-app-suspension']);
+      assert.equal(activeBlockers.size, 1);
+      manager.setPreventSleep(false);
+      assert.equal(manager.status().preventSleep, false);
+      assert.equal(activeBlockers.size, 0);
+    }
     pairedPhones.push(m);
   }
   assert.equal(manager.status().count, 3);
+  assert.equal(manager.status().preventSleep, false, 'user choice must persist across subsequent pairings');
+  assert.equal(activeBlockers.size, 0);
+  manager.setPreventSleep(true);
+  assert.equal(activeBlockers.size, 1);
   await assert.rejects(() => manager.createInvite(), /до 3 устройств/);
 
   // Stripped /api/status must NOT expose WhatsApp QR, Codex code, or email addresses.
@@ -406,6 +432,20 @@ test('Stage A: approval gate, verification code, TTL 120s, cancel, 3-pair limit,
   // All 3 paired devices work independently.
   const statuses = await Promise.all(pairedPhones.map(p => p.client.request('GET', '/api/status')));
   for (const s of statuses) assert.equal(s.status, 200);
+
+  // Phone can change ONLY left_lang and right_lang on POST /api/contacts/:id.
+  const langOk = await pairedPhones[0].client.request('POST', `/api/contacts/${app.contactId}`, {
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ left_lang: 'ru', right_lang: 'es' }),
+  });
+  assert.equal(langOk.status, 200);
+  for (const badBody of [{ name: 'Hacked' }, { lane: 'other' }, { left_lang: 'ru', name: 'Hacked' }, {}]) {
+    const langDenied = await pairedPhones[0].client.request('POST', `/api/contacts/${app.contactId}`, {
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(badBody),
+    });
+    assert.equal(langDenied.status, 403, `expected 403 for ${JSON.stringify(badBody)}`);
+  }
 
   // Simultaneous send of the same draft from two phones -> only 1 actual send!
   const draftRes = await pairedPhones[0].client.request('POST', `/api/contacts/${app.contactId}/draft`, {
@@ -456,13 +496,20 @@ test('Stage A: approval gate, verification code, TTL 120s, cancel, 3-pair limit,
   await waitFor(() => pairedPhones[2].revoked());
   assert.equal(manager.status().count, 2);
 
-  // Pause (sleep/lock) disconnects remaining pairs; resume brings them back.
+  // Pause (sleep) disconnects remaining pairs; resume brings them back.
   manager.pause();
   assert.equal(manager.status().paused, true);
   assert.equal(manager.status().devices.every(d => !d.online), true);
-  await assert.rejects(() => manager.createInvite(), /заблокирован/);
+  assert.equal(activeBlockers.size, 0);
+  await assert.rejects(() => manager.createInvite(), /паузе/);
   manager.resume();
   assert.equal(manager.status().paused, false);
+  assert.equal(activeBlockers.size, 1);
   await waitFor(() => manager.status().devices[0].online && manager.status().devices[1].online);
   assert.equal((await pairedPhones[0].client.request('GET', '/api/status')).status, 200);
+
+  // Disconnecting the last remaining phones stops the sleep blocker.
+  for (const device of [...manager.status().devices]) manager.forgetDevice(device.id);
+  assert.equal(manager.status().count, 0);
+  assert.equal(activeBlockers.size, 0);
 });

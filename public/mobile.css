@@ -27,7 +27,23 @@ html[data-remote-mobile] #contact-merge,
 html[data-remote-mobile] #chat-ai-lock,
 html[data-remote-mobile] .contact-pencil,
 html[data-remote-mobile] #group-off,
-html[data-remote-mobile] .channel-switch {
+html[data-remote-mobile] .channel-switch,
+html[data-remote-mobile] #wa-connect,
+html[data-remote-mobile] #wa-stop,
+html[data-remote-mobile] #wa-import-open,
+html[data-remote-mobile] #email-open,
+html[data-remote-mobile] #email-recover,
+html[data-remote-mobile] #voice-install,
+html[data-remote-mobile] #voice-catalog,
+html[data-remote-mobile] .voice-install-inline,
+html[data-remote-mobile] #license-settings,
+html[data-remote-mobile] #openai-open,
+html[data-remote-mobile] #openai-manage,
+html[data-remote-mobile] #codex-method,
+html[data-remote-mobile] .address-book-actions,
+html[data-remote-mobile] #address-book th:last-child,
+html[data-remote-mobile] #book-rows td:last-child,
+html[data-remote-mobile] .lane-tools {
   display: none !important;
 }
 

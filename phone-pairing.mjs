@@ -31,6 +31,7 @@ export function createPhonePairing({
   renderQrPng = defaultRenderQrPng,
   createSession = createPairingSession,
   createProxy = createRemoteProxy,
+  powerSaveBlocker = null,
   WebSocketImpl,
   ttlMs = QR_TTL_MS,
   pingIntervalMs,
@@ -42,13 +43,26 @@ export function createPhonePairing({
 } = {}) {
   if (!store) throw new Error('PHONE_STORE_REQUIRED');
 
-  let state = { v: 1, pairs: [], events: [] };
+  let state = { v: 1, pairs: [], events: [], preventSleep: false };
   let loaded = false;
   let runtime = null; // { origin, proxySessionToken }
   let paused = false;
   let storageError = null;
   let pendingInvite = null; // { invite, session, expiresAt, qrPng, candidate, timer }
+  let blockerId = null;
   const activePairs = new Map(); // id -> { session, proxy, online, lastSeenAt }
+
+  function syncSleepBlocker() {
+    const shouldBlock = Boolean(powerSaveBlocker && runtime && !paused && state.preventSleep && state.pairs.length > 0);
+    if (shouldBlock && blockerId === null) {
+      blockerId = powerSaveBlocker.start('prevent-app-suspension');
+    } else if (!shouldBlock && blockerId !== null) {
+      try {
+        if (powerSaveBlocker.isStarted?.(blockerId) !== false) powerSaveBlocker.stop(blockerId);
+      } catch { /* Already stopped. */ }
+      blockerId = null;
+    }
+  }
 
   function emitChange() {
     onChange?.(status());
@@ -59,6 +73,7 @@ export function createPhonePairing({
       limit: MAX_PAIRED_DEVICES,
       count: state.pairs.length,
       paused,
+      preventSleep: Boolean(state.preventSleep),
       storageError,
       devices: state.pairs.map(item => {
         const active = activePairs.get(item.id);
@@ -214,6 +229,7 @@ export function createPhonePairing({
         attachSavedPair(pairRecord);
       }
     }
+    syncSleepBlocker();
     emitChange();
     return status();
   }
@@ -222,6 +238,7 @@ export function createPhonePairing({
     closePendingInvite({ reason: 'cancel' });
     stopActivePairs();
     runtime = null;
+    syncSleepBlocker();
     emitChange();
     return status();
   }
@@ -230,6 +247,7 @@ export function createPhonePairing({
     paused = true;
     closePendingInvite({ reason: 'cancel' });
     stopActivePairs();
+    syncSleepBlocker();
     emitChange();
     return status();
   }
@@ -241,6 +259,18 @@ export function createPhonePairing({
         attachSavedPair(pairRecord);
       }
     }
+    syncSleepBlocker();
+    emitChange();
+    return status();
+  }
+
+  function setPreventSleep(enabled) {
+    ensureLoaded();
+    if (typeof enabled !== 'boolean') throw new Error('INVALID_PREVENT_SLEEP');
+    const nextState = { ...state, preventSleep: enabled };
+    state = store.save(nextState);
+    storageError = null;
+    syncSleepBlocker();
     emitChange();
     return status();
   }
@@ -248,9 +278,9 @@ export function createPhonePairing({
   async function createInvite() {
     ensureLoaded();
     if (!runtime) throw new Error('RUNTIME_UNAVAILABLE');
-    if (paused) throw new Error('Экран заблокирован.');
+    if (paused) throw new Error('Связь с телефонами на паузе.');
     if (state.pairs.length >= MAX_PAIRED_DEVICES) {
-      throw new Error('Можно подключить до 3 устройств. Сначала забудьте одно.');
+      throw new Error('Можно подключить до 3 устройств. Сначала отсоедините одно.');
     }
     try {
       store.checkAvailable?.();
@@ -367,7 +397,7 @@ export function createPhonePairing({
     if (paused) {
       closePendingInvite({ reason: 'cancel' });
       emitChange();
-      throw new Error('Экран заблокирован.');
+      throw new Error('Связь с телефонами на паузе.');
     }
     if (now() > entry.expiresAt || entry.invite.state() === 'expired') {
       closePendingInvite({ reason: 'expire', logEvent: true });
@@ -378,7 +408,7 @@ export function createPhonePairing({
       entry.session.reject('LIMIT');
       closePendingInvite({ reason: 'cancel' });
       emitChange();
-      throw new Error('Можно подключить до 3 устройств. Сначала забудьте одно.');
+      throw new Error('Можно подключить до 3 устройств. Сначала отсоедините одно.');
     }
 
     const pairing = entry.session.pairing();
@@ -395,9 +425,11 @@ export function createPhonePairing({
     };
 
     // Persist encrypted pair BEFORE confirming access to the phone.
+    // Auto-enable preventSleep when connecting the first phone.
     let nextState = {
       ...state,
       pairs: [...state.pairs, pairRecord],
+      preventSleep: state.pairs.length === 0 ? true : Boolean(state.preventSleep),
     };
     nextState = store.appendEvent(nextState, { device: finalName, event: 'paired' });
     try {
@@ -442,6 +474,7 @@ export function createPhonePairing({
       active.online = entry.session.isOnline();
       active.lastSeenAt = entry.session.lastSeenAt();
     }
+    syncSleepBlocker();
     emitChange();
     return status();
   }
@@ -470,6 +503,7 @@ export function createPhonePairing({
     );
     state = store.save(nextState);
     storageError = null;
+    syncSleepBlocker();
     emitChange();
     return status();
   }
@@ -479,6 +513,7 @@ export function createPhonePairing({
     stop,
     pause,
     resume,
+    setPreventSleep,
     status,
     createInvite,
     cancelInvite,
