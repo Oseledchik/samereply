@@ -1,0 +1,17 @@
+{
+  "name": "SameReply",
+  "short_name": "SameReply",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f6f8fa",
+  "theme_color": "#13263a",
+  "icons": [
+    {
+      "src": "./samereply.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}

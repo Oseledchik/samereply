@@ -28,7 +28,9 @@ const npm = (cwd,...args) => execFileSync('npm',[...args,'--ignore-scripts','--n
 try {
   // Copy only tracked runtime sources, never the developer's profile or Mac dependencies.
   const files = git('ls-files','-z','--',':(top,glob)*.mjs',':(exclude,glob)*.test.mjs','desktop-preload.cjs',
-    'package.json','package-lock.json','voice.py','agent','public','LICENSE','THIRD_PARTY_NOTICES.md','README.md').split('\0').filter(Boolean);
+    'package.json','package-lock.json','voice.py','agent','public','LICENSE','THIRD_PARTY_NOTICES.md','README.md',
+    'remote/allowlist.mjs','remote/encoding.mjs','remote/invite.mjs','remote/pairing-session.mjs',
+    'remote/protocol.mjs','remote/proxy.mjs','remote/transport.mjs').split('\0').filter(Boolean);
   let sourceRevision = revision;
   if (stable) {
     const archive = join(scratch,'runtime.tar');

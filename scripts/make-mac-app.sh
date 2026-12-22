@@ -81,6 +81,10 @@ mkdir "$runtime"
   for source in ./*.mjs; do
     if [[ "$source" != *.test.mjs ]]; then cp "$source" "$runtime/"; fi
   done
+  mkdir "$runtime/remote"
+  for source in allowlist.mjs encoding.mjs invite.mjs pairing-session.mjs protocol.mjs proxy.mjs transport.mjs; do
+    cp "remote/$source" "$runtime/remote/"
+  done
   ditto public "$runtime/public"
   ditto agent "$runtime/agent"
 )

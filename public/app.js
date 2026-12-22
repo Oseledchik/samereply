@@ -19,17 +19,105 @@ const outcomes = { get completed() { return t('Завершено'); }, get canc
 const defaultLaneLabels = { new:'Новые', active:'В работе', done:'На проверке' };
 const laneLabel = lane => lane && (defaultLaneLabels[lane.id] === lane.name ? t(lane.name) : lane.name);
 const updateStaticText = bindStaticText(document);
+const remoteMobile = document.documentElement.hasAttribute('data-remote-mobile');
 try { setLanguage(localStorage.getItem('dialog.interface-language')); } catch { /* The stored profile takes priority. */ }
 updateStaticText();
 const board = $('board'), chat = $('chat'), messages = $('messages'), textBox = $('compose-text');
 const translationBox = $('compose-translation');
+let mobileSide = 0;
+const mobileHintKey = 'samereply.mobile-swipe-hint';
+const mobileLangCodes = {
+  ru:'RUS', es:'ESP', en:'ENG', pt:'POR', fr:'FRA', de:'DEU', it:'ITA', nl:'NLD', ca:'CAT', eu:'EUS', gl:'GLG',
+  sv:'SWE', no:'NOR', da:'DAN', fi:'FIN', is:'ISL', el:'ELL', pl:'POL', cs:'CES', sk:'SLK', sl:'SLV', hr:'HRV',
+  sr:'SRP', bs:'BOS', ro:'RON', hu:'HUN', bg:'BUL', uk:'UKR', be:'BEL', lt:'LIT', lv:'LAV', et:'EST', tr:'TUR',
+  ar:'ARA', he:'HEB', fa:'FAS', ur:'URD', hi:'HIN', bn:'BEN', pa:'PAN', gu:'GUJ', ta:'TAM', te:'TEL', kn:'KAN',
+  ml:'MAL', mr:'MAR', ne:'NEP', si:'SIN', th:'THA', vi:'VIE', id:'IND', ms:'MSA', tl:'TGL', zh:'ZHO', ja:'JPN',
+  ko:'KOR', sw:'SWA', af:'AFR', am:'AMH', ka:'KAT', hy:'HYE',
+};
+const mobileLangCode = code => mobileLangCodes[code] || (code ? code.slice(0,3).toUpperCase() : 'AUTO');
+function updateMobileLangBadges() {
+  if (!remoteMobile) return;
+  for (const id of ['left-lang','right-lang']) {
+    const badge = $(id + '-code');
+    if (badge) badge.textContent = mobileLangCode($(id).value);
+  }
+}
+function readMobileHintCount() {
+  try { return Number(localStorage.getItem(mobileHintKey) || 0); } catch { return 2; }
+}
+function saveMobileHintCount(value) {
+  try { localStorage.setItem(mobileHintKey, String(value)); } catch { /* Optional hint state. */ }
+}
+function updateMobileSideToggle() {
+  if (!remoteMobile) return;
+  const btn = $('mobile-side-toggle');
+  if (!btn || !activeContact) { if (btn) btn.hidden = true; return; }
+  const targetCode = mobileSide === 0 ? activeContact.right_lang : activeContact.left_lang;
+  const targetName = targetCode ? languageName(targetCode) : t('Язык собеседника');
+  $('mobile-side-label').textContent = targetName;
+  btn.querySelector('.mobile-side-arrow').textContent = mobileSide === 0 ? '→' : '←';
+  btn.dataset.side = String(mobileSide);
+  const aria = t(mobileSide === 0 ? 'Показать переписку на языке: {0}' : 'Вернуться к переписке на языке: {0}', targetName);
+  btn.setAttribute('aria-label', aria);
+  btn.title = aria;
+  btn.hidden = false;
+}
+if (remoteMobile) {
+  document.addEventListener('gesturestart', event => event.preventDefault(), { passive: false });
+  document.addEventListener('gesturechange', event => event.preventDefault(), { passive: false });
+  document.addEventListener('touchmove', event => {
+    if (event.touches.length > 1) event.preventDefault();
+  }, { passive: false });
+  const composeEl = $('composer').closest('.compose');
+  const toolbarEl = $('composer').querySelector('.compose-toolbar');
+  const mobileLangRow = el('div', null, 'mobile-lang-row');
+  const langArrow = el('span', '→', 'mobile-lang-arrow');
+  langArrow.setAttribute('aria-hidden', 'true');
+  const mineLangLabel = $('left-lang').closest('.chat-language');
+  const theirsLangLabel = $('right-lang').closest('.chat-language');
+  for (const [label, id] of [[mineLangLabel,'left-lang'],[theirsLangLabel,'right-lang']]) {
+    const chip = el('span', null, 'mobile-lang-chip');
+    const badge = el('span', mobileLangCode($(id).value), 'mobile-lang-code');
+    badge.id = id + '-code';
+    badge.setAttribute('aria-hidden', 'true');
+    const caret = el('span', '▾', 'mobile-lang-caret');
+    caret.setAttribute('aria-hidden', 'true');
+    chip.append(badge, caret);
+    label.append(chip);
+  }
+  const hint = $('reply-language-hint');
+  composeEl.append(hint);
+  mobileLangRow.append(mineLangLabel, langArrow, theirsLangLabel);
+  toolbarEl.insertBefore(mobileLangRow, $('create-draft'));
+  const sideBtn = $('mobile-side-toggle');
+  sideBtn.onclick = () => {
+    delete sideBtn.dataset.hint;
+    saveMobileHintCount(2);
+    const width = messages.clientWidth;
+    if (width > 0) messages.scrollTo({ left: mobileSide === 0 ? width : 0, behavior: 'smooth' });
+  };
+  messages.addEventListener('scroll', () => {
+    const width = messages.clientWidth;
+    if (!width) return;
+    const next = messages.scrollLeft > width * 0.45 ? 1 : 0;
+    if (next === mobileSide) return;
+    mobileSide = next;
+    if (next === 1) {
+      delete sideBtn.dataset.hint;
+      saveMobileHintCount(2);
+    }
+    updateMobileSideToggle();
+  }, { passive: true });
+}
 let lastComposeBox = textBox;
 for (const field of [textBox,translationBox]) field.onfocus = () => { lastComposeBox = field; };
 const chatFiles = $('chat-files');
 chatFiles.addEventListener('toggle', () => { if (chatFiles.open && reading?.lazyFiles) void refreshChat(); });
 const emojiPicker = $('emoji-picker'), emojiToggle = $('compose-emoji');
 const mic = $('compose-mic'), dictationStatus = $('dictation-status');
-const canRecord = !!(navigator.mediaDevices?.getUserMedia && window.MediaRecorder);
+const canRecord = !!(navigator.mediaDevices?.getUserMedia && (window.MediaRecorder || window.AudioContext));
+const canPlayOggOpus = !!document.createElement('audio').canPlayType('audio/ogg; codecs=opus');
+const playableAudioUrl = url => (canPlayOggOpus ? url : `${url}?format=wav`);
 let dictation, voiceReady = false;
 let playingVoice;
 const chatDock = $('chat-dock'), chatHome = chat.parentElement;
@@ -696,6 +784,8 @@ languageForm.onsubmit = async e => {
 dialogButton('settings-open', 'settings', () => {
   const error = formError(settings);
   void refreshStatus();
+  void refreshPhonePairing();
+  void refreshLoginItem();
   void api('/languages').then(prefs => {
     if (settings.open && !languageDialog.open) setLanguageForm(prefs);
   }).catch(failure => showError(failure, error));
@@ -976,6 +1066,282 @@ if (desktop) {
     }, settings.querySelector('.form-error'));
   }
 }
+const phoneErrorCodes = {
+  RUNTIME_UNAVAILABLE:'Не удалось создать приглашение. Попробуй ещё раз.',
+  NO_PENDING_CANDIDATE:'Срок приглашения истёк.',
+  PAIRING_NOT_READY:'Не удалось создать приглашение. Попробуй ещё раз.',
+  LIMIT_REACHED:'Можно подключить до 3 устройств. Сначала забудьте одно.',
+  PHONE_STORE_INVALID:'Не удалось сохранить состояние телефона.',
+};
+const phoneEventLabels = {
+  paired:'Сопряжение подтверждено',
+  connected:'Подключение к каналу',
+  disconnected:'Связь прервана',
+  revoked:'Устройство забыто',
+  rejected:'Запрос отклонён',
+  expired:'Приглашение истекло',
+};
+const phonePairingDialog = $('phone-pairing-dialog');
+const phoneForgetDialog = $('phone-forget-dialog');
+const phoneEventsDialog = $('phone-events-dialog');
+const launchCheckbox = $('launch-at-login');
+let phoneState = null, phoneQrTimer, phoneCandidateKey = null, phoneClosingInternally = false, forgetTarget = null;
+let launchState = null;
+function formatPhoneError(error) {
+  const code = localizedError(error?.message);
+  return phoneErrorCodes[code] ? new Error(t(phoneErrorCodes[code])) : error;
+}
+function deviceTypeLabel(type) {
+  if (type === 'iphone') return 'iPhone';
+  if (type === 'android') return 'Android';
+  return t('Телефон');
+}
+function formatVerifyCode(code) {
+  return String(code || '').replace(/^(\d{3})(\d{3})$/, '$1 $2');
+}
+function stopPhoneTimer() {
+  clearInterval(phoneQrTimer);
+  phoneQrTimer = undefined;
+}
+function closePhonePairingInternally() {
+  if (!phonePairingDialog.open) return;
+  phoneClosingInternally = true;
+  phonePairingDialog.close();
+}
+function renderPhoneEvents() {
+  const events = [...(phoneState?.events || [])].reverse();
+  const list = $('phone-events-list');
+  list.hidden = !events.length;
+  $('phone-events-empty').hidden = !!events.length;
+  list.replaceChildren(...events.map(entry => {
+    const item = el('li', null, 'phone-event-row');
+    const when = el('time', new Date(entry.at).toLocaleString(getLocale()));
+    when.dateTime = entry.at;
+    item.append(el('strong', entry.device), when, el('span', t(phoneEventLabels[entry.event] || entry.event)));
+    return item;
+  }));
+}
+function showPhoneExpired() {
+  stopPhoneTimer();
+  phoneCandidateKey = null;
+  $('phone-qr').removeAttribute('src');
+  $('phone-qr-view').hidden = true;
+  $('phone-candidate-view').hidden = true;
+  $('phone-expired-note').hidden = false;
+  $('phone-new-qr').hidden = false;
+  $('phone-cancel').hidden = false;
+  $('phone-cancel').textContent = t('Закрыть');
+  $('phone-reject').hidden = true;
+  $('phone-approve').hidden = true;
+}
+function updatePhoneTimer(expiresAt) {
+  const remaining = Math.max(0, Math.ceil((expiresAt - Date.now()) / 1000));
+  if (remaining <= 0) {
+    showPhoneExpired();
+    return;
+  }
+  const mm = String(Math.floor(remaining / 60)).padStart(2, '0');
+  const ss = String(remaining % 60).padStart(2, '0');
+  $('phone-qr-timer').textContent = t('Приглашение действует {0}', `${mm}:${ss}`);
+}
+function renderPhonePairingDialog(status) {
+  if (!phonePairingDialog.open) return;
+  if (status.paused) {
+    closePhonePairingInternally();
+    return;
+  }
+  const invite = status.invite;
+  if (!invite) {
+    showPhoneExpired();
+    return;
+  }
+  $('phone-expired-note').hidden = true;
+  $('phone-cancel').textContent = t('Отмена');
+  if (invite.state === 'candidate' && invite.candidate) {
+    stopPhoneTimer();
+    $('phone-qr').removeAttribute('src');
+    $('phone-qr-view').hidden = true;
+    $('phone-candidate-view').hidden = false;
+    $('phone-new-qr').hidden = true;
+    $('phone-cancel').hidden = true;
+    $('phone-reject').hidden = false;
+    $('phone-approve').hidden = false;
+    $('phone-candidate-type').textContent = deviceTypeLabel(invite.candidate.deviceType);
+    $('phone-verify-code').textContent = formatVerifyCode(invite.candidate.code);
+    const key = `${invite.expiresAt}:${invite.candidate.code}`;
+    if (phoneCandidateKey !== key) {
+      phoneCandidateKey = key;
+      $('phone-device-name').value = invite.candidate.deviceName || '';
+      $('phone-pairing-title').focus();
+    }
+    return;
+  }
+  phoneCandidateKey = null;
+  $('phone-candidate-view').hidden = true;
+  $('phone-qr-view').hidden = false;
+  $('phone-new-qr').hidden = false;
+  $('phone-cancel').hidden = false;
+  $('phone-reject').hidden = true;
+  $('phone-approve').hidden = true;
+  if (invite.qrPng && $('phone-qr').getAttribute('src') !== invite.qrPng) $('phone-qr').src = invite.qrPng;
+  else if (!invite.qrPng) $('phone-qr').removeAttribute('src');
+  stopPhoneTimer();
+  updatePhoneTimer(invite.expiresAt);
+  phoneQrTimer = setInterval(() => updatePhoneTimer(invite.expiresAt), 1000);
+}
+function renderPhonePairing(status = phoneState) {
+  if (!status || !desktop?.phonePairingStatus) return;
+  phoneState = status;
+  $('phone-settings').hidden = false;
+  $('phone-count').textContent = t('{0} из {1}', status.count, status.limit);
+  $('phone-paused').hidden = !status.paused;
+  const storageError = $('phone-storage-error');
+  storageError.textContent = status.storageError ? localizedError(status.storageError) : '';
+  storageError.hidden = !status.storageError;
+  const list = $('phone-devices');
+  list.hidden = !status.devices.length;
+  $('phone-empty').hidden = !!status.devices.length;
+  const deviceSignature = JSON.stringify([getLanguage(), status.devices.map(d => [d.id, d.name, Boolean(d.online)])]);
+  if (list.dataset.signature !== deviceSignature) {
+    list.dataset.signature = deviceSignature;
+    list.replaceChildren(...status.devices.map(device => {
+      const item = el('li', null, 'phone-device-row');
+      const info = el('div', null, 'phone-device-info');
+      const state = el('span', device.online ? t('На связи сейчас') : t('Сопряжено, сейчас нет связи'), 'phone-device-status');
+      state.dataset.online = String(Boolean(device.online));
+      info.append(el('strong', device.name), state);
+      const forget = button(t('Забыть устройство'), () => {
+        forgetTarget = { id:device.id, name:device.name };
+        $('phone-forget-description').textContent = t('«{0}» потеряет доступ к SameReply на этом компьютере. Чтобы подключить телефон снова, понадобится новый QR.', device.name);
+        formError(phoneForgetDialog);
+        phoneForgetDialog.showModal();
+      });
+      forget.setAttribute('aria-label', `${t('Забыть устройство')}: ${device.name}`);
+      item.append(info, forget);
+      return item;
+    }));
+  }
+  const limitReached = status.count >= status.limit;
+  $('phone-limit-note').hidden = !limitReached;
+  const connect = $('phone-connect');
+  connect.disabled = limitReached || Boolean(status.paused);
+  if (limitReached) connect.setAttribute('aria-describedby', 'phone-limit-note');
+  else if (status.paused) connect.setAttribute('aria-describedby', 'phone-paused');
+  else connect.removeAttribute('aria-describedby');
+  if (phoneEventsDialog.open) renderPhoneEvents();
+  if (phoneForgetDialog.open && forgetTarget && !status.devices.some(d => d.id === forgetTarget.id)) phoneForgetDialog.close();
+  renderPhonePairingDialog(status);
+}
+async function refreshPhonePairing() {
+  if (!desktop?.phonePairingStatus) return;
+  try { renderPhonePairing(await desktop.phonePairingStatus()); }
+  catch (error) { showError(formatPhoneError(error), settings.open ? formError(settings) : $('notice')); }
+}
+function renderLoginItem(state = launchState) {
+  if (!state || !desktop?.loginItemGet) return;
+  launchState = state;
+  $('startup-settings').hidden = false;
+  launchCheckbox.checked = Boolean(state.enabled);
+  launchCheckbox.disabled = !state.supported;
+  const statusEl = $('launch-status');
+  const key = {
+    'requires-approval':'Требуется разрешение в настройках системы.',
+    unavailable:'Автозапуск недоступен в этой сборке.',
+    enabled:'Автозапуск включён.',
+    disabled:'Автозапуск выключен.',
+  }[state.status] || 'Автозапуск недоступен в этой сборке.';
+  statusEl.textContent = t(key);
+  statusEl.dataset.state = state.status || 'unavailable';
+  statusEl.hidden = false;
+}
+async function refreshLoginItem() {
+  if (!desktop?.loginItemGet) return;
+  try { renderLoginItem(await desktop.loginItemGet()); }
+  catch (error) { showError(error, settings.open ? formError(settings) : $('notice')); }
+}
+if (desktop?.phonePairingStatus) {
+  desktop.onPhonePairingChanged?.(status => renderPhonePairing(status));
+  desktop.onWindowHidden?.(() => {
+    if (phonePairingDialog.open) phonePairingDialog.close();
+  });
+  $('phone-connect').onclick = e => void execute(e.currentTarget, async () => {
+    try {
+      const next = await desktop.phonePairingCreateInvite();
+      formError(phonePairingDialog);
+      if (!phonePairingDialog.open) phonePairingDialog.showModal();
+      renderPhonePairing(next);
+      $('phone-pairing-title').focus();
+    } catch (error) { throw formatPhoneError(error); }
+  }, formError(settings));
+  $('phone-new-qr').onclick = e => void execute(e.currentTarget, async () => {
+    formError(phonePairingDialog);
+    try {
+      const next = await desktop.phonePairingCreateInvite();
+      renderPhonePairing(next);
+    } catch (error) { throw formatPhoneError(error); }
+  }, formError(phonePairingDialog));
+  $('phone-approve').onclick = e => void execute(e.currentTarget, async () => {
+    try {
+      const next = await desktop.phonePairingApprove($('phone-device-name').value);
+      closePhonePairingInternally();
+      renderPhonePairing(next);
+    } catch (error) {
+      await refreshPhonePairing();
+      throw formatPhoneError(error);
+    }
+  }, formError(phonePairingDialog));
+  $('phone-reject').onclick = e => void execute(e.currentTarget, async () => {
+    try {
+      const next = await desktop.phonePairingReject();
+      closePhonePairingInternally();
+      renderPhonePairing(next);
+    } catch (error) { throw formatPhoneError(error); }
+  }, formError(phonePairingDialog));
+  phonePairingDialog.addEventListener('close', () => {
+    stopPhoneTimer();
+    $('phone-qr').removeAttribute('src');
+    const wasInternal = phoneClosingInternally;
+    phoneClosingInternally = false;
+    const activeState = phoneState?.invite?.state;
+    phoneCandidateKey = null;
+    if (wasInternal) return;
+    if (activeState === 'candidate') {
+      void desktop.phonePairingReject().then(renderPhonePairing).catch(error => showError(formatPhoneError(error), formError(settings)));
+    } else if (activeState === 'waiting') {
+      void desktop.phonePairingCancelInvite().then(renderPhonePairing).catch(error => showError(formatPhoneError(error), formError(settings)));
+    }
+  });
+  $('phone-forget-confirm').onclick = e => void execute(e.currentTarget, async () => {
+    if (!forgetTarget) return;
+    try {
+      const next = await desktop.phonePairingForget(forgetTarget.id);
+      phoneForgetDialog.close();
+      renderPhonePairing(next);
+    } catch (error) { throw formatPhoneError(error); }
+  }, formError(phoneForgetDialog));
+  phoneForgetDialog.addEventListener('close', () => { forgetTarget = null; });
+  $('phone-events-open').onclick = () => {
+    renderPhoneEvents();
+    phoneEventsDialog.showModal();
+  };
+  void refreshPhonePairing();
+}
+if (desktop?.loginItemGet && desktop?.loginItemSet) {
+  launchCheckbox.onchange = async () => {
+    const desired = launchCheckbox.checked;
+    launchCheckbox.disabled = true;
+    const errorTarget = formError(settings);
+    try {
+      renderLoginItem(await desktop.loginItemSet(desired));
+    } catch (error) {
+      showError(error, errorTarget);
+      await refreshLoginItem();
+    } finally {
+      launchCheckbox.disabled = !launchState?.supported;
+    }
+  };
+  void refreshLoginItem();
+}
 let statusVersion = 0, aiState, aiMode = 'chatgpt', modelVersion = 0, aiStep = 0, aiChoices = [], aiCheck;
 const namesFor = kind => Object.fromEntries(Object.entries(providers).filter(([,p]) => p.kind === kind).map(([id,p]) => [id,p.name]));
 const agentNames = namesFor('cli'), keyNames = namesFor('key');
@@ -1172,7 +1538,8 @@ async function refreshStatus() {
     const provider = isCliLogin(aiState?.mode) ? agentNames[aiState.mode] : isKeyMode(aiState?.mode) ? `${keyNames[aiState.mode]} API` : 'ChatGPT';
     const model = (aiState?.name || aiState?.model || '').replace(/^Gemini 4 (Hydrogen|Neon|Carbon)$/i,'$1');
     const effort = effortLabel(aiState?.effort || '').replace(/ \([^)]+\)$/,'');
-    $('translator-badge').textContent = reconnect ? t('Войти в ChatGPT снова') : ready ? `${model} · ${effort}` : 'Codex';
+    const summary = [model, effort].filter(Boolean).join(' · ');
+    $('translator-badge').textContent = reconnect ? t('Войти в ChatGPT снова') : ready ? (summary || provider) : 'Codex';
     const details = reconnect ? localizedError(reconnect) : ready ? `${provider} · ${currentModel}` : t('Переводчик · Codex');
     $('translator-indicator').title = details;
     $('translator-indicator').setAttribute('aria-label',reconnect ? t('Войти в ChatGPT снова') : details);
@@ -1850,6 +2217,16 @@ async function openChat(id) {
   chat.inert = inline;
   active = id;
   activeContact = undefined;
+  if (remoteMobile) {
+    mobileSide = 0;
+    messages.scrollLeft = 0;
+    const sideBtn = $('mobile-side-toggle');
+    const seen = readMobileHintCount();
+    if (seen < 2) {
+      sideBtn.dataset.hint = 'true';
+      saveMobileHintCount(seen + 1);
+    } else delete sideBtn.dataset.hint;
+  }
   reading = { contact:id, opening:true };
   messages.replaceChildren();
   chatFiles.open = false;
@@ -1926,6 +2303,7 @@ for (const [id, prop] of [['chat-name','name'], ['move','lane'], ['left-lang','l
       micError();
     }
     const changes = { [prop]: prop === 'channel_pin' ? value || null : value };
+    if (prop.endsWith('_lang')) updateMobileLangBadges();
     if (prop.endsWith('_lang') || prop === 'channel_pin') changedComposition(composition(),prop === 'channel_pin');
     await execute(ctrl, () => id === 'move' && Object.hasOwn(outcomes,value) ? moveOut(activeContact, value) : api(`/contacts/${opened}`, changes));
     if (active === opened) await refreshChat();
@@ -2251,7 +2629,7 @@ function showComposePreview() {
   translationBox.readOnly = !ready || panel.hidden || !!activeContact?.closed || inactiveGroup(activeContact);
   const rightText = preview ? state.previewEdit ?? preview.right_text : '';
   if (translationBox.value !== rightText) translationBox.value = rightText;
-  const status = blankEdit ? t('Перевод пуст') : preview && ready ? t('Готово к отправке') : '';
+  const status = blankEdit ? t('Перевод пуст') : !remoteMobile && preview && ready ? t('Готово к отправке') : '';
   if ($('compose-preview-status').textContent !== status) $('compose-preview-status').textContent = status;
   const list = $('compose-preview-files');
   if (list.preview === preview) return;
@@ -2523,12 +2901,13 @@ mic.onclick = async () => {
       const bar = wave.firstChild;
       bar.style.height = Math.max(2,Math.round(level*26)) + 'px';
       wave.append(bar);
-    });
+    },{ forVoiceNote:voice });
     if (!current()) return;
     if (voice) {
       if (micRoute() !== 'whatsapp' || hasComposeContent(state)) throw new Error(t('Голосовое можно отправить только отдельно в WhatsApp.'));
       state.voice = true;
-      state.files = [new File([blob],'Voice.webm',{type:blob.type})];
+      const recordedName = blob.type.includes('ogg') ? 'Voice.ogg' : 'Voice.webm';
+      state.files = [new File([blob],recordedName,{type:blob.type})];
       state.text = textBox.value = '';
       changedComposition(state);
       await autosaveDraft(state,opened);
@@ -2663,6 +3042,7 @@ messages.addEventListener('play', ({ target }) => {
 }, true);
 
 function voicePlayer(url, previous) {
+  const playbackUrl = playableAudioUrl(url);
   const existing = previous?.querySelector('.voice-player');
   if (existing?.dataset.source === url && existing.dataset.language === getLanguage()) return existing;
   const player = el('div', null, 'voice-player');
@@ -2670,7 +3050,7 @@ function voicePlayer(url, previous) {
   player.dataset.language = getLanguage();
   const audio = el('audio');
   audio.preload = 'none';
-  audio.src = url;
+  audio.src = playbackUrl;
   audio.hidden = true;
   const failed = el('small', t('Не удалось воспроизвести аудио.'), 'voice-error');
   failed.setAttribute('role','status');
@@ -2750,6 +3130,25 @@ function messageRow(row, reply, previous) {
       original.append(footer);
     } else original.append(time);
   }
+  function appendMobileMeta(target) {
+    if (!remoteMobile || !target) return;
+    const time = timeTag(row.created, messageClock(row.created), 'message-time');
+    time.title = `${via} · ${time.title}`;
+    if (outgoing) {
+      const footer = el('div', null, 'message-footer message-footer-out mobile-meta');
+      const mark = deliveryMark(row.state);
+      footer.append(time);
+      if (mark) footer.append(mark);
+      target.append(footer);
+    } else if (!activeContact?.closed && !inactiveGroup(activeContact)) {
+      const footer = el('div', null, 'message-footer mobile-meta');
+      footer.append(button(t('Ответить'), () => selectReply(row), 'reply-link'), time);
+      target.append(footer);
+    } else {
+      time.classList.add('mobile-meta');
+      target.append(time);
+    }
+  }
   if (row.voice_state) {
     const [originalText, translatedText] = outgoing ? [row.left_text, row.right_text] : [row.right_text, row.left_text];
     const original = bubble(outgoing ? left : right, originalText);
@@ -2757,7 +3156,7 @@ function messageRow(row, reply, previous) {
       const url = fileUrl(row.contact, row.files[0]);
       original.classList.add('voice-bubble');
       original.prepend(voicePlayer(url, previous));
-      original.append(newTabLink(t('Открыть аудио'), url, 'attachment-link voice-open'));
+      original.append(newTabLink(t('Открыть аудио'), playableAudioUrl(url), 'attachment-link voice-open'));
     }
     const voiceError = row.voice_state === 'recognize_error', translateError = !activeContact.ai_locked && row.voice_state === 'translate_error';
     const detail = ({ recognizing:t('Распознаём речь…'), recognize_error:t('Не удалось распознать речь.'),
@@ -2786,6 +3185,18 @@ function messageRow(row, reply, previous) {
         e => void execute(e.currentTarget, () => api(`/messages/${row.id}/retry-voice`, {}))));
     }
     finishOriginal(original);
+    if (remoteMobile && !outgoing) {
+      if (translated) {
+        const playerNode = original.querySelector('.voice-player');
+        if (playerNode) {
+          translated.classList.add('voice-bubble');
+          translated.prepend(playerNode);
+        }
+        appendMobileMeta(translated);
+      } else {
+        node.dataset.leftOnly = 'right';
+      }
+    }
     return node;
   }
   const showLeft = outgoing || row.left_text || !activeContact.ai_locked && ['translating','translate_error'].includes(row.state);
@@ -2822,6 +3233,14 @@ function messageRow(row, reply, previous) {
     attachments(b);
   } else if (a) attachments(a);
   finishOriginal(original);
+  if (remoteMobile) {
+    if (a && original !== a) {
+      if (row.files?.length || row.missing_files) attachments(a);
+      appendMobileMeta(a);
+    } else if (!a && original) {
+      node.dataset.leftOnly = 'right';
+    }
+  }
   return node;
 }
 function dayDivider(key, timestamp) {
@@ -3075,7 +3494,7 @@ async function refreshChat(forceScroll = false, direction = '') {
     $('move').setAttribute('aria-label',$('move').title);
     $('chat-delete').hidden = !!c.group_jid;
     $('group-off').hidden = !c.group_jid || inactiveGroup(c);
-    $('chat-name').readOnly = !!reviewDemo || !!c.closed || inactiveGroup(c);
+    $('chat-name').readOnly = remoteMobile || !!reviewDemo || !!c.closed || inactiveGroup(c);
     for (const id of ['move','left-lang','right-lang']) $(id).disabled = !!c.closed || inactiveGroup(c) || !!reviewDemo && (!reviewDemo.practice || id === 'move');
     updateReplyPanel(composition());
     composer.closest('.compose').hidden = !!c.closed || inactiveGroup(c);
@@ -3084,6 +3503,8 @@ async function refreshChat(forceScroll = false, direction = '') {
     for (const [id, value] of [['left-lang',c.left_lang], ['right-lang',c.right_lang]]) {
       $(id).dataset.saved = $(id).value = value;
     }
+    updateMobileLangBadges();
+    updateMobileSideToggle();
     const follow = forceScroll || messages.scrollHeight - messages.scrollTop - messages.clientHeight < 55;
     const old = new Map([...messages.children].map(n => [n.dataset.id,n]));
     let position = messages.firstElementChild;
@@ -3332,6 +3753,9 @@ function applyInterface(locale) {
   showComposePreview();
   updateView();
   updateVisibleTimes();
+  updateMobileSideToggle();
+  if (desktop?.phonePairingStatus) renderPhonePairing();
+  if (desktop?.loginItemGet) renderLoginItem();
   void refreshBoard();
   void refreshChat();
   void refreshStatus();

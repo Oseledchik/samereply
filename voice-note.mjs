@@ -70,7 +70,27 @@ function page(packet, index, position, flags) {
   return out;
 }
 
+export function validateOggOpus(bytes) {
+  if (!Buffer.isBuffer(bytes) || bytes.length < 64 || bytes.length > 10 * 1024 * 1024) invalid();
+  if (bytes.toString('ascii', 0, 4) !== 'OggS' || !bytes.subarray(4, 128).includes('OpusHead')) invalid();
+  const segments = bytes[26];
+  const headOffset = 27 + segments;
+  if (headOffset + 19 > bytes.length) invalid();
+  const head = bytes.subarray(headOffset, headOffset + 19);
+  if (head.toString('ascii', 0, 8) !== 'OpusHead' || ![1, 2].includes(head[9]) || head[18] !== 0) invalid();
+  // Verify the Ogg stream contains an OpusTags header page as well.
+  const page2Offset = headOffset + [...bytes.subarray(27, headOffset)].reduce((sum, n) => sum + n, 0);
+  if (page2Offset + 27 >= bytes.length || bytes.toString('ascii', page2Offset, page2Offset + 4) !== 'OggS') invalid();
+  const page2Segments = bytes[page2Offset + 26];
+  const tagsOffset = page2Offset + 27 + page2Segments;
+  if (tagsOffset + 8 > bytes.length || bytes.toString('ascii', tagsOffset, tagsOffset + 8) !== 'OpusTags') invalid();
+  return { content: bytes, name: 'Voice.ogg', mime: 'audio/ogg' };
+}
+
 export function voiceNote(bytes) {
+  if (Buffer.isBuffer(bytes) && bytes.length >= 4 && bytes.toString('ascii', 0, 4) === 'OggS') {
+    return validateOggOpus(bytes);
+  }
   const { header, packets } = opusPackets(bytes);
   const tags = Buffer.alloc(16);
   tags.write('OpusTags');

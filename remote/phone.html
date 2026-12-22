@@ -1,0 +1,277 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#101927">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="SameReply">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black">
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="icon" type="image/svg+xml" href="./samereply.svg">
+  <link rel="apple-touch-icon" href="./samereply.svg">
+  <title>SameReply</title>
+  <style>
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      height: 100%;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      background: #0b121e;
+      color: #e8eff6;
+    }
+    body[data-mode="app"] {
+      overflow: hidden;
+    }
+    #setup-screen {
+      max-width: 520px;
+      margin: 0 auto;
+      padding: max(20px, env(safe-area-inset-top)) 16px max(24px, env(safe-area-inset-bottom));
+    }
+    h1 { font-size: 22px; margin: 0 0 12px; color: #a6e6cd; }
+    #status {
+      font-size: 20px;
+      font-weight: 700;
+      padding: 14px 16px;
+      margin: 0 0 14px;
+      border: 1px solid #304154;
+      border-radius: 10px;
+      background: #101927;
+      color: #e8eff6;
+    }
+    button {
+      display: block;
+      width: 100%;
+      min-height: 50px;
+      font-size: 17px;
+      font-weight: 600;
+      margin: 0 0 10px;
+      padding: 12px 16px;
+      border-radius: 10px;
+      border: 1px solid #217aa5;
+      background: #136087;
+      color: #f1f8ff;
+    }
+    button.secondary {
+      border-color: #304154;
+      background: #15212f;
+      color: #e8eff6;
+    }
+    button.danger {
+      border-color: #70404e;
+      background: #301e2b;
+      color: #ff9aaa;
+    }
+    button:disabled { opacity: 0.45; }
+    label { display: block; margin-bottom: 6px; font-size: 15px; color: #9baec0; }
+    textarea {
+      width: 100%;
+      font-size: 16px;
+      padding: 10px;
+      margin-bottom: 8px;
+      border: 1px solid #304154;
+      border-radius: 8px;
+      background: #101927;
+      color: #e8eff6;
+    }
+    .hint {
+      margin: 0 0 12px;
+      font-size: 15px;
+      color: #ff9aaa;
+    }
+    .note {
+      margin: 0 0 12px;
+      font-size: 15px;
+      line-height: 1.4;
+      color: #9baec0;
+    }
+    #scanner-panel {
+      margin: 0 0 14px;
+      padding: 12px;
+      border: 1px solid #304154;
+      border-radius: 10px;
+      background: #101927;
+    }
+    #scanner-video {
+      display: block;
+      width: 100%;
+      max-height: 55dvh;
+      object-fit: cover;
+      border-radius: 8px;
+      background: #000;
+      margin-bottom: 10px;
+    }
+    #verify-section {
+      margin: 0 0 14px;
+      padding: 16px;
+      border: 1px solid #304154;
+      border-radius: 10px;
+      background: #101927;
+      text-align: center;
+    }
+    #verify-code {
+      font: 700 34px/1.15 ui-monospace, SFMono-Regular, Menlo, monospace;
+      letter-spacing: 0.14em;
+      font-variant-numeric: tabular-nums;
+      padding: 12px 16px;
+      margin: 10px 0 12px;
+      border: 1px solid #304154;
+      border-radius: 8px;
+      background: #0b121e;
+      color: #65cda6;
+    }
+    #output {
+      white-space: pre-wrap;
+      word-break: break-word;
+      font-size: 14px;
+      padding: 12px;
+      border-radius: 8px;
+      background: #101927;
+      border: 1px solid #304154;
+      color: #e8eff6;
+      margin: 8px 0 0;
+    }
+    #app-shell {
+      display: flex;
+      flex-direction: column;
+      height: 100dvh;
+      width: 100%;
+      background: #0b121e;
+    }
+    #app-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: calc(env(safe-area-inset-top) + 12px) 10px 7px;
+      background: #101927;
+      border-bottom: 1px solid #243344;
+      font-size: 12px;
+      color: #c5d3e0;
+      flex: none;
+    }
+    .bar-status {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .bar-actions {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex: none;
+    }
+    #app-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: #e7bd76;
+      flex: none;
+    }
+    #app-dot[data-online="true"] { background: #4ade80; }
+    #app-reload,
+    #app-unlink {
+      width: auto;
+      min-height: 26px;
+      margin: 0;
+      padding: 3px 9px;
+      font-size: 12px;
+      border-radius: 6px;
+      flex: none;
+    }
+    #app-reload {
+      min-width: 30px;
+      padding: 3px 7px;
+      font-size: 14px;
+      line-height: 1;
+    }
+    #app-frame {
+      flex: 1;
+      width: 100%;
+      border: 0;
+      background: #0b121e;
+    }
+    dialog {
+      width: min(360px, calc(100% - 24px));
+      padding: 18px;
+      border: 1px solid #3b5368;
+      border-radius: 12px;
+      background: #101927;
+      color: #e8eff6;
+    }
+    dialog::backdrop { background: rgba(5, 10, 18, 0.72); }
+    dialog h2 { margin: 0 0 8px; font-size: 18px; }
+    dialog p { margin: 0 0 14px; font-size: 14px; color: #9baec0; }
+    .dialog-actions { display: flex; gap: 8px; }
+    .dialog-actions button { margin: 0; min-height: 44px; font-size: 16px; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body data-mode="setup">
+  <main id="setup-screen">
+    <h1>SameReply</h1>
+    <p id="status" role="status">нет пары</p>
+
+    <section id="verify-section" hidden>
+      <p class="note">Сверь этот код с окном на компьютере и нажми «Подтвердить» на ПК.</p>
+      <div id="verify-code" aria-label="Сверочный код"></div>
+      <p id="verify-device" class="note"></p>
+      <button id="cancel-pair" type="button" class="secondary">Отменить</button>
+    </section>
+
+    <section id="scanner-panel" hidden>
+      <video id="scanner-video" playsinline muted autoplay></video>
+      <p class="note">Наведите камеру на QR-код в настройках SameReply на ПК.</p>
+      <button id="scanner-close" type="button" class="secondary">Закрыть камеру</button>
+    </section>
+
+    <section id="pair-section" hidden>
+      <button id="scan-qr" type="button">Сканировать QR</button>
+      <label for="qr">Ссылка или JSON приглашения</label>
+      <textarea id="qr" rows="3" spellcheck="false" autocomplete="off"></textarea>
+      <p id="pair-hint" class="hint" role="alert" hidden></p>
+      <button id="pair" type="button" class="secondary">Спарить</button>
+    </section>
+
+    <section id="connected-controls" hidden>
+      <p id="sw-note" class="note" hidden></p>
+      <button id="open-ui" type="button" hidden>Открыть интерфейс</button>
+      <button id="check" type="button" disabled>Проверить связь</button>
+      <button id="unlink" type="button" class="secondary">Отвязать</button>
+    </section>
+
+    <pre id="output" hidden></pre>
+  </main>
+
+  <section id="app-shell" hidden>
+    <header id="app-bar">
+      <div class="bar-status">
+        <span id="app-dot" data-online="false" aria-hidden="true"></span>
+        <span id="app-status" role="status">Подключаюсь…</span>
+      </div>
+      <div class="bar-actions">
+        <button id="app-reload" type="button" class="secondary" aria-label="Обновить" title="Обновить">↻</button>
+        <button id="app-unlink" type="button" class="secondary">Отвязать</button>
+      </div>
+    </header>
+    <iframe id="app-frame" title="SameReply"></iframe>
+  </section>
+
+  <dialog id="unlink-dialog" aria-labelledby="unlink-title">
+    <h2 id="unlink-title">Отвязать телефон?</h2>
+    <p>Чтобы снова подключиться к SameReply на компьютере, понадобится новый QR-код.</p>
+    <div class="dialog-actions">
+      <button id="unlink-cancel" type="button" class="secondary">Отмена</button>
+      <button id="unlink-confirm" type="button" class="danger">Отвязать</button>
+    </div>
+  </dialog>
+
+  <script src="./vendor/jsQR.js"></script>
+  <script type="module" src="./phone.mjs"></script>
+</body>
+</html>

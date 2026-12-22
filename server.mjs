@@ -21,6 +21,7 @@ import { maxBatchBytes, maxBatchFiles, maxFileBytes, previewType } from './attac
 import { createVoiceRecognition, voiceModels as legacyVoiceModels } from './voice.mjs';
 import { cppVoice } from './voice-cpp.mjs';
 import { voiceNote } from './voice-note.mjs';
+import { createVoiceWavConverter } from './voice-wav.mjs';
 import { createSendGate } from './send-delay.mjs';
 import { installLocalVoice } from './voice-install.mjs';
 import { chatHistory, translateWithLinks, withoutMailQuotes } from './protected-translation.mjs';
@@ -28,6 +29,7 @@ import { translateDraftParts } from './incremental-translation.mjs';
 import { workspaceFile } from './workspace.mjs';
 import { readVCards } from './vcard.mjs';
 import { isInterfaceLanguage, translate as uiText } from './public/i18n.js';
+import { matchRoute as matchPhoneRoute } from './remote/allowlist.mjs';
 import { practiceChat, reviewChat } from './review-demo.mjs';
 import { guideLessonIds, guideProgress } from './public/guide-content.js';
 
@@ -52,7 +54,7 @@ function draftAttachments(body) {
 
 export function createApp(options) {
   const { store, translation, direct, transport, emailTransport, discoverMail = findMailConfig, recognizeVoice:initialRecognizer,
-    installVoice, voiceModels = legacyVoiceModels, sessionToken, demo, onInterfaceChange, storeKit, websiteLicense } = options;
+    voiceWav, installVoice, voiceModels = legacyVoiceModels, sessionToken, proxySessionToken, demo, onInterfaceChange, storeKit, websiteLicense } = options;
   let recognizeVoice = initialRecognizer;
   const app = express();
   const listeners = new Set();
@@ -234,8 +236,18 @@ export function createApp(options) {
       'Content-Security-Policy': "default-src 'self'; img-src 'self' data:; base-uri 'none'; frame-ancestors 'none'; form-action 'self'" });
     if (sessionToken && !(req.method === 'GET' && req.path === '/auth/callback' && direct)) {
       const received = Buffer.from(req.get('X-Dialog-Session') || '');
-      if (received.length !== sessionToken.length || !timingSafeEqual(received,sessionToken)) {
+      const matchesWindow = received.length === sessionToken.length && timingSafeEqual(received,sessionToken);
+      const matchesProxy = !!proxySessionToken && received.length === proxySessionToken.length &&
+        timingSafeEqual(received,proxySessionToken);
+      if (!matchesWindow && !matchesProxy) {
         return res.status(403).json({ error:'Открой приложение SameReply.' });
+      }
+      if (matchesProxy && !matchesWindow) {
+        req.isPhoneProxy = true;
+        const allowed = matchPhoneRoute(req.method, req.originalUrl, req.headers);
+        if (!allowed.ok) {
+          return res.status(allowed.status).json({ error: allowed.error });
+        }
       }
     }
     const upload = /^\/api\/(?:chats\/[^/]+\/(?:files|dictation)|voice\/test)$/.test(req.path) && req.is('application/octet-stream');
@@ -263,8 +275,33 @@ export function createApp(options) {
   });
 
   const version = packageInfo.devBuild ? `${packageInfo.version} · ${packageInfo.devBuild} · ${packageInfo.sourceRevision.slice(0,7)}` : packageInfo.version;
-  app.get('/api/status', (_req, res) => {
+  app.get('/api/status', (req, res) => {
     const { external, ready, fingerprint } = translatorSelection();
+    if (req.isPhoneProxy) {
+      const waStatus = wa.status();
+      const mailStatus = mail?.status() ?? { state:'idle' };
+      const directStatus = direct?.status();
+      res.json({
+        version, demo, storeAvailable:apple, websiteLicense:!!website,
+        whatsapp:{ state:waStatus.state },
+        email:{ state:mailStatus.state, ...(mailStatus.outgoingReady !== undefined ? { outgoingReady:mailStatus.outgoingReady } : {}) },
+        voiceReady:!!recognizeVoice, voiceContext:voiceContext(), voiceReview:speechReview(),
+        voiceModel:activeModel(),
+        translationConfigured:!!translation?.configured(), translatorReady:ready,
+        translatorFingerprint:fingerprint, externalProvider:external,
+        ...(directStatus ? { openai:{
+          mode:directStatus.mode, model:directStatus.model, effort:directStatus.effort,
+          name:directStatus.name, chatgpt:directStatus.chatgpt, api:directStatus.api,
+        } } : {}),
+        ...Object.fromEntries(methods.map(([id,{adapter}]) => {
+          const selection = adapters.get(id).status();
+          return [adapter,{ selection:selection ? {
+            mode:selection.mode, model:selection.model, name:selection.name, effort:selection.effort,
+          } : undefined }];
+        })),
+      });
+      return;
+    }
     res.json({ version, demo, storeAvailable:apple, websiteLicense:!!website, whatsapp:wa.status(), email:mail?.status() ?? { state:'idle' },
     voiceReady:!!recognizeVoice, voiceContext:voiceContext(), voiceReview:speechReview(),
     voiceInstall:installVoice ? (recognizeVoice && voiceInstallState === 'idle' ? 'ready' : voiceInstallState) : undefined,
@@ -313,24 +350,29 @@ export function createApp(options) {
       throw fail(400,'Запрос не распознан.');
     res.json(store.chat(req.params.id,{before,after,from,tail:tail==='1',files:files==='1'}));
   });
-  app.get('/api/chats/:id/files/:file', (req, res) => {
-    const file = store.file(req.params.id, req.params.file);
-    const type = previewType(file.content);
-    res.attachment(file.name);
-    res.set('Content-Type', type || 'application/octet-stream');
-    res.set('Cross-Origin-Resource-Policy', 'same-origin');
-    if (type) res.set('Content-Disposition', res.get('Content-Disposition').replace(/^attachment/, 'inline'));
-    if (type === 'audio/ogg') {
-      const size = file.content.length;
-      res.set('Accept-Ranges','bytes');
-      const ranges = req.range(size,{ combine:true });
-      if (ranges === -1) return res.status(416).set('Content-Range',`bytes */${size}`).end();
-      if (ranges?.type === 'bytes' && ranges.length === 1) {
-        const [{ start,end }] = ranges;
-        return res.status(206).set('Content-Range',`bytes ${start}-${end}/${size}`).send(file.content.subarray(start,end + 1));
+  app.get('/api/chats/:id/files/:file', async (req, res, next) => {
+    try {
+      const file = store.file(req.params.id, req.params.file);
+      const type = previewType(file.content);
+      const wantsWav = req.query.format === 'wav' && type === 'audio/ogg' && !!voiceWav;
+      const payload = wantsWav ? await voiceWav(file.content) : file.content;
+      const mime = wantsWav ? 'audio/wav' : type || 'application/octet-stream';
+      res.attachment(wantsWav ? file.name.replace(/\.[^.]+$/, '') + '.wav' : file.name);
+      res.set('Content-Type', mime);
+      res.set('Cross-Origin-Resource-Policy', 'same-origin');
+      if (type) res.set('Content-Disposition', res.get('Content-Disposition').replace(/^attachment/, 'inline'));
+      if (type === 'audio/ogg' || wantsWav) {
+        const size = payload.length;
+        res.set('Accept-Ranges','bytes');
+        const ranges = req.range(size,{ combine:true });
+        if (ranges === -1) return res.status(416).set('Content-Range',`bytes */${size}`).end();
+        if (ranges?.type === 'bytes' && ranges.length === 1) {
+          const [{ start,end }] = ranges;
+          return res.status(206).set('Content-Range',`bytes ${start}-${end}/${size}`).send(payload.subarray(start,end + 1));
+        }
       }
-    }
-    res.send(file.content);
+      res.send(payload);
+    } catch (error) { next(error); }
   });
   app.post('/api/chats/:id/files', express.raw({ type:'application/octet-stream', limit:maxFileBytes, inflate:false }), (req, res) => {
     let name;
@@ -714,7 +756,7 @@ export function createApp(options) {
     } };
 }
 
-export async function startDialog({ profile, voiceData, legacyVoiceData, voiceKit, allowVoiceInstall = false, codec, sessionToken, port = 4318, resume = true, prepare, demoLocale, practice, initialLocale, initialPrimaryLanguage, onInterfaceChange, storeKit, websiteLicense }) {
+export async function startDialog({ profile, voiceData, legacyVoiceData, voiceKit, allowVoiceInstall = false, allowSystemFfmpeg = false, codec, sessionToken, proxySessionToken, port = 4318, resume = true, prepare, demoLocale, practice, initialLocale, initialPrimaryLanguage, onInterfaceChange, storeKit, websiteLicense }) {
   let service;
   const server = createServer((req, res) => service ? service.app(req, res) : res.writeHead(503).end());
   await new Promise((ok,reject) => {
@@ -725,7 +767,7 @@ export async function startDialog({ profile, voiceData, legacyVoiceData, voiceKi
   try {
     if (demoLocale) {
       store = openStore(':memory:');
-      service = createApp({ store, sessionToken, ...(practice ? practiceChat(store,demoLocale,practice) : reviewChat(store,demoLocale,false)) });
+      service = createApp({ store, sessionToken, proxySessionToken, ...(practice ? practiceChat(store,demoLocale,practice) : reviewChat(store,demoLocale,false)) });
     } else {
       await prepare?.();
       store = openStore(workspaceFile(profile),initialPrimaryLanguage);
@@ -745,7 +787,8 @@ export async function startDialog({ profile, voiceData, legacyVoiceData, voiceKi
       const recognizeVoice = nativeVoice ? nativeVoice.current() :
         (managedVoice && createVoiceRecognition(managedVoice)) || createVoiceRecognition(voiceData) ||
         (legacyVoiceData && createVoiceRecognition(legacyVoiceData));
-      service = createApp({ store, direct, antigravity, claude, claudeApi, geminiApi, sessionToken, onInterfaceChange, recognizeVoice, storeKit, websiteLicense,
+      const voiceWav = createVoiceWavConverter({ voiceKit, voiceData, legacyVoiceData, allowSystemFfmpeg });
+      service = createApp({ store, direct, antigravity, claude, claudeApi, geminiApi, sessionToken, proxySessionToken, onInterfaceChange, recognizeVoice, voiceWav, storeKit, websiteLicense,
         voiceModels:nativeVoice?.models,
         installVoice:allowVoiceInstall && managedVoice && sessionToken ?
           nativeVoice?.install ?? (options => installLocalVoice(managedVoice,options)) : undefined,

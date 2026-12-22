@@ -1,4 +1,4 @@
-import { app, autoUpdater, BrowserWindow, dialog, ipcMain, Menu, safeStorage, session, shell } from 'electron';
+import { app, autoUpdater, BrowserWindow, dialog, ipcMain, Menu, powerMonitor, safeStorage, session, shell } from 'electron';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { randomBytes } from 'node:crypto';
@@ -15,6 +15,10 @@ import { createMacUpdates } from './mac-updates.mjs';
 import { createWindowsUpdates } from './windows-updates.mjs';
 import { voiceInstaller } from './voice-install.mjs';
 import { exportWorkspace, prepareWorkspace, restoreWorkspace, workspaceFile } from './workspace.mjs';
+import { createPhonePairing } from './phone-pairing.mjs';
+import { createPhonePairingStore } from './phone-pairing-store.mjs';
+import { createLoginItem } from './desktop-login-item.mjs';
+import { bindPhonePairingPowerEvents, registerPhonePairingIpc } from './phone-pairing-ipc.mjs';
 import { isInterfaceLanguage, translate } from './public/i18n.js';
 import packageInfo from './package.json' with { type:'json' };
 
@@ -55,7 +59,15 @@ const codec = {
   seal(value) { verifyStorage(); return safeStorage.encryptString(value); },
   open(value) { verifyStorage(); return safeStorage.decryptString(value); },
 };
-let runtime, window, partition, demoWindow, demoRuntime, websiteLicense, busy = false, exiting = false, quit = false;
+let runtime, proxyToken, window, partition, demoWindow, demoRuntime, websiteLicense, busy = false, exiting = false, quit = false;
+const loginItem = createLoginItem({ app, platform:process.platform, appStore, execPath:process.execPath });
+const phonePairing = createPhonePairing({
+  store:createPhonePairingStore({ file:join(profile,'Connections','phone-pairs.enc'), codec }),
+  publicDir:local('./public/'),
+  onChange(status) {
+    if (window && !window.isDestroyed()) window.webContents.send('phone-pairing:changed',status);
+  },
+});
 const stable = !appStore && !testRoot && !packageInfo.devBuild && app.isPackaged;
 const current = packageInfo.version;
 const access = async () => (await websiteLicense.request('entitlement')).owned;
@@ -127,7 +139,8 @@ async function start(port = testRoot || appStore ? 0 : 4318) {
   const initialLocale = useSystemLanguages
     ? systemLanguages.find(isInterfaceLanguage) ?? 'en'
     : undefined;
-  return startDialog({ profile, voiceData, legacyVoiceData:legacy, voiceKit, allowVoiceInstall, codec, sessionToken:Buffer.from(secret), port, resume:!testRoot,
+  proxyToken = Buffer.from(randomBytes(32).toString('base64url'));
+  return startDialog({ profile, voiceData, legacyVoiceData:legacy, voiceKit, allowVoiceInstall, allowSystemFfmpeg:!app.isPackaged, codec, sessionToken:Buffer.from(secret), proxySessionToken:proxyToken, port, resume:!testRoot,
     storeKit:appStore ? applePurchases() : undefined, websiteLicense,
     initialLocale, initialPrimaryLanguage:systemLanguages[0], onInterfaceChange:installAppMenu,
     prepare:() => prepareWorkspace(profile,legacy,codec) });
@@ -234,6 +247,7 @@ function actions() {
     finally { busy = false; }
   });
   action('demo',openDemo);
+  registerPhonePairingIpc({ ipc:ipcMain, trusted, phonePairing, loginItem });
   const filters = () => [{ name:label('Резервная копия SameReply'), extensions:['dialog-backup'] }];
   action('open', async () => {
     if (await shell.openPath(dirname(workspaceFile(profile)))) throw new Error('Не удалось открыть рабочую папку.');
@@ -260,6 +274,7 @@ function actions() {
     const setRestoring = value => window.webContents.executeJavaScript(`window.setSameReplyRestoring(${value})`);
     // The old page must not save into the restored database, even during pagehide.
     await setRestoring(true);
+    phonePairing.stop();
     const previous = runtime;
     const port = Number(new URL(previous.origin).port);
     let recovery;
@@ -268,10 +283,12 @@ function actions() {
       recovery = await restoreWorkspace(profile,choice.filePaths[0]);
     } catch {
       runtime = await start(port);
+      phonePairing.start({ origin:runtime.origin, proxySessionToken:proxyToken });
       await setRestoring(false);
       throw new Error('Копию не удалось восстановить. Рабочая база не заменена.');
     }
     runtime = await start(port);
+    phonePairing.start({ origin:runtime.origin, proxySessionToken:proxyToken });
     await dialog.showMessageBox(window,{
       type:'info', message:label('Переписка восстановлена. Копия до восстановления сохранена здесь:'),
       detail:recovery, buttons:[label('Закрыть')],
@@ -320,7 +337,10 @@ async function quitAfterDrafts(upgrading = false) {
   }
   // The user chose not to wait; record uncertainty before exiting a stalled transport.
   if (quitWithoutConfirmation && runtime.markUnconfirmedSends()) return app.exit(0);
-  const stop = () => Promise.all([runtime?.stop(),demoRuntime?.stop()]);
+  const stop = () => {
+    phonePairing.stop();
+    return Promise.all([runtime?.stop(),demoRuntime?.stop()]);
+  };
   if (upgrading) {
     const errorMessage = label('Не удалось обновить SameReply. Повторите попытку позже.');
     try {
@@ -360,6 +380,8 @@ else {
     if (stable && windows && !app.isDefaultProtocolClient('samereply'))
       app.setAsDefaultProtocolClient('samereply');
     runtime = await start();
+    phonePairing.start({ origin:runtime.origin, proxySessionToken:proxyToken });
+    bindPhonePairingPowerEvents({ powerMonitor, phonePairing });
     actions();
     installWindow();
     installAppMenu();

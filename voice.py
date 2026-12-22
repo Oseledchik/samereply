@@ -59,8 +59,46 @@ def transcribe(container, language):
     return {"text": text, "language": info.language}
 
 
+def decode_wav():
+    import av
+    import wave
+
+    chunks = []
+    count = 0
+    resampler = av.AudioResampler(format="s16", layout="mono", rate=RATE)
+    options = {"protocol_whitelist": "pipe"}
+    with av.open(io.BytesIO(sys.stdin.buffer.read()), format="ogg", options=options) as media:
+        if len(media.streams) != 1 or len(media.streams.audio) != 1:
+            raise ValueError("invalid")
+        stream = media.streams.audio[0]
+        if stream.codec_context.name not in {"opus", "aac"}:
+            raise ValueError("invalid")
+        if media.duration and media.duration > SECONDS * av.time_base:
+            raise ValueError("too_long")
+        for frame in media.decode(stream):
+            for part in resampler.resample(frame):
+                count += part.samples
+                if count > SECONDS * RATE:
+                    raise ValueError("too_long")
+                chunks.append(part.to_ndarray().tobytes())
+    if not chunks:
+        raise ValueError("empty")
+    out = io.BytesIO()
+    with wave.open(out, "wb") as wav:
+        wav.setnchannels(1)
+        wav.setsampwidth(2)
+        wav.setframerate(RATE)
+        wav.writeframes(b"".join(chunks))
+    sys.stdout.buffer.write(out.getvalue())
+
+
 if __name__ == "__main__":
-    if sys.argv[1:] == ["--setup"]:
+    if sys.argv[1:] == ["--wav"]:
+        try:
+            decode_wav()
+        except Exception:
+            sys.exit(1)
+    elif sys.argv[1:] == ["--setup"]:
         from huggingface_hub import snapshot_download
 
         snapshot_download(

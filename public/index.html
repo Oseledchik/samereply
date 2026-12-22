@@ -5,6 +5,7 @@
 <title>SameReply</title>
 <link rel="icon" href="/samereply.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/mobile.css">
 <script type="module" src="/app.js"></script>
 <header class="toolbar">
   <button type="button" class="brand" id="about-open" aria-haspopup="dialog" aria-label="О SameReply" title="О SameReply">
@@ -389,6 +390,23 @@
         <button id="email-new-only" type="button" class="button">Только новые письма</button>
       </form>
     </section>
+    <section class="setting" id="phone-settings" hidden>
+      <div class="phone-heading"><h2>Телефон</h2><span id="phone-count" class="count"></span></div>
+      <p id="phone-paused" role="status" hidden>Связь с телефонами на паузе, пока экран заблокирован.</p>
+      <p id="phone-storage-error" class="form-error" role="alert" hidden></p>
+      <ul id="phone-devices" class="phone-devices" aria-label="Подключённые телефоны" hidden></ul>
+      <p id="phone-empty" hidden>Подключённых телефонов пока нет.</p>
+      <p id="phone-limit-note" hidden>Подключены 3 из 3 устройств. Чтобы добавить новое, сначала забудь одно.</p>
+      <div class="setting-actions">
+        <button id="phone-connect" type="button" class="button primary">Подключить телефон</button>
+        <button id="phone-events-open" type="button" class="button">Последние подключения</button>
+      </div>
+    </section>
+    <section class="setting" id="startup-settings" hidden>
+      <h2>Запуск</h2>
+      <label class="startup-toggle" for="launch-at-login"><input type="checkbox" id="launch-at-login"> <span>Запускать SameReply при входе в систему</span></label>
+      <p id="launch-status" role="status" hidden></p>
+    </section>
     <section class="setting"><h2>Языки</h2>
       <p id="language-summary"></p>
       <button id="language-open" type="button" class="button">Настроить языки</button>
@@ -504,6 +522,59 @@
       </details>
     </section>
     <p class="form-error" role="alert" hidden></p>
+  </div>
+</dialog>
+<dialog id="phone-pairing-dialog" aria-labelledby="phone-pairing-title">
+  <div class="simple-form">
+    <div class="dialog-heading">
+      <h1 id="phone-pairing-title" tabindex="-1" autofocus>Подключение телефона</h1>
+      <button type="button" data-close class="button icon" aria-label="Закрыть">×</button>
+    </div>
+    <div id="phone-qr-view" class="phone-pairing-view" hidden>
+      <div class="phone-qr-frame"><img id="phone-qr" width="280" height="280" alt="QR-код для подключения телефона"></div>
+      <p id="phone-qr-help">Отсканируй QR-код камерой телефона и проверь адрес страницы.</p>
+      <p id="phone-qr-timer" role="timer" aria-live="off"></p>
+    </div>
+    <div id="phone-candidate-view" class="phone-pairing-view" hidden>
+      <p id="phone-candidate-intro">Найден телефон. Сверь код с экраном телефона, прежде чем подтвердить.</p>
+      <p class="phone-candidate-meta"><span id="phone-candidate-type"></span></p>
+      <p id="phone-verify-code" class="phone-verify-code" aria-label="Сверочный код"></p>
+      <label for="phone-device-name">Название устройства
+        <input id="phone-device-name" type="text" maxlength="60" autocomplete="off">
+      </label>
+    </div>
+    <p id="phone-expired-note" role="status" hidden>Срок приглашения истёк.</p>
+    <p class="form-error" role="alert" hidden></p>
+    <div class="actions phone-pairing-actions">
+      <button id="phone-new-qr" type="button" class="button">Новый QR</button>
+      <button id="phone-reject" type="button" class="button" hidden>Отказать</button>
+      <button id="phone-cancel" type="button" class="button" data-close>Отмена</button>
+      <button id="phone-approve" type="button" class="button primary" hidden>Подтвердить</button>
+    </div>
+  </div>
+</dialog>
+<dialog id="phone-forget-dialog" aria-labelledby="phone-forget-title">
+  <div class="simple-form">
+    <h1 id="phone-forget-title" tabindex="-1" autofocus>Забыть устройство?</h1>
+    <p id="phone-forget-description"></p>
+    <p class="form-error" role="alert" hidden></p>
+    <div class="actions">
+      <button type="button" data-close class="button">Отмена</button>
+      <button id="phone-forget-confirm" type="button" class="button danger">Забыть устройство</button>
+    </div>
+  </div>
+</dialog>
+<dialog id="phone-events-dialog" aria-labelledby="phone-events-title">
+  <div class="simple-form">
+    <div class="dialog-heading">
+      <h1 id="phone-events-title" tabindex="-1" autofocus>Последние подключения</h1>
+      <button type="button" data-close class="button icon" aria-label="Закрыть">×</button>
+    </div>
+    <ul id="phone-events-list" class="phone-events-list" hidden></ul>
+    <p id="phone-events-empty" hidden>Событий пока нет.</p>
+    <div class="actions">
+      <button type="button" data-close class="button">Закрыть</button>
+    </div>
   </div>
 </dialog>
 <dialog id="book-file-dialog" aria-labelledby="book-file-title" aria-describedby="book-file-help book-file-format">
@@ -720,6 +791,10 @@
       </button>
     </div>
     <div class="chat-actions">
+      <button id="mobile-side-toggle" type="button" class="button mobile-side-toggle" hidden>
+        <span id="mobile-side-label"></span>
+        <span class="mobile-side-arrow" aria-hidden="true">→</span>
+      </button>
       <button id="group-off" type="button" class="button quiet" hidden>Отключить группу</button>
       <select id="move" aria-label="Перенести контакт в колонку" title="Перенести контакт в колонку"></select>
       <button id="chat-delete" type="button" class="button icon" aria-label="В корзину" title="В корзину"><span aria-hidden="true">🗑&#xFE0E;</span></button>
