@@ -12,6 +12,9 @@ export function activationTicket(url) {
   const value = url.slice(activationPrefix.length);
   if (isTicket(value)) return value;
 }
+const isPass = value => typeof value === 'string' && /^[a-f0-9]{32}\.\d{13}\.[a-f0-9]{128}$/.test(value);
+const isTribute = value => typeof value === 'string' &&
+  /^https:\/\/(?:(?:web\.)?tribute\.tg|t\.me\/tribute)\/[A-Za-z0-9_\/?=-]+$/.test(value);
 const validExpiry = value => value === null || (Number.isSafeInteger(value) && value > 0);
 const validCard = data => typeof data?.session === 'string' && /^cks_[a-zA-Z0-9_-]{1,90}$/.test(data.session) &&
   typeof data.proof === 'string' && /^[a-f0-9]{64}$/.test(data.proof) &&
@@ -21,15 +24,19 @@ const validCard = data => typeof data?.session === 'string' && /^cks_[a-zA-Z0-9_
 
 // Kept outside the .app, chat profile and Workspace backups. Neither the secret
 // used for binding nor the stored receipt is returned to the renderer.
-export function createWebsiteLicense({ directory, codec, openCheckout, http = fetch, now = Date.now, version = '', os = '' }) {
+export function createWebsiteLicense({ directory, codec, openCheckout, http = fetch, now = Date.now, version = '', os = '', onChange }) {
   const file = join(directory,'remove-send-delay.license');
   const challengeFile = join(directory,'telegram.request');
   const cardFile = join(directory,'dodo.request');
   let pendingCard;
-  let record, offer, busy = false, nextCheck = 0, unreadable = false, ended;
-  const result = status => ({status,owned:record?.active === true,enabled:!!offer?.enabled,
-    expiresAt:record?.active ? record.expiresAt ?? null : undefined,
-    ended,delivery:!!offer?.bot,store:!!offer?.store,card:!!offer?.card,cardPending:!!pendingCard && !record?.active});
+  let record, offer, busy = false, paying = false, nextCheck = 0, unreadable = false, ended;
+  const subscribed = () => !!record?.active && record.key.startsWith('SR-');
+  // Paid until a date saved here: no network is needed until then.
+  const live = () => !!record?.active && (record.expiresAt === null || now() < record.expiresAt);
+  const result = status => ({status,owned:live(),enabled:!!offer?.enabled,
+    expiresAt:live() ? record.expiresAt : undefined,subscription:live() && subscribed(),prepaid:subscribed() && !!record.prepaid,
+    ended:subscribed() && !live() ? 'lapsed' : ended,
+    delivery:!!offer?.bot,store:!!offer?.store,card:!!offer?.card,cardPending:!!pendingCard && !live()});
   try {
     if (!codec) throw new Error('No secure storage');
     const data = JSON.parse(readSecret(file,codec));
@@ -38,6 +45,8 @@ export function createWebsiteLicense({ directory, codec, openCheckout, http = fe
       throw new Error('Invalid receipt');
     if (data.active && data.key.startsWith('SRP-') && !validExpiry(data.expiresAt))
       throw new Error('Missing promo duration');
+    // A key from before the subscription has no date: ask the service first.
+    if (data.active && data.key.startsWith('SR-') && !data.expiresAt) data.expiresAt = 1;
     record = data;
   } catch (error) {
     // A denied keychain prompt must never cause a second purchase or overwrite.
@@ -65,7 +74,10 @@ export function createWebsiteLicense({ directory, codec, openCheckout, http = fe
     if (value) writeSecret(file,JSON.stringify(value),codec);
     else rmSync(file,{force:true});
     record = value;
+    onChange?.();
   }
+  const saveValid = (key,installation,data) =>
+    save({key,installation,active:true,expiresAt:data.expiresAt,...(data.prepaid === true && {prepaid:true}),...(isPass(data.pass) && {pass:data.pass})});
 
   function clearCard() {
     rmSync(cardFile,{force:true});
@@ -76,8 +88,8 @@ export function createWebsiteLicense({ directory, codec, openCheckout, http = fe
     if (!pendingCard) return result('unavailable');
     const {session,installation,proof} = pendingCard;
     const data = await query('card-check',{session,installation,proof});
-    if (data.status === 'valid' && isKey(data.key) && data.key.startsWith('SR-')) {
-      save({key:data.key,installation,active:true,expiresAt:null});
+    if (data.status === 'valid' && isKey(data.key) && data.key.startsWith('SR-') && data.expiresAt > now()) {
+      saveValid(data.key,installation,data);
       ended = undefined;
       nextCheck = now()+86400000;
       try { clearCard(); } catch { /* The saved receipt takes priority after a restart. */ }
@@ -109,21 +121,26 @@ export function createWebsiteLicense({ directory, codec, openCheckout, http = fe
   function endLicense(reason) {
     ended = reason;
     try { save(undefined); }
-    catch { record = undefined; unreadable = true; }
+    catch { record = undefined; unreadable = true; onChange?.(); }
   }
 
   async function validate() {
     if (!record?.active) return;
-    if (record.expiresAt && now() >= record.expiresAt) return endLicense('expired');
+    if (!live() && !subscribed()) return endLicense('expired');
     if (now() < nextCheck) return;
     const checked = record;
     const {key,installation} = checked;
+    // Once a day while paid. A lapsed subscription is checked hourly and resumes by itself.
     nextCheck = now() + 3600000;
     try {
       const data = await query('check',{key,installation});
       if (record !== checked) return;
-      if (data.status === 'valid' && key.startsWith('SR-')) nextCheck = now() + 86400000;
-      if (['refunded','revoked','expired'].includes(data.status)) endLicense(data.status);
+      if (data.status === 'valid' && validExpiry(data.expiresAt)) {
+        if (subscribed()) nextCheck = now() + 86400000;
+        if (data.expiresAt !== checked.expiresAt || data.pass !== checked.pass) saveValid(key,installation,data);
+      } else if (data.status === 'expired' && subscribed()) {
+        if (live()) save({...checked,expiresAt:1,pass:undefined});
+      } else if (['invalid','moved','revoked','expired'].includes(data.status)) endLicense(data.status);
     } catch { /* A confirmed purchase stays usable offline. */ }
   }
 
@@ -144,8 +161,10 @@ export function createWebsiteLicense({ directory, codec, openCheckout, http = fe
   async function activate(key,ticket) {
     const link = isTicket(ticket);
     if (!link && !isKey(key)) return result('invalid');
-    if (record && (record.key !== key || record.ticket !== ticket)) return result('pending');
-    if (!record) {
+    // A mistyped code must not erase a subscription that may still renew.
+    const lapsed = record?.active && !live() && record;
+    if (record && !lapsed && (record.key !== key || record.ticket !== ticket)) return result('pending');
+    if (!record || lapsed) {
       const installation = link && ticket[0] === 'b' ? deliveryInstallation(false) : randomBytes(32).toString('hex');
       if (!installation) return result('stale');
       mkdirSync(directory,{recursive:true,mode:0o700});
@@ -160,22 +179,20 @@ export function createWebsiteLicense({ directory, codec, openCheckout, http = fe
             createHash('sha256').update(data.key).digest('hex') !== ticket.split('.')[1]) return result('pending');
         key = data.key;
       }
-      const promo = key.startsWith('SRP-');
-      if (promo && !validExpiry(data.expiresAt)) return result('pending');
-      const expiresAt = promo ? data.expiresAt : null;
-      if (expiresAt && expiresAt <= now()) {
+      if (!validExpiry(data.expiresAt)) return result('pending');
+      if (data.expiresAt && data.expiresAt <= now()) {
         endLicense('expired');
         return result('expired');
       }
-      save({key,installation,active:true,expiresAt});
+      saveValid(key,installation,data);
       if (pendingCard) try { clearCard(); } catch { /* Active receipt takes priority. */ }
       try { rmSync(challengeFile,{force:true}); } catch { /* The receipt is already safe. */ }
       ended = undefined;
-      nextCheck = now() + (promo ? 3600000 : 86400000);
+      nextCheck = now() + (subscribed() ? 86400000 : 3600000);
       return result('owned');
     }
-    if (!['invalid','used','refunded','revoked','expired','stale'].includes(data.status)) return result('pending');
-    save(undefined);
+    if (!['invalid','used','moved','revoked','expired','stale'].includes(data.status)) return result('pending');
+    save(lapsed || undefined);
     return result(link && data.status === 'invalid' ? 'stale' : data.status);
   }
 
@@ -184,7 +201,7 @@ export function createWebsiteLicense({ directory, codec, openCheckout, http = fe
     return validation ??= validate().finally(() => { validation = null; });
   }
   async function feedback({topic,email,message,lang} = {}) {
-    if (!record?.active) return {status:'license'};
+    if (!live()) return {status:'license'};
     if (!['question','suggestion','bug','complaint'].includes(topic) ||
         typeof email !== 'string' || typeof message !== 'string' || !message.trim() ||
         message.length > 3000 || email.length > 254) return {status:'invalid'};
@@ -198,14 +215,16 @@ export function createWebsiteLicense({ directory, codec, openCheckout, http = fe
   }
   void refresh();
   const client = {
+    // Shown to the relay once per connection. Only the relay verifies it.
+    pass:() => live() ? record.pass : undefined,
     async request(operation,input) {
       // A native link can arrive while opening Telegram or loading the offer.
       if (operation === 'link' || (pendingCard && ['product','entitlement','card-check'].includes(operation))) {
         while (busy) await busy;
       }
-      if (record?.active && record.expiresAt && now() >= record.expiresAt) endLicense('expired');
+      if (record?.active && !live() && !subscribed()) endLicense('expired');
       if (operation === 'access') {
-        if (pendingCard && !record && !busy) void client.request('card-check');
+        if (pendingCard && !live() && !busy) void client.request('card-check');
         void refresh();
         return result('access');
       }
@@ -214,8 +233,22 @@ export function createWebsiteLicense({ directory, codec, openCheckout, http = fe
         return result(unreadable ? 'storage' : 'access');
       }
       if (operation === 'feedback') return feedback(input).catch(() => ({status:'error'}));
-      if (record?.active && operation === 'product') await refresh();
-      if (record?.active) return result('owned');
+      if (record?.active && operation === 'product') {
+        // Opening the window after a payment, or without Plus, asks at once.
+        if (paying || !live()) nextCheck = 0;
+        paying = false;
+        await refresh();
+      }
+      // The key is shown on request only, to move the subscription to another computer.
+      if (operation === 'key') return {...result('access'),...(live() && subscribed() && {key:record.key})};
+      if (operation === 'manage' && record?.active) {
+        const data = await query('manage',{key:record.key,installation:record.installation}).catch(() => null);
+        if (!isTribute(data?.url) && !/^https:\/\/([a-z0-9-]+\.)+dodopayments\.com\//.test(data?.url)) return result('unavailable');
+        await openCheckout(data.url);
+        paying = true;
+        return result('access');
+      }
+      if (live()) return result('owned');
       if (unreadable) return result('storage');
       if (busy) return result('unavailable');
       const lock = Promise.withResolvers();
@@ -223,16 +256,16 @@ export function createWebsiteLicense({ directory, codec, openCheckout, http = fe
       try {
         if (operation === 'product') {
           offer = undefined;
-          if (record) return await activate(record.key,record.ticket);
+          if (record && !record.active) return await activate(record.key,record.ticket);
           const data = await query('product');
           const bot = typeof data?.bot === 'string' && /^[a-zA-Z0-9_]{2,29}bot$/i.test(data.bot) ? data.bot : null;
           const store = typeof data?.store === 'string' && /^[1-9][0-9]{5,14}$/.test(data.store) ? data.store : null;
-          offer = {enabled:!!bot && data?.enabled === true,bot,store,activationLink:data?.activationLink === true,
-            card:data?.card === true};
+          offer = {enabled:!!bot && data?.monthly?.enabled === true,bot,store,activationLink:data?.activationLink === true,
+            card:data?.monthly?.card === true};
           if (pendingCard) return await checkCard();
           return result(offer.enabled || offer.card ? 'product' : 'unconfigured');
         }
-        if (pendingCard && !record && (operation === 'activate' || operation === 'link')) {
+        if (pendingCard && !live() && (operation === 'activate' || operation === 'link')) {
           const checked = await checkCard();
           if (checked.owned || checked.status === 'cardWaiting' || checked.status === 'cardUnknown') return checked;
         }
@@ -242,15 +275,14 @@ export function createWebsiteLicense({ directory, codec, openCheckout, http = fe
             (_,prefix,value) => prefix.toUpperCase()+'-'+value.toLowerCase()));
         }
         if (operation === 'link') return await activate(undefined,input);
-        if (record) return result('pending');
+        if (record && !record.active) return result('pending');
         if (operation === 'card-check') return await checkCard();
         if (operation === 'card') return await openCard(input);
         // Only construct allowlisted URLs here; never open arbitrary service data.
         if (operation === 'buy' && !pendingCard && offer?.enabled && input === 5) {
-          const {linkHub} = await query('checkout',{dollars:input,linkHub:true});
-          if (typeof linkHub !== 'string' || !/^https:\/\/(?:web\.)?tribute\.tg\/[a-zA-Z0-9_-]+(?:\/[a-zA-Z0-9_-]+)*\/?$/.test(linkHub)
-              || linkHub.startsWith('https://web.tribute.tg/p/')) return result('unavailable');
-          await openCheckout(linkHub);
+          const {url} = await query('checkout',{});
+          if (!isTribute(url)) return result('unavailable');
+          await openCheckout(url);
           return result('checkout');
         }
         if (operation === 'delivery' && offer?.bot) {

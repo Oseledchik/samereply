@@ -419,9 +419,7 @@ test('Chrome: Dodo is independent of Telegram in five languages; card activation
     assert.ok((await card.innerText()).includes(label));
     const copy = await page.locator('#send-delay').innerText();
     assert.match(copy,/Dodo Payments/);
-    const discountHint = {en:'discount code at checkout',es:'código de descuento',pt:'código de desconto',
-      fr:'code de réduction',ru:'Код скидки, если есть, введите на странице оплаты'};
-    assert.ok((await page.locator('#license-card-note').innerText()).includes(discountHint[lang]),lang);
+    assert.doesNotMatch(copy,/discount|descuento|desconto|réduction|скидк/i);
     assert.doesNotMatch(copy,/Tribute/);
     if (lang !== 'ru') assert.doesNotMatch(copy,/[а-яё]/i);
     assert.equal(await page.locator('#license-delivery').isVisible(),false);
@@ -436,7 +434,7 @@ test('Chrome: Dodo is independent of Telegram in five languages; card activation
   await page.locator('#create-draft[data-ready]').click();
   await page.locator('#license-choose').click();
   await page.locator('#license-checkout').waitFor();
-  assert.equal(await page.locator('#license-checkout').innerText(),'Оплатить через Tribute (Telegram) · от $5');
+  assert.equal(await page.locator('#license-checkout').innerText(),'Оплатить через Tribute (Telegram) · $5 за месяц');
   assert.deepEqual(visits,[]);
   await card.click();
   await page.locator('#license-check').waitFor();
@@ -476,8 +474,8 @@ test('Chrome: Dodo and Tribute LinkHub are alternative checkouts in the same win
     const buttons = dialog.locator('#license-options button:visible');
     assert.equal(await buttons.count(),2);
     const [card,telegram] = await buttons.allTextContents();
-    assert.match(card,/Dodo.*(\$5|5 \$)/);
-    assert.match(telegram,/Tribute.*Telegram.*(от \$5|from \$5|desde US\$5|a partir de US\$ 5|à partir de 5 \$ US)/);
+    assert.match(card,/Dodo.*(\$ ?5|5 \$)/);
+    assert.match(telegram,/Tribute.*Telegram.*(\$5 за месяц|\$5 for a month|US\$5 por un mes|US\$ 5 por um mês|5 \$ US pour un mois)/);
     if (lang !== 'ru') assert.doesNotMatch(await dialog.innerText(),/[а-яё]/i);
     const box = await dialog.boundingBox();
     for (const button of await buttons.all()) {
@@ -487,7 +485,7 @@ test('Chrome: Dodo and Tribute LinkHub are alternative checkouts in the same win
     assert.deepEqual(visits,[]);
     if (lang !== 'ru') await page.keyboard.press('Escape');
   }
-  await dialog.getByRole('button',{name:'Оплатить через Tribute (Telegram) · от $5',exact:true}).click();
+  await dialog.getByRole('button',{name:'Оплатить через Tribute (Telegram) · $5 за месяц',exact:true}).click();
   await dialog.locator('#license-key:enabled').waitFor();
   assert.deepEqual(visits,[['buy',5]]);
 });
@@ -539,11 +537,11 @@ test('Chrome: Tribute starts only on confirmation, shows only the starting price
   const checkout = page.locator('#license-checkout');
   const close = page.locator('#delay-close');
   for (const [lang,label,free,refund] of [
-    ['en','Go to Tribute',/for free/,/After activation.*refunds.*required by law/],
-    ['es','Ir a Tribute',/gratuitas/,/Después de la activación.*reembolsos.*la ley/],
-    ['pt','Ir para o Tribute',/gratuitamente/,/Após a ativação.*reembolso.*em lei/],
-    ['fr','Aller sur Tribute',/gratuites/,/Après activation.*remboursement.*la loi/],
-    ['ru','Перейти в Tribute',/доступны бесплатно/,/После активации.*возврат средств.*законодательством/],
+    ['en','Go to Tribute',/are free/,/After you cancel.*refunds.*required by law/],
+    ['es','Ir a Tribute',/gratuitas/,/Después de cancelar.*reembolsos.*la ley/],
+    ['pt','Ir para o Tribute',/gratuitas/,/Após o cancelamento.*reembolso.*em lei/],
+    ['fr','Aller sur Tribute',/gratuites/,/Après la résiliation.*remboursement.*la loi/],
+    ['ru','Перейти в Tribute',/доступны бесплатно/,/После отмены.*Возврат средств.*законодательством/],
   ]) {
     await page.locator('#interface-language').selectOption(lang);
     await page.locator('html[lang^="'+lang+'"]').waitFor();
@@ -551,7 +549,7 @@ test('Chrome: Tribute starts only on confirmation, shows only the starting price
     await page.locator('#license-key:visible').waitFor();
     assert.equal(await page.locator('#delay-title').innerText(),'SameReply Plus');
     assert.match(await page.locator('#license-summary').innerText(),/SameReply Plus.*10/);
-    const price = {ru:'от $5',en:'from $5',es:'desde US$5',pt:'a partir de US$ 5',fr:'à partir de 5 $ US'}[lang];
+    const price = {ru:'$5 в месяц',en:'$5 a month',es:'US$5 por mes',pt:'US$ 5 por mês',fr:'5 $ US par mois'}[lang];
     assert.equal(await page.locator('#license-choose').innerText(),'SameReply Plus · '+price);
     const delivery = page.locator('#license-delivery');
     await delivery.waitFor();
@@ -561,7 +559,8 @@ test('Chrome: Tribute starts only on confirmation, shows only the starting price
     assert.equal(await checkout.isVisible(),false);
     await page.locator('#license-choose').click();
     await checkout.waitFor();
-    assert.equal(await checkout.innerText(),label+' · '+price);
+    const once = {ru:'$5 за месяц',en:'$5 for a month',es:'US$5 por un mes',pt:'US$ 5 por um mês',fr:'5 $ US pour un mois'}[lang];
+    assert.equal(await checkout.innerText(),label+' · '+once);
     assert.equal(await page.locator('#license-options button:visible').count(),1);
     assert.match(await page.locator('#delay-terms').innerText(),/\b15\b.*\b10\b/);
     const instructions = await page.locator('#license-options').innerText();
@@ -652,6 +651,54 @@ test('Chrome: one key field with sales closed, timed or lifetime licenses, expir
   assert.equal(await page.locator('#license-choose').isVisible(),false);
   assert.equal(actions.includes('buy'),false);
   assert.equal(f.sent.length,8);
+});
+
+test('Chrome: a subscription can be managed and moved, a lapsed one says why, and phones need Plus',
+  {skip:!process.env.BROWSER_DRIVER,timeout:20000}, async t => {
+  let state = {enabled:true,card:true,owned:true,subscription:true,status:'owned',expiresAt:Date.now()+20*86400000};
+  const actions = [];
+  const f = await fixture(t,{websiteLicense:{async request(action) {
+    actions.push(action);
+    return action === 'key' ? {...state,key:'SR-TEST-KEY'} : state;
+  }}});
+  const {chromium} = await import(process.env.BROWSER_DRIVER);
+  const browser = await chromium.launch({channel:'chrome',headless:true});
+  t.after(() => browser.close());
+  const page = await browser.newPage({viewport:{width:1024,height:760}});
+  page.setDefaultTimeout(4500);
+  await page.addInitScript(() => {
+    const phone = {devices:[],count:0,limit:3,paused:false,locked:true,events:[]};
+    window.dialogDesktop = {onPracticeClosed(){},phonePairingStatus:async()=>phone,
+      onPhonePairingStatus(fn){window.setPhone=change=>fn({...phone,...change});}};
+  });
+  await page.goto(f.url);
+  await page.locator('#settings-open').click();
+  const status = page.locator('#delay-store-status');
+  await page.locator('#license-open').click();
+  await status.getByText('Подписка SameReply Plus активна.').waitFor();
+  assert.equal(await page.locator('#license-choose').isVisible(),false);
+  await page.getByRole('button',{name:'Управлять подпиской'}).click();
+  await page.getByRole('button',{name:'Показать ключ для переноса'}).click();
+  await status.getByText(/SR-TEST-KEY/).waitFor();
+  assert.deepEqual(actions.filter(a => ['manage','key'].includes(a)),['manage','key']);
+  await page.locator('#delay-close').click();
+  state = {...state,prepaid:true,expiresAt:new Date(2027,0,27,12).getTime()};
+  await page.locator('#license-open').click();
+  await status.getByText('SameReply Plus оплачен до 24 января 2027 г.').waitFor();
+  await Promise.all([page.waitForResponse(/license\/manage/),page.getByRole('button',{name:'Продлить на месяц'}).click()]);
+  await page.locator('#license-manage:visible').waitFor();
+  // Coming back from Tribute shows the added month at once.
+  state = {...state,expiresAt:new Date(2027,1,27,12).getTime()};
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await status.getByText(/оплачен до 24 февраля 2027/).waitFor();
+  await page.locator('#delay-close').click();
+  await page.locator('#phone-plan-note').waitFor();
+  state = {enabled:true,card:true,owned:false,ended:'lapsed',status:'product'};
+  await page.locator('#phone-connect').click();
+  await status.getByText(/Подписка закончилась/).waitFor();
+  await page.getByRole('button',{name:'Управлять подпиской'}).waitFor();
+  assert.equal(await page.locator('#license-show-key').isVisible(),false);
+  assert.equal(await page.locator('#license-choose').isVisible(),true);
 });
 
 test('Chrome: Telegram activation opens the license dialog, leaves the 16th unsent and keeps manual entry',
@@ -761,7 +808,7 @@ test('Chrome: direct download sends the 16th after ten seconds, cancels the 17th
   assert.equal(await page.locator('#delay-footer').isVisible(),false);
   assert.equal(await page.locator('#license-draft').isVisible(),true);
   assert.equal(visits,0);
-  await page.getByRole('button',{name:'Перейти в Tribute · от $5'}).click();
+  await page.getByRole('button',{name:'Перейти в Tribute · $5 за месяц'}).click();
   await page.locator('#license-key:enabled').waitFor();
   assert.equal(visits,1);
   assert.equal(await page.locator('#delay-footer').isVisible(),false);

@@ -71,11 +71,12 @@ For the version downloaded from our website:
 | Send delay | 10 seconds from message 16 | None |
 | Critical updates | Yes | Yes |
 | Regular in-app updates | No | Yes |
+| SameReply on your phone (up to 3 devices) | No | Yes |
 | In-app technical support | No | Yes |
 
 The first 15 successful sends each day are instant. WhatsApp and email share one counter that resets at local midnight. From the 16th message on, each message goes out automatically after 10 seconds unless you cancel.
 
-**SameReply Plus starts at $5. One payment, no subscription.** Activation covers one installation and survives updates. It can't be transferred to another computer or restored after deleting the app's data.
+**SameReply Plus is $5 a month. Cancel anytime.** The subscription works on one computer and can be moved to another with your key. After you cancel, Plus works until the end of the paid month.
 
 You can keep using SameReply for free and download the latest free version manually at any time.
 

@@ -43,6 +43,7 @@ export function createPairingSession({
   clearTimer = clearTimeout,
   maxSafeSequence,
   random,
+  getPass,
   onCandidate,
   onVerificationCode,
   onApproved,
@@ -202,6 +203,7 @@ export function createPairingSession({
     WebSocketImpl,
     ...(maxSafeSequence !== undefined ? { maxSafeSequence } : {}),
     ...(random ? { random } : {}),
+    getPass,
     onPaired(newPairing) {
       savedPairing = newPairing;
     },

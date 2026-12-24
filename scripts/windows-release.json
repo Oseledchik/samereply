@@ -1,10 +1,10 @@
 {
   "critical": false,
   "notes": {
-    "ru": "Упростили подключение переводчика и добавили выбор входа через ChatGPT или Codex. Можно настроить громкость входящих сообщений или отключить звук. В обучении показано, как переключаться между списком чатов и колонками.",
-    "en": "Choose ChatGPT or Codex when connecting your translator. Adjust the volume of incoming message alerts or mute them. The guide now shows how to switch between the chat list and columns.",
-    "es": "Elegí ChatGPT o Codex al conectar el traductor. Ajustá el volumen de los avisos de mensajes o silencialos. La guía muestra cómo cambiar entre la lista de chats y las columnas.",
-    "pt": "Escolha ChatGPT ou Codex ao conectar o tradutor. Ajuste o volume dos avisos de mensagens ou desative o som. O guia mostra como alternar entre a lista de conversas e as colunas.",
-    "fr": "Choisissez ChatGPT ou Codex pour connecter le traducteur. Réglez le volume des alertes de message ou coupez le son. Le guide explique comment passer de la liste des discussions aux colonnes."
+    "ru": "SameReply теперь работает и с телефона. Подключите до трёх iPhone или Android по QR-коду, читайте, отвечайте и диктуйте сообщения с переводом. Доступ с телефона входит в подписку SameReply Plus. Одна кнопка микрофона следует языкам чата.",
+    "en": "SameReply now works on your phone. Connect up to three iPhone or Android phones with a QR code, then read, reply and dictate messages with translation. Phone access is included with the SameReply Plus subscription. A single microphone button now follows the chat languages.",
+    "es": "SameReply ahora funciona en el celular. Conectá hasta tres iPhone o Android con un código QR para leer, responder y dictar mensajes con traducción. El acceso desde el celular está incluido en la suscripción SameReply Plus. Un solo botón de micrófono sigue los idiomas del chat.",
+    "pt": "O SameReply agora funciona no celular. Conecte até três aparelhos iPhone ou Android com um QR code para ler, responder e ditar mensagens com tradução. O acesso pelo celular está incluído na assinatura SameReply Plus. Um único botão de microfone segue os idiomas da conversa.",
+    "fr": "SameReply fonctionne désormais sur votre téléphone. Connectez jusqu’à trois iPhone ou téléphones Android avec un QR code pour lire, répondre et dicter des messages traduits. L’accès depuis le téléphone est inclus dans l’abonnement SameReply Plus. Un seul bouton micro suit les langues de la discussion."
   }
 }

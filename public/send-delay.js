@@ -57,6 +57,10 @@ export function createSendDialog(api) {
     if (current !== state || state.dispatching) return;
     title.textContent = state.website && state.ticket ? t('Не хотите ждать?') : productName;
     $('delay-offer').hidden = !!state.owned;
+    const paid = state.website && !state.ticket && !state.busy;
+    $('license-owned').hidden = !paid || !(state.subscription || state.lapsed);
+    $('license-show-key').hidden = !state.subscription;
+    $('license-manage').textContent = t(state.prepaid ? 'Продлить на месяц' : 'Управлять подпиской');
     $('delay-apple-actions').hidden = state.website;
     $('delay-apple-copy').hidden = state.website;
     $('delay-detail').hidden = state.website;
@@ -135,6 +139,11 @@ export function createSendDialog(api) {
     key.focus();
   }
   function showLicense(state,expiresAt) {
+    if (state.subscription) {
+      if (!state.prepaid) return renderStore(state,t('Подписка SameReply Plus активна.'));
+      // The service adds three spare days to the paid month.
+      return renderStore(state,t('SameReply Plus оплачен до {0}',new Date(expiresAt-3*86400000).toLocaleDateString(getLocale(),{day:'numeric',month:'long',year:'numeric'})));
+    }
     if (!expiresAt) return renderStore(state,t('Бессрочная лицензия · Активирована'));
     const remaining = expiresAt-Date.now();
     if (remaining <= 0) {
@@ -174,11 +183,16 @@ export function createSendDialog(api) {
     state.delivery = reply.delivery ?? state.delivery;
     state.store = reply.store ?? state.store;
     state.owned = reply.owned === true;
+    state.subscription = reply.subscription === true;
+    state.lapsed = reply.ended === 'lapsed';
+    state.prepaid = reply.prepaid === true;
     state.blocked = ['storage','pending'].includes(reply.status);
     if (state.blocked || operation === 'store') state.entering = false;
     if (state.owned) {
       key.value = '';
       state.options = false;
+      if (operation === 'key' && reply.key)
+        return renderStore(state,t('Введите этот ключ на новом компьютере. На этом Plus отключится. Сохраните его и никому не передавайте: {0}',reply.key));
       return showLicense(state,reply.expiresAt);
     }
     const notice = loading && !state.blocked && !state.cardPending && reply.ended ? reply.ended : reply.status;
@@ -195,6 +209,8 @@ export function createSendDialog(api) {
       storage:'Не удалось открыть данные активации. Проверьте доступ к связке ключей и перезапустите SameReply. Не платите повторно.',
       pending:'Не удалось подтвердить активацию. Откройте это окно ещё раз, чтобы повторить проверку. Не платите повторно.',
       invalid:'Ключ или промокод не подошёл. Проверьте код и попробуйте снова.',
+      lapsed:'Подписка закончилась или платёж не прошёл. Пауза снова действует, телефон отключён. После продления Plus включится сам.',
+      moved:'Подписка перенесена на другой компьютер.',
       expired:'Срок действия промокода истёк. Задержка снова действует.',
       revoked:'Промокод аннулирован. Задержка снова действует.',
       unavailable:'Не удалось проверить покупку. Попробуйте позже.',
@@ -216,12 +232,17 @@ export function createSendDialog(api) {
     }
     show({link:true,entering:true});
   }
+  $('license-manage').onclick = () => {
+    if (current) current.away = true;
+    void websiteAction(current,'manage');
+  };
+  $('license-show-key').onclick = () => websiteAction(current,'key');
   enter.onclick = () => startActivation(current);
   choose.onclick = () => {
     if (!current?.website || choose.disabled || current.dispatching || current.owned) return;
     leaveCountdown(current);
     current.options = true;
-    checkout.textContent = current.card ? t('Оплатить через Tribute (Telegram) · от $5') : t('Перейти в Tribute · от $5');
+    checkout.textContent = current.card ? t('Оплатить через Tribute (Telegram) · $5 за месяц') : t('Перейти в Tribute · $5 за месяц');
     renderStore(current,'');
     (current.card ? card : checkout).focus();
   };
@@ -236,6 +257,10 @@ export function createSendDialog(api) {
     void websiteAction(current,'card-check');
   };
   window.addEventListener('focus',async () => {
+    if (website && current?.away && !current.busy) {
+      current.away = false;
+      return void websiteAction(current,'status');
+    }
     if (!website || !pendingCard) return;
     if (current) {
       if (current.cardPending && !current.ticket && !current.entering) check.onclick();

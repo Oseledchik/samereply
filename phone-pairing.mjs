@@ -40,6 +40,7 @@ export function createPhonePairing({
   setTimer = setTimeout,
   clearTimer = clearTimeout,
   onChange,
+  getPass, // Set where phones need SameReply Plus.
 } = {}) {
   if (!store) throw new Error('PHONE_STORE_REQUIRED');
 
@@ -47,13 +48,15 @@ export function createPhonePairing({
   let loaded = false;
   let runtime = null; // { origin, proxySessionToken }
   let paused = false;
+  const locked = () => Boolean(getPass && !getPass());
+  let wasLocked = locked();
   let storageError = null;
   let pendingInvite = null; // { invite, session, expiresAt, qrPng, candidate, timer }
   let blockerId = null;
   const activePairs = new Map(); // id -> { session, proxy, online, lastSeenAt }
 
   function syncSleepBlocker() {
-    const shouldBlock = Boolean(powerSaveBlocker && runtime && !paused && state.preventSleep && state.pairs.length > 0);
+    const shouldBlock = Boolean(powerSaveBlocker && runtime && !paused && !locked() && state.preventSleep && state.pairs.length > 0);
     if (shouldBlock && blockerId === null) {
       blockerId = powerSaveBlocker.start('prevent-app-suspension');
     } else if (!shouldBlock && blockerId !== null) {
@@ -73,6 +76,7 @@ export function createPhonePairing({
       limit: MAX_PAIRED_DEVICES,
       count: state.pairs.length,
       paused,
+      locked: locked(),
       preventSleep: Boolean(state.preventSleep),
       storageError,
       devices: state.pairs.map(item => {
@@ -148,13 +152,14 @@ export function createPhonePairing({
   }
 
   function attachSavedPair(pairRecord) {
-    if (!runtime || paused || activePairs.has(pairRecord.id)) return;
+    if (!runtime || paused || locked() || activePairs.has(pairRecord.id)) return;
     let proxy;
     const session = createSession({
       relay: pairRecord.relay || relayUrl,
       pairing: pairRecord.pairing,
       requireApproval: false,
       WebSocketImpl,
+      getPass,
       ...(pingIntervalMs !== undefined ? { pingIntervalMs } : {}),
       ...(staleAfterMs !== undefined ? { staleAfterMs } : {}),
       now,
@@ -223,6 +228,7 @@ export function createPhonePairing({
   function start(nextRuntime) {
     stopActivePairs();
     runtime = nextRuntime || null;
+    wasLocked = locked();
     ensureLoaded();
     if (runtime && !paused) {
       for (const pairRecord of state.pairs) {
@@ -264,6 +270,18 @@ export function createPhonePairing({
     return status();
   }
 
+  // Called when the subscription starts, renews or ends. Pairs stay saved.
+  function refreshAccess() {
+    if (locked() === wasLocked) return;
+    wasLocked = locked();
+    if (wasLocked) {
+      closePendingInvite({ reason: 'cancel' });
+      stopActivePairs();
+    } else for (const pairRecord of state.pairs) attachSavedPair(pairRecord);
+    syncSleepBlocker();
+    emitChange();
+  }
+
   function setPreventSleep(enabled) {
     ensureLoaded();
     if (typeof enabled !== 'boolean') throw new Error('INVALID_PREVENT_SLEEP');
@@ -277,6 +295,7 @@ export function createPhonePairing({
 
   async function createInvite() {
     ensureLoaded();
+    if (locked()) throw new Error('Телефон доступен с подпиской SameReply Plus.');
     if (!runtime) throw new Error('RUNTIME_UNAVAILABLE');
     if (paused) throw new Error('Связь с телефонами на паузе.');
     if (state.pairs.length >= MAX_PAIRED_DEVICES) {
@@ -311,6 +330,7 @@ export function createPhonePairing({
       invite,
       requireApproval: true,
       WebSocketImpl,
+      getPass,
       ...(pingIntervalMs !== undefined ? { pingIntervalMs } : {}),
       ...(staleAfterMs !== undefined ? { staleAfterMs } : {}),
       now,
@@ -513,6 +533,7 @@ export function createPhonePairing({
     stop,
     pause,
     resume,
+    refreshAccess,
     setPreventSleep,
     status,
     createInvite,

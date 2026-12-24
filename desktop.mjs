@@ -65,6 +65,7 @@ const phonePairing = createPhonePairing({
   store:createPhonePairingStore({ file:join(profile,'Connections','phone-pairs.enc'), codec }),
   publicDir:local('./public/'),
   powerSaveBlocker,
+  ...(!appStore && { getPass:() => websiteLicense?.pass() }),
   onChange(status) {
     if (window && !window.isDestroyed()) window.webContents.send('phone-pairing:changed',status);
   },
@@ -134,6 +135,7 @@ async function start(port = testRoot || appStore ? 0 : 4318) {
     version:packageInfo.version, os:(windows ? 'Windows ' : '') + process.getSystemVersion(),
     ...(testRoot && {http:async () => new Response(null,{status:404})}),
     openCheckout:url => shell.openExternal(url),
+    onChange:() => phonePairing.refreshAccess(),
   });
   const useSystemLanguages = process.platform === 'darwin' || windows;
   const systemLanguages = useSystemLanguages ? app.getPreferredSystemLanguages().map(tag => tag.split('-')[0].toLowerCase()) : [];
@@ -382,6 +384,8 @@ else {
       app.setAsDefaultProtocolClient('samereply');
     runtime = await start();
     phonePairing.start({ origin:runtime.origin, proxySessionToken:proxyToken });
+    // Wakes the daily check in an app left running; most calls never leave the computer.
+    if (websiteLicense) setInterval(() => void websiteLicense.request('entitlement').then(phonePairing.refreshAccess),3600000).unref();
     bindPhonePairingPowerEvents({ powerMonitor, phonePairing });
     actions();
     installWindow();

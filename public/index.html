@@ -301,19 +301,19 @@
         <button type="button" class="button" id="delay-redeem">Использовать код</button>
         <button type="button" class="button" id="delay-restore">Восстановить покупку</button>
       </div>
-      <p id="license-summary" hidden>SameReply Plus убирает паузу в 10 секунд и открывает доступ ко всем обновлениям и техподдержке прямо в приложении.</p>
+      <p id="license-summary" hidden>SameReply Plus: сообщения без паузы в 10 секунд, SameReply на телефоне (до 3 устройств), все обновления и техподдержка в приложении.</p>
       <section id="license-intro" hidden>
-        <button type="button" class="button primary" id="license-choose">SameReply Plus · от $5</button>
-        <span class="license-note">Один раз, без подписки</span>
+        <button type="button" class="button primary" id="license-choose">SameReply Plus · $5 в месяц</button>
+        <span class="license-note">Отменить можно в любой момент</span>
       </section>
       <section id="license-options" hidden>
-        <p id="license-benefit">Критические обновления доступны бесплатно. С Plus вы отправляете сообщения без паузы, получаете все обновления и можете обратиться в техподдержку прямо из приложения.</p>
-        <p class="license-note">Обновления сохраняют активацию. Перенести её или восстановить после удаления данных нельзя. Тарифы ИИ оплачиваются отдельно.</p>
-        <p id="license-refund">Одна покупка на одну установку. После активации возврат средств не предусмотрен, за исключением случаев, установленных законодательством.</p>
-        <p class="license-note" id="license-card-note">Картой через Dodo Payments, без Telegram. Код скидки, если есть, введите на странице оплаты. Вернитесь в SameReply после оплаты, и Plus включится автоматически на этом компьютере.</p>
-        <button type="button" class="button primary" id="license-card" aria-describedby="license-card-note license-refund">Оплатить картой (Dodo) · $5</button>
+        <p id="license-benefit">Критические обновления доступны бесплатно. С Plus вы отправляете сообщения без паузы, пользуетесь SameReply с телефона, получаете все обновления и техподдержку прямо в приложении.</p>
+        <p class="license-note">Plus работает на одном компьютере, и его можно перенести на другой. Тарифы ИИ оплачиваются отдельно.</p>
+        <p id="license-refund">После отмены Plus работает до конца оплаченного месяца. Возврат средств не предусмотрен, за исключением случаев, установленных законодательством.</p>
+        <p class="license-note" id="license-card-note">Картой через Dodo Payments, без Telegram. Подписка продлевается каждый месяц, пока вы её не отмените. Вернитесь в SameReply после оплаты, и Plus включится автоматически на этом компьютере.</p>
+        <button type="button" class="button primary" id="license-card" aria-describedby="license-card-note license-refund">Оплатить картой (Dodo) · $5 в месяц</button>
         <div id="license-telegram-note">
-          <p class="license-note">Войдите в Tribute через Telegram, не через почту, чтобы получить ключ. Итоговую сумму со сбором Tribute покажет до оплаты.</p>
+          <p class="license-note">Без автопродления: каждая оплата добавляет месяц. Войдите в Tribute через Telegram, не через почту, чтобы получить ключ. Итоговую сумму со сбором Tribute покажет до оплаты.</p>
           <p class="license-note">После оплаты откройте бота в том же аккаунте Telegram и нажмите «Активировать SameReply» на этом компьютере.</p>
         </div>
         <button type="button" class="button primary" id="license-checkout" aria-describedby="license-telegram-note license-refund"></button>
@@ -331,6 +331,10 @@
         <button type="submit" class="button primary">Активировать</button>
       </form>
     </div>
+    <section class="setting-actions" id="license-owned" hidden>
+      <button type="button" class="button" id="license-manage">Управлять подпиской</button>
+      <button type="button" class="button" id="license-show-key">Показать ключ для переноса</button>
+    </section>
     <p id="license-draft" hidden>Отправка отменена. Черновик сохранён.</p>
     <a id="license-help" target="_blank" rel="noopener noreferrer" hidden>Оплата, активация и конфиденциальность</a>
     <p role="status" id="delay-store-status" hidden></p>
@@ -396,6 +400,7 @@
       <p id="phone-storage-error" class="form-error" role="alert" hidden></p>
       <ul id="phone-devices" class="phone-devices" aria-label="Подключённые телефоны" hidden></ul>
       <p id="phone-empty" hidden>Подключённых телефонов пока нет.</p>
+      <p id="phone-plan-note" hidden>Телефон доступен с подпиской SameReply Plus.</p>
       <p id="phone-limit-note" hidden>Подключены 3 из 3 устройств. Чтобы добавить новое, сначала отсоедини одно.</p>
       <label class="startup-toggle" for="phone-prevent-sleep"><input type="checkbox" id="phone-prevent-sleep"> <span>Не давать компьютеру засыпать, чтобы телефон был на связи</span></label>
       <p>На батарее разряжается быстрее. С закрытой крышкой ноутбук всё равно уснёт.</p>

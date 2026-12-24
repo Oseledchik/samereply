@@ -1,4 +1,4 @@
-import { webcrypto } from 'node:crypto';
+import { createPublicKey, verify, webcrypto } from 'node:crypto';
 
 export const VERSION = 1;
 export const MAX_AUTH_BYTES = 512;
@@ -41,16 +41,29 @@ async function authenticate(auth) {
 
 // store.update performs an atomic read, synchronous mutation and write for one pair.
 // update(pair, mutate) calls mutate(record), with a fresh record if none exists.
-export function createRelay(store, { now = Date.now } = {}) {
+// passKey: raw Ed25519 public key (base64). Without it the relay is open, as in local tests.
+export function createRelay(store, { now = Date.now, passKey } = {}) {
+  const publicKey = passKey && createPublicKey({ format:'jwk',
+    key:{ kty:'OKP', crv:'Ed25519', x:Buffer.from(passKey,'base64').toString('base64url') } });
+  // Only the computer pays; its phones join the pair it opened.
+  function subscription({ side, pass }) {
+    if (!publicKey || side !== 'desktop') return {};
+    const [, body, plan, until, signature] = /^(([a-f0-9]{32})\.(\d{13}))\.([a-f0-9]{128})$/.exec(pass) ?? [];
+    if (!body || Number(until) <= now() || !verify(null, Buffer.from(body), publicKey, Buffer.from(signature, 'hex'))) {
+      throw new RelayError('PLAN');
+    }
+    return { plan, until:Number(until) };
+  }
   return {
     async connect(id, auth) {
       const { pair, side } = await authenticate(auth);
+      const paid = subscription(auth);
       const replaced = await store.update(pair, record => {
         const previous = record[side].id;
         record[side].id = id;
         return previous;
       });
-      return { connection: { id, pair, side }, replaced };
+      return { connection: { id, pair, side, ...paid }, replaced };
     },
 
     async packet(connection, bytes) {

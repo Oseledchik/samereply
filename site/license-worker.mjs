@@ -10,19 +10,26 @@ const id = value => Number.isSafeInteger(value) && value > 0;
 const issueKey = async (env,purchase) => 'SR-'+(await sign(env.LICENSE_SECRET,'remove-delay:'+purchase)).slice(0,32);
 
 const priceUSD = 5;
-// Only these three listings grant Plus. The separate comparison listing is not for sale.
-const tributePlus = new Map([
-  [192054,{name:'Standard', cents:500}],
-  [192056,{name:'Supporter', cents:1000}],
-  [192057,{name:'Patron', cents:2000}],
-]);
+const day = 86400000;
+const month = 31*day;
+// Time for a late renewal or a computer that was offline on the billing date.
+const grace = 3*day;
+const passLife = 10*day;
 
-function linkHub(env) {
-  const url = env.TRIBUTE_LINKHUB_URL;
-  if (env.SALES_ENABLED !== 'true' || typeof url !== 'string') return;
-  if (/^https:\/\/(?:web\.)?tribute\.tg\/[a-zA-Z0-9_-]+(?:\/[a-zA-Z0-9_-]+)*\/?$/.test(url) &&
-      !url.startsWith('https://web.tribute.tg/p/')) return url;
+const link = value => typeof value === 'string' &&
+  /^https:\/\/(?:(?:web\.)?tribute\.tg|t\.me\/tribute)\/[A-Za-z0-9_\/?=-]+$/.test(value) ? value : undefined;
+const tributeLink = env => env.SALES_ENABLED === 'true' && id(Number(env.TRIBUTE_PRODUCT_ID)) ? link(env.TRIBUTE_PRODUCT_URL) : undefined;
+
+// The relay checks this signature itself, so phones never wait for the license service.
+async function phonePass(env,installationHash,expiresAt,now) {
+  if (!env.PASS_KEY) return;
+  const key = await crypto.subtle.importKey('pkcs8',Uint8Array.from(atob(env.PASS_KEY),c => c.charCodeAt(0)),'Ed25519',false,['sign']);
+  const body = installationHash.slice(0,32)+'.'+Math.min(expiresAt ?? Infinity,now+passLife);
+  return body+'.'+hex(await crypto.subtle.sign('Ed25519',key,bytes(body)));
 }
+// prepaid: paid month by month in Tribute, nothing renews by itself.
+const valid = async (env,installationHash,expiresAt,now,key,prepaid) =>
+  reply({status:'valid',expiresAt,...(prepaid && {prepaid}),pass:await phonePass(env,installationHash,expiresAt,now),...(key && {key})});
 
 // The browser is only a payment surface. Never accept a redirect or a client-supplied
 // payment ID as evidence of payment. Test receipts cannot be issued on the public host.
@@ -42,26 +49,17 @@ async function dodo(env,http,path,body) {
 }
 
 const sessionId = value => typeof value === 'string' && /^cks_[a-zA-Z0-9_-]{1,90}$/.test(value);
+const subscriptionId = value => typeof value === 'string' && /^sub_[a-zA-Z0-9_-]{1,90}$/.test(value);
 const paymentId = value => typeof value === 'string' && /^pay_[a-zA-Z0-9_-]{1,90}$/.test(value);
 const cardProof = (env,session,installation) =>
   ['checkout',env.DODO_MODE,env.DODO_BRAND_ID,env.DODO_PRODUCT_ID,session,installation].join(':');
 
-// Only the server-side payment receipt can authorize a free checkout.
-// Dodo reports an array for stacked discounts and a single ID on older receipts.
-function matchesCardPrice(env,payment) {
-  const cents = priceUSD*100;
-  if (payment.currency !== 'USD') return false;
-  if (payment.total_amount === cents ||
-      (Number.isSafeInteger(payment.tax) && payment.tax > 0 && payment.total_amount === cents+payment.tax)) return true;
-  const expected = env.DODO_PLUS_DISCOUNT_ID;
-  if (payment.total_amount !== 0 || !expected || (payment.tax ?? 0) !== 0) return false;
-  const {discount_id,discounts} = payment;
-  if (discount_id != null && discount_id !== expected) return false;
-  if (discounts == null || (Array.isArray(discounts) && !discounts.length)) return discount_id === expected;
-  if (!Array.isArray(discounts) || discounts.length !== 1) return false;
-  const offer = discounts[0];
-  return offer?.discount_id === expected && offer.type === 'percentage' && offer.amount === 10000 &&
-    offer.usage_limit === 1 && offer.restricted_to?.length === 1 && offer.restricted_to[0] === env.DODO_PRODUCT_ID;
+async function cardSubscription(env,http,id,now) {
+  const s = await dodo(env,http,'subscriptions/'+id);
+  const next = Date.parse(s.next_billing_date);
+  if (s.subscription_id !== id || !Number.isFinite(next)) throw new Error('Wrong subscription');
+  const paid = ['active','past_due'].includes(s.status);
+  return {...s,expiresAt:paid ? Math.max(next,now)+grace : 0};
 }
 
 async function cardCheckout(env,http,{installation,dollars}) {
@@ -69,13 +67,13 @@ async function cardCheckout(env,http,{installation,dollars}) {
   const product = await dodo(env,http,'products/'+env.DODO_PRODUCT_ID);
   const price = product.price;
   if (product.product_id !== env.DODO_PRODUCT_ID || product.brand_id !== env.DODO_BRAND_ID ||
-      product.is_recurring !== false || product.license_key_enabled !== false || product.pricing_mode === 'by_country' ||
-      price?.type !== 'one_time_price' || price.price !== priceUSD*100 || price.currency !== 'USD' ||
-      price.pay_what_you_want || price.purchasing_power_parity || price.discount || price.discount_bps) return reject(409);
+      product.is_recurring !== true || product.license_key_enabled !== false || product.pricing_mode === 'by_country' ||
+      price?.type !== 'recurring_price' || price.price !== priceUSD*100 || price.currency !== 'USD' ||
+      price.payment_frequency_count !== 1 || String(price.payment_frequency_interval).toLowerCase() !== 'month' || price.purchasing_power_parity || price.discount || price.discount_bps) return reject(409);
   const {session_id:session,checkout_url:url} = await dodo(env,http,'checkouts',{
     product_cart:[{product_id:product.product_id,quantity:1}],billing_currency:'USD',
     allowed_payment_method_types:['credit','debit'],
-    feature_flags:{allow_currency_selection:false,allow_discount_code:!!env.DODO_PLUS_DISCOUNT_ID,allow_editing_addons:false},
+    feature_flags:{allow_currency_selection:false,allow_discount_code:false,allow_editing_addons:false},
   });
   const origin = env.DODO_MODE === 'test' ? 'https://test.checkout.dodopayments.com' : 'https://checkout.dodopayments.com';
   if (!sessionId(session) || url !== origin+'/session/'+session) return reject(502);
@@ -103,121 +101,64 @@ async function cardCheck(env,http,{installation,session,proof},now) {
   }
   if (checkout.payment_status !== 'succeeded' || !paymentId(checkout.payment_id)) return reply({status:'cardWaiting'});
   const p = await cardPayment(env,http,checkout.payment_id);
-  const item = p.product_cart?.[0];
-  if (p.checkout_session_id !== session || p.status !== 'succeeded' || p.subscription_id || p.subscription_ids?.length ||
-      p.product_cart?.length !== 1 || item?.product_id !== env.DODO_PRODUCT_ID || item.quantity !== 1 ||
-      !matchesCardPrice(env,p)) return reject(409);
+  if (p.checkout_session_id !== session || p.status !== 'succeeded' || !subscriptionId(p.subscription_id)) return reject(409);
   if (p.refund_status === 'full') return reply({status:'refunded'});
-  if (p.refund_status || p.disputes?.length || p.refunds?.some(r => r.status !== 'failed')) return reject(409);
-  const purchase = 'dodo:'+env.DODO_MODE+':'+p.payment_id;
+  const plan = await cardSubscription(env,http,p.subscription_id,now);
+  if (plan.product_id !== env.DODO_PRODUCT_ID) return reject(409);
+  if (plan.status === 'pending') return reply({status:'cardWaiting'});
+  if (!plan.expiresAt) return reply({status:'cardFailed'});
+  const purchase = 'dodo:'+env.DODO_MODE+':'+p.subscription_id;
   const key = await issueKey(env,purchase);
   const hash = await digest(installation);
   // Bind atomically. A retry after a lost response may recover only the same receipt.
-  await env.LICENSES.prepare(`INSERT INTO samereply_purchases (purchase_id,product_id,key_hash,installation_hash)
-    VALUES (?,?,?,?) ON CONFLICT(purchase_id) DO NOTHING`)
-    .bind(purchase,item.product_id,await digest(key),hash).run();
-  const row = await env.LICENSES.prepare('SELECT installation_hash,refunded FROM samereply_purchases WHERE purchase_id=?')
-    .bind(purchase).first();
-  if (row?.installation_hash !== hash) return reject(409);
-  return row.refunded ? reply({status:'refunded'}) : reply({status:'valid',key});
+  await env.LICENSES.prepare(`INSERT INTO samereply_subscriptions (id,key_hash,installation_hash,expires_at)
+    VALUES (?,?,?,?) ON CONFLICT(id) DO NOTHING`).bind(purchase,await digest(key),hash,plan.expiresAt).run();
+  const row = await env.LICENSES.prepare('SELECT installation_hash FROM samereply_subscriptions WHERE id=?').bind(purchase).first();
+  return row?.installation_hash === hash ? valid(env,hash,plan.expiresAt,now,key) : reject(409);
 }
 
-async function readProduct(product,env,http,catalog=false) {
-  if (!id(product) || !env.TRIBUTE_API_KEY) return {error:'нет настроек товара'};
-  const path = catalog ? '?type=digital&size=100&page=1&desc=true' : '/'+product;
-  try {
-    const response = await http('https://tribute.tg/api/v1/products'+path,{
-      headers:{'Api-Key':env.TRIBUTE_API_KEY,'Cache-Control':'no-cache'},redirect:'manual',signal:AbortSignal.timeout(5500),
-    });
-    if (!response.ok) return {error:'HTTP '+response.status};
-    const body = await response.json();
-    if (catalog && !Array.isArray(body?.rows)) return {error:'неожиданный формат'};
-    const matches = row => row?.id === product || row?.id === String(product);
-    const item = catalog ? body.rows.find(matches) : body;
-    if (!matches(item)) return {error:catalog ? 'товар не найден' : 'не совпал номер товара'};
-    return {item};
-  } catch (e) {
-    return {error:e instanceof SyntaxError ? 'неверный формат' : e?.name === 'TimeoutError' ? 'тайм-аут' : 'ошибка связи'};
-  }
-}
-
-async function moderation(product,env,http) {
-  // Tribute also returns "new" for a live card. Do not infer moderation from its availability.
-  const labels = {new:'Статус не описан в документации',pending:'На проверке',approved:'Одобрен',rejected:'Отклонён'};
-  const errors = [];
-  for (const catalog of [false,true]) {
-    const {item,error} = await readProduct(product,env,http,catalog);
-    const status = item?.status;
-    if (typeof status === 'string' && Object.hasOwn(labels,status))
-      return labels[status]+' ('+status+')'+(catalog ? ' · по каталогу' : '');
-    const reason = typeof status === 'string' && /^[a-z_]{1,24}$/i.test(status)
-      ? 'неизвестный статус: '+status : 'нет статуса';
-    errors.push((catalog ? 'каталог: ' : 'карточка: ')+(error || reason));
-    if (!id(product) || !env.TRIBUTE_API_KEY || ['HTTP 401','HTTP 403','HTTP 429','тайм-аут'].includes(error)) break;
-  }
-  return 'Не удалось получить статус ('+errors.join('; ')+').';
-}
-
-async function checkout(input,env,http) {
-  const hub = linkHub(env);
-  if (!hub || input?.dollars !== priceUSD) return reject(403);
-  // Older clients only know the fixed $5 checkout and a single product slug.
-  const listings = [...tributePlus].filter(([,offer])=>input.linkHub === true || offer.cents === priceUSD*100);
-  const results = await Promise.all(listings.map(([number])=>readProduct(number,env,http)));
-  let standard;
-  for (const {item} of results) {
-    if (!item) return reject(503);
-    const offer = tributePlus.get(item.id);
-    const slug = /^https:\/\/web\.tribute\.tg\/p\/([A-Za-z0-9_-]{1,100})\/?$/.exec(item.webLink)?.[1];
-    if (!offer || !slug || item.type !== 'digital' || item.isCustom !== false ||
-        item.status !== 'approved' || item.acceptCards !== true ||
-        item.amount !== offer.cents || item.currency?.toLowerCase() !== 'usd') return reject(409);
-    if (offer.cents === priceUSD*100) standard = slug;
-  }
-  return reply(input.linkHub === true ? {linkHub:hub} : {slug:standard});
-}
-
-async function tribute(request,raw,env) {
+async function tribute(request,raw,env,now) {
   const signature = request.headers.get('trbt-signature') || '';
   if (!/^[a-f0-9]{64}$/i.test(signature)) return reject(401);
   const mac = Uint8Array.from(signature.match(/../g),part => parseInt(part,16));
   if (!await crypto.subtle.verify('HMAC',await keyFor(env.TRIBUTE_API_KEY,'verify'),mac,raw)) return reject(401);
   const {name,payload:p} = JSON.parse(new TextDecoder().decode(raw));
   const refund = name === 'digital_product_refunded';
-  const offer = tributePlus.get(p?.product_id);
-  // Accept refunds on the previous listing, but do not issue new licenses for it.
-  const oldRefund = refund && id(p?.product_id) && p.product_id === Number(env.TRIBUTE_PRODUCT_5);
-  if ((!refund && name !== 'new_digital_product') || (!offer && !oldRefund)) return reply({ok:true});
-  if (!id(p.purchase_id)) return reject(400);
-  if (!refund && (p.amount !== offer.cents || p.currency?.toLowerCase() !== 'usd')) return reject(422);
-  // An email-only checkout has no verified Telegram identity. Never guess a match.
-  const buyer = id(p.telegram_user_id) ? await sign(env.LICENSE_SECRET,'buyer:'+p.telegram_user_id) : null;
-  const purchase = String(p.purchase_id);
-  const hash = await digest(await issueKey(env,purchase));
-  // Refunds win even if the notification arrives first. Retries never reset a binding.
-  await env.LICENSES.prepare(`INSERT INTO samereply_purchases (purchase_id,product_id,buyer_hash,key_hash,refunded)
-    VALUES (?,?,?,?,?) ON CONFLICT(purchase_id) DO UPDATE SET refunded=1
-    WHERE excluded.refunded=1 AND product_id=excluded.product_id`)
-    .bind(purchase,p.product_id,buyer,hash,refund ? 1 : 0).run();
+  if ((!refund && name !== 'new_digital_product') || p?.product_id !== Number(env.TRIBUTE_PRODUCT_ID)) return reply({ok:true});
+  if (!id(p.telegram_user_id) || !id(p.purchase_id)) return reject(400);
+  if (!refund && (p.amount !== priceUSD*100 || p.currency?.toLowerCase() !== 'usd')) return reject(422);
+  // One key per Telegram account: every purchase adds a month to it.
+  const stored = 'tribute:'+await sign(env.LICENSE_SECRET,'subscriber:'+p.telegram_user_id);
+  const paidAt = Date.parse(p.purchase_created_at);
+  await env.LICENSES.prepare(`INSERT INTO samereply_months (purchase_id,subscription_id,paid_at,refunded) VALUES (?,?,?,?)
+    ON CONFLICT(purchase_id) DO UPDATE SET refunded=1 WHERE excluded.refunded=1`)
+    .bind(String(p.purchase_id),stored,id(paidAt) && paidAt < now ? paidAt : now,refund ? 1 : 0).run();
+  // Always counted from all purchases, so a repeated or late event cannot add a month twice.
+  const {results} = await env.LICENSES.prepare(`SELECT paid_at FROM samereply_months
+    WHERE subscription_id=? AND refunded=0 ORDER BY paid_at`).bind(stored).all();
+  const paid = results.reduce((until,item) => Math.max(until,item.paid_at)+month,0);
+  await env.LICENSES.prepare(`INSERT INTO samereply_subscriptions (id,buyer_hash,key_hash,expires_at)
+    VALUES (?,?,?,?) ON CONFLICT(id) DO UPDATE SET expires_at=excluded.expires_at`)
+    .bind(stored,await sign(env.LICENSE_SECRET,'buyer:'+p.telegram_user_id),await digest(await issueKey(env,stored)),paid && paid+grace).run();
   return reply({ok:true});
 }
 
 const messages = {
-  ru:['Ваш одноразовый ключ SameReply','Настройки → Лицензия SameReply → Ключ или промокод. Один ключ на одну установку, без переноса и восстановления. Обновления сохраняют активацию.','Не нашёл неиспользованный ключ. Если вы только что заплатили, проверьте аккаунт Telegram и повторите /start через минуту. Не платите повторно.'],
-  en:['Your single-use SameReply key','Settings → SameReply license → Key or promo code. One installation only. No transfers or recovery. Updates keep your activation.','No unused key found. If you just paid, check your Telegram account and retry /start in a minute. Do not pay again.'],
-  es:['Tu clave de un solo uso de SameReply','Ajustes → Licencia de SameReply → Clave o código promocional. Una sola instalación, sin transferencia ni recuperación. La activación se conserva al actualizar.','No encontré una clave sin usar. Si acabás de pagar, revisá tu cuenta de Telegram y probá /start en un minuto. No vuelvas a pagar.'],
-  pt:['Sua chave de uso único do SameReply','Configurações → Licença do SameReply → Chave ou código promocional. Uma instalação, sem transferência ou recuperação. As atualizações mantêm a ativação.','Nenhuma chave disponível. Se acabou de pagar, confira a conta do Telegram e tente /start em um minuto. Não pague novamente.'],
-  fr:['Votre clé SameReply à usage unique','Paramètres → Licence SameReply → Clé ou code promo. Une seule installation, sans transfert ni récupération. Les mises à jour conservent l’activation.','Aucune clé inutilisée. Si vous venez de payer, vérifiez votre compte Telegram et réessayez /start dans une minute. Ne payez pas à nouveau.'],
+  ru:['Ваш ключ SameReply Plus','Настройки → Лицензия SameReply → Ключ или промокод. Подписка работает на одном компьютере. Чтобы перенести её, введите этот ключ на новом: на прежнем Plus отключится. Чтобы продлить, оплатите ещё месяц в Tribute: ключ останется тем же.','Не нашёл действующую подписку. Если вы только что заплатили, проверьте аккаунт Telegram и повторите /start через минуту. Не платите повторно.'],
+  en:['Your SameReply Plus key','Settings → SameReply license → Key or promo code. The subscription works on one computer. To move it, enter this key on the new one: Plus will turn off on the old one. To extend it, pay for another month in Tribute: the key stays the same.','No active subscription found. If you just paid, check your Telegram account and retry /start in a minute. Do not pay again.'],
+  es:['Tu clave de SameReply Plus','Ajustes → Licencia de SameReply → Clave o código promocional. La suscripción funciona en una computadora. Para pasarla, ingresá esta clave en la nueva: Plus se desactivará en la anterior. Para extenderla, pagá otro mes en Tribute: la clave no cambia.','No encontré una suscripción activa. Si acabás de pagar, revisá tu cuenta de Telegram y probá /start en un minuto. No vuelvas a pagar.'],
+  pt:['Sua chave do SameReply Plus','Configurações → Licença do SameReply → Chave ou código promocional. A assinatura funciona em um computador. Para transferi-la, insira esta chave no novo: o Plus será desativado no anterior. Para prolongar, pague mais um mês no Tribute: a chave continua a mesma.','Nenhuma assinatura ativa encontrada. Se acabou de pagar, confira a conta do Telegram e tente /start em um minuto. Não pague novamente.'],
+  fr:['Votre clé SameReply Plus','Paramètres → Licence SameReply → Clé ou code promo. L’abonnement fonctionne sur un ordinateur. Pour le transférer, saisissez cette clé sur le nouveau : Plus sera désactivé sur l’ancien. Pour prolonger, payez un autre mois dans Tribute : la clé reste la même.','Aucun abonnement actif trouvé. Si vous venez de payer, vérifiez votre compte Telegram et réessayez /start dans une minute. Ne payez pas à nouveau.'],
 };
 
 // Telegram accepts HTTPS buttons, not a native scheme. Only the desktop app
 // redeems the ticket: loading or previewing this page cannot bind a purchase.
 const activationCopy = {
-  ru:['Активировать SameReply','Открыть SameReply','Спасибо за покупку SameReply Plus! Нажмите кнопку ниже на том компьютере, где хотите пользоваться Plus. Кнопка действует 10 минут. Если вы на телефоне, введите ключ вручную на компьютере.','Если приложение не открылось, нажмите кнопку ниже и разрешите браузеру открыть SameReply.','На телефоне или в старой версии используйте ключ из сообщения бота в настройках SameReply на компьютере.'],
-  en:['Activate SameReply','Open SameReply','Thank you for buying SameReply Plus! Click the button below on the computer you want to activate. The button works for 10 minutes. On your phone? Enter the key manually on your computer.','If the app did not launch, click below and allow your browser to open SameReply.','On a phone or with an older version, enter the key from the bot in SameReply settings on your computer.'],
-  es:['Activar SameReply','Abrir SameReply','¡Gracias por comprar SameReply Plus! Hacé clic en el botón de abajo en la computadora que querés activar. El botón funciona durante 10 minutos. Si estás en el celular, ingresá la clave a mano en la computadora.','Si la aplicación no se abrió, hacé clic abajo y permití que el navegador abra SameReply.','Si estás en el celular o usás una versión anterior, ingresá la clave del bot en los ajustes de SameReply en tu computadora.'],
-  pt:['Ativar SameReply','Abrir SameReply','Obrigado por comprar o SameReply Plus! Clique no botão abaixo no computador que deseja ativar. O botão funciona por 10 minutos. Se estiver no celular, digite a chave manualmente no computador.','Se o aplicativo não abriu, clique abaixo e permita que o navegador abra o SameReply.','Se estiver no celular ou usando uma versão antiga, insira a chave do bot nas configurações do SameReply no computador.'],
-  fr:['Activer SameReply','Ouvrir SameReply','Merci pour votre achat de SameReply Plus ! Cliquez sur le bouton ci-dessous sur l’ordinateur à activer. Le bouton fonctionne pendant 10 minutes. Sur téléphone, saisissez la clé manuellement sur votre ordinateur.','Si l’application ne s’est pas ouverte, cliquez ci-dessous et autorisez le navigateur à ouvrir SameReply.','Sur téléphone ou avec une ancienne version, saisissez la clé du bot dans les paramètres de SameReply sur votre ordinateur.'],
+  ru:['Активировать SameReply','Открыть SameReply','Спасибо за подписку SameReply Plus! Нажмите кнопку ниже на том компьютере, где хотите пользоваться Plus. Кнопка действует 10 минут. Если вы на телефоне, введите ключ вручную на компьютере.','Если приложение не открылось, нажмите кнопку ниже и разрешите браузеру открыть SameReply.','На телефоне или в старой версии используйте ключ из сообщения бота в настройках SameReply на компьютере.'],
+  en:['Activate SameReply','Open SameReply','Thank you for subscribing to SameReply Plus! Click the button below on the computer you want to activate. The button works for 10 minutes. On your phone? Enter the key manually on your computer.','If the app did not launch, click below and allow your browser to open SameReply.','On a phone or with an older version, enter the key from the bot in SameReply settings on your computer.'],
+  es:['Activar SameReply','Abrir SameReply','¡Gracias por suscribirte a SameReply Plus! Hacé clic en el botón de abajo en la computadora que querés activar. El botón funciona durante 10 minutos. Si estás en el celular, ingresá la clave a mano en la computadora.','Si la aplicación no se abrió, hacé clic abajo y permití que el navegador abra SameReply.','Si estás en el celular o usás una versión anterior, ingresá la clave del bot en los ajustes de SameReply en tu computadora.'],
+  pt:['Ativar SameReply','Abrir SameReply','Obrigado por assinar o SameReply Plus! Clique no botão abaixo no computador que deseja ativar. O botão funciona por 10 minutos. Se estiver no celular, digite a chave manualmente no computador.','Se o aplicativo não abriu, clique abaixo e permita que o navegador abra o SameReply.','Se estiver no celular ou usando uma versão antiga, insira a chave do bot nas configurações do SameReply no computador.'],
+  fr:['Activer SameReply','Ouvrir SameReply','Merci pour votre abonnement à SameReply Plus ! Cliquez sur le bouton ci-dessous sur l’ordinateur à activer. Le bouton fonctionne pendant 10 minutes. Sur téléphone, saisissez la clé manuellement sur votre ordinateur.','Si l’application ne s’est pas ouverte, cliquez ci-dessous et autorisez le navigateur à ouvrir SameReply.','Sur téléphone ou avec une ancienne version, saisissez la clé du bot dans les paramètres de SameReply sur votre ordinateur.'],
 };
 const linkPattern = /^([bu])(\d{10})\.([a-f0-9]{64})\.([a-f0-9]{64})$/;
 
@@ -248,7 +189,6 @@ if (${linkPattern}.test(ticket) && !/Android|iPhone|iPad|iPod/i.test(navigator.u
   }});
 }
 
-const day = 86400000;
 const promoEnd = row => row.days && row.activated_at != null ? row.activated_at + row.days*day : null;
 const promoCode = async (env,seed) => 'SRP-'+(await sign(env.LICENSE_SECRET,'gift:'+seed)).slice(0,32);
 const duration = days => days ? days+' дней' : 'Бессрочно';
@@ -260,9 +200,16 @@ async function promoAdmin(env,m,now) {
     reply_markup:{keyboard:rows.map(row=>row.map(text=>({text}))),resize_keyboard:true}});
   const db = env.LICENSES;
   const text = m.text;
+  // For a subscriber who lost the computer: find the subscription number in Dodo.
+  const lost = /^\/key (sub_[a-zA-Z0-9_-]{1,90})$/.exec(text)?.[1];
+  if (lost) {
+    const purchase = 'dodo:'+env.DODO_MODE+':'+lost;
+    const row = await db.prepare('SELECT id FROM samereply_subscriptions WHERE id=?').bind(purchase).first();
+    return send(row ? '<code>'+await issueKey(env,purchase)+'</code>' : 'Подписка не найдена.');
+  }
   const terms = [7,30,0];
   if (text === 'Создать промокод') {
-    return send('На какой срок отключить задержку? Срок начнётся с активации.',[terms.map(duration),['Отмена']]);
+    return send('На какой срок включить Plus? Срок начнётся с активации.',[terms.map(duration),['Отмена']]);
   }
   const days = terms.find(n=>duration(n) === text);
   const command = /^\/(promo|revoke|more)_([1-9]\d{0,14})$/.exec(text);
@@ -311,7 +258,7 @@ async function promoAdmin(env,m,now) {
   return send(label+'\n'+info+'\n\nАннулировать: /revoke_'+row.id);
 }
 
-async function telegram(request,raw,env,ready,now,http) {
+async function telegram(request,raw,env,ready,now) {
   const token = request.headers.get('X-Telegram-Bot-Api-Secret-Token');
   if (!token || !await crypto.subtle.verify('HMAC',await keyFor(env.LICENSE_SECRET,'verify'),
     await crypto.subtle.sign('HMAC',await keyFor(env.LICENSE_SECRET,'sign'),bytes(env.TELEGRAM_WEBHOOK_SECRET)),bytes(token))) return reject(401);
@@ -321,16 +268,8 @@ async function telegram(request,raw,env,ready,now,http) {
   const challenge = /^\/start ([a-f0-9]{64})$/.exec(m.text)?.[1];
   if (env.TELEGRAM_ADMIN_ID === String(m.from.id) && m.text !== '/start license' && !challenge) {
     if (m.text === '/status') {
-      const product = Number(env.TRIBUTE_PRODUCT_5);
-      const listings = Array.from(tributePlus,([number,offer])=>[number,offer.name]);
-      if (id(product) && !tributePlus.has(product)) listings.unshift([product,'SameReply Plus']);
-      const lines = await Promise.all(listings.map(async ([number,name]) => {
-        const title = id(number) ? name+' №'+number : name;
-        return title+': '+await moderation(number,env,http);
-      }));
-      const sales = ready && linkHub(env) ? 'включены' : 'выключены';
       return reply({method:'sendMessage',chat_id:m.chat.id,
-        text:'Tribute\n'+lines.join('\n')+'\nПродажи через Tribute в приложении: '+sales+'.'});
+        text:'Оплата через Tribute в приложении: '+(ready && tributeLink(env) ? 'включена' : 'выключена')+'.'});
     }
     return promoAdmin(env,m,now);
   }
@@ -342,8 +281,8 @@ async function telegram(request,raw,env,ready,now,http) {
     return reply({method:'sendMessage',chat_id:m.chat.id,text:'SameReply · '+(Object.hasOwn(closed,locale) ? closed[locale] : closed.en)});
   }
   const buyer = await sign(env.LICENSE_SECRET,'buyer:'+m.from.id);
-  const row = await env.LICENSES.prepare(`SELECT purchase_id,key_hash FROM samereply_purchases
-    WHERE buyer_hash=? AND refunded=0 AND installation_hash IS NULL ORDER BY rowid DESC LIMIT 1`).bind(buyer).first();
+  const row = await env.LICENSES.prepare(`SELECT id,key_hash FROM samereply_subscriptions
+    WHERE buyer_hash=? AND expires_at>?`).bind(buyer,now).first();
   const lang = Object.hasOwn(messages,locale) ? locale : 'en';
   const [title,help,missing] = messages[lang];
   if (!row) return reply({method:'sendMessage',chat_id:m.chat.id,text:missing});
@@ -353,7 +292,7 @@ async function telegram(request,raw,env,ready,now,http) {
   const payload = (challenge ? 'b' : 'u')+(Math.floor(now/1000)+600)+'.'+row.key_hash;
   const mac = await sign(env.LICENSE_SECRET,'open:'+payload+':'+(challenge || ''));
   const url = 'https://samereply.impria.app/api/license/open?lang='+lang+'#'+payload+'.'+mac;
-  const text = hint+'\n\n'+title+':\n<code>'+await issueKey(env,row.purchase_id)+'</code>\n\n'+help;
+  const text = hint+'\n\n'+title+':\n<code>'+await issueKey(env,row.id)+'</code>\n\n'+help;
   return reply({method:'sendMessage',chat_id:m.chat.id,text,parse_mode:'HTML',
     reply_markup:{inline_keyboard:[[{text:label,url}]]}});
 }
@@ -389,32 +328,35 @@ async function license(env,action,{key,installation,ticket},now,http,local) {
     const expiresAt = promoEnd(row);
     if (expiresAt && expiresAt <= now) return reply({status:'expired'});
     if (row.installation_hash !== installationHash) return reply({status:'used'});
-    return reply({status:'valid',expiresAt});
+    return valid(env,installationHash,expiresAt,now);
   }
+  // The latest computer to enter the key keeps the subscription.
   if (action === 'activate' && !stale) {
-    // Only the first competing installation can claim the key. Same-install retries
-    // are safe even if the response to a successful activation was lost.
-    await env.LICENSES.prepare(`UPDATE OR IGNORE samereply_purchases SET installation_hash=?
-      WHERE key_hash=? AND installation_hash IS NULL AND refunded=0`).bind(installationHash,keyHash).run();
+    await env.LICENSES.prepare('UPDATE samereply_subscriptions SET installation_hash=? WHERE key_hash=?')
+      .bind(installationHash,keyHash).run();
   }
-  const row = await env.LICENSES.prepare('SELECT purchase_id,refunded,installation_hash FROM samereply_purchases WHERE key_hash=?')
-    .bind(keyHash).first();
+  const row = await env.LICENSES.prepare('SELECT * FROM samereply_subscriptions WHERE key_hash=?').bind(keyHash).first();
   if (!row) return reply({status:'invalid'});
-  if (row.refunded) return reply({status:'refunded'});
-  if (!row.installation_hash) return reply({status:stale ? 'stale' : 'invalid'});
-  if (row.installation_hash !== installationHash) return reply({status:'used'});
-  if (row.purchase_id.startsWith('dodo:')) {
-    const [,mode,id] = row.purchase_id.split(':');
-    if (mode !== env.DODO_MODE || !paymentId(id) || !dodoReady(env,local)) return reject(503);
-    const payment = await cardPayment(env,http,id);
-    if (payment.refund_status === 'full') {
-      await env.LICENSES.prepare('UPDATE samereply_purchases SET refunded=1 WHERE purchase_id=?').bind(row.purchase_id).run();
-      return reply({status:'refunded'});
-    }
-    if (payment.status !== 'succeeded') return reject(503);
-  }
   // After a lost reply, only the installation that already won can recover its receipt.
-  return reply({status:'valid',...(ticket && {key:await issueKey(env,row.purchase_id)})});
+  if (row.installation_hash !== installationHash) return reply({status:stale ? 'stale' : 'moved'});
+  const [provider,mode,number] = row.id.split(':');
+  let plan = {expiresAt:row.expires_at};
+  if (provider === 'dodo') {
+    if (mode !== env.DODO_MODE || !dodoReady(env,local)) return reject(503);
+    plan = await cardSubscription(env,http,number,now);
+    // "Cancel now" in Dodo also ends at the last paid date. A failed renewal never extends it.
+    if (plan.status === 'cancelled') plan.expiresAt = row.expires_at;
+    else if (plan.expiresAt && plan.expiresAt !== row.expires_at) {
+      await env.LICENSES.prepare('UPDATE samereply_subscriptions SET expires_at=? WHERE id=?').bind(plan.expiresAt,row.id).run();
+    }
+  }
+  if (action === 'manage') {
+    if (provider !== 'dodo') return tributeLink(env) ? reply({url:tributeLink(env)}) : reject(403);
+    if (!/^cus_[a-zA-Z0-9_-]{1,90}$/.test(plan.customer?.customer_id)) return reject(502);
+    return reply({url:(await dodo(env,http,'customers/'+plan.customer.customer_id+'/customer-portal/session',{})).link});
+  }
+  if (plan.expiresAt <= now) return reply({status:'expired'});
+  return valid(env,installationHash,plan.expiresAt,now,ticket && await issueKey(env,row.id),provider === 'tribute');
 }
 
 export async function handle(request,env,http = fetch,clock = Date.now) {
@@ -429,10 +371,11 @@ export async function handle(request,env,http = fetch,clock = Date.now) {
   const bot = configured && /^[a-zA-Z0-9_]{2,29}bot$/i.test(env.TELEGRAM_BOT || '') ? env.TELEGRAM_BOT : null;
   if (action === 'product' && request.method === 'GET') {
     const store = env.APP_STORE_LIVE === 'true' && /^[1-9][0-9]{5,14}$/.test(env.APP_STORE_ID) ? env.APP_STORE_ID : null;
-    return reply({enabled:!!bot && !!linkHub(env),bot,store,activationLink:!!bot,...(card && {card:true})});
+    // Versions before the subscription sold a lifetime license. Nothing is offered to them.
+    return reply({enabled:false,bot,store,activationLink:!!bot,monthly:{enabled:!!bot && !!tributeLink(env),card}});
   }
   if (!installed) return reject(503);
-  if (request.method !== 'POST' || !['check','activate','checkout','tribute','telegram','card','card-check'].includes(action)) return reject(404);
+  if (request.method !== 'POST' || !['check','activate','manage','checkout','tribute','telegram','card','card-check'].includes(action)) return reject(404);
   if (action === 'telegram' && !(env.TELEGRAM_WEBHOOK_SECRET?.length >= 32)) return reject(503);
   if (action === 'card' && !card) return reject(403);
   if (action === 'card-check' && !dodoReady(env,local)) return reject(503);
@@ -448,10 +391,10 @@ export async function handle(request,env,http = fetch,clock = Date.now) {
       chunks.push(chunk);
     }
     const raw = await new Blob(chunks).arrayBuffer();
-    if (action === 'tribute') return await tribute(request,raw,env);
-    if (action === 'telegram') return await telegram(request,raw,env,configured,clock(),http);
+    if (action === 'tribute') return await tribute(request,raw,env,clock());
+    if (action === 'telegram') return await telegram(request,raw,env,configured,clock());
     const input = JSON.parse(new TextDecoder().decode(raw));
-    if (action === 'checkout') return bot ? await checkout(input,env,http) : reject(503);
+    if (action === 'checkout') return bot && tributeLink(env) ? reply({url:tributeLink(env)}) : reject(403);
     if (action === 'card') {
       // Limit new sessions only. Checking an existing purchase must still work.
       const key = request.headers.get('CF-Connecting-IP') || 'unknown';

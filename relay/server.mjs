@@ -33,7 +33,7 @@ function clientIp(request, trustProxy) {
 }
 
 export async function startRelayServer({
-  port = DEFAULT_PORT, dbPath, trustProxy = false, maxConnectionsPerIp = DEFAULT_IP_LIMIT,
+  port = DEFAULT_PORT, dbPath, trustProxy = false, maxConnectionsPerIp = DEFAULT_IP_LIMIT, passKey,
 } = {}) {
   if (!Number.isInteger(port) || port < 0 || port > 65_535 ||
       (dbPath !== undefined && (typeof dbPath !== 'string' || !dbPath.trim())) ||
@@ -58,7 +58,7 @@ export async function startRelayServer({
       done(available, 429, 'Too Many Requests');
     },
   });
-  const closeRelay = attachWebSocketRelay(websocketServer, createRelay(store));
+  const closeRelay = attachWebSocketRelay(websocketServer, createRelay(store, { passKey }));
   let closing;
   websocketServer.on('wsClientError', (_error, socket) => rejectUpgrade(socket));
   httpServer.on('upgrade', (request, socket, head) => {
@@ -121,6 +121,7 @@ async function main() {
       port,
       dbPath: process.env.RELAY_DB_PATH,
       trustProxy: process.env.RELAY_TRUST_PROXY === '1',
+      passKey: process.env.RELAY_PASS_KEY,
       maxConnectionsPerIp: process.env.RELAY_MAX_CONNECTIONS_PER_IP === undefined
         ? DEFAULT_IP_LIMIT : Number(process.env.RELAY_MAX_CONNECTIONS_PER_IP),
     });

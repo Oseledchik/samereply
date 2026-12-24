@@ -47,6 +47,7 @@ export function createRemoteTransport(options) {
     maxInFlightBody = DEFAULT_MAX_IN_FLIGHT_BODY,
     reconnect = true,
     random,
+    getPass,
     onPaired,
     onReady,
     onEpochChange,
@@ -769,7 +770,8 @@ export function createRemoteTransport(options) {
     ws.addEventListener('open', () => {
       if (ws !== socket || closed) return;
       const auth = pairing ? pairingAuth(pairing) : invite ? invite.auth : scan.auth;
-      ws.send(JSON.stringify(auth));
+      const pass = role === 'desktop' ? getPass?.() : undefined;
+      ws.send(JSON.stringify(pass ? { ...auth, pass } : auth));
     });
 
     ws.addEventListener('message', event => {

@@ -45,8 +45,8 @@ test('Both downloads in five languages, no checkout, no unknown files, no change
     assert.match(html, /class="priceIntro"><h2>[^<]*15[^<]*<\/h2>\s*<div class="ten">10 /);
     const plus = html.match(/class="directVersion">([\s\S]*?)<\/div>/)?.[1] || '';
     assert.match(plus, /<h2>SameReply Plus<\/h2><p>[^<]+<\/p><p>[^<]*5[^<]*<\/p><small class="sale-note">[^<]+<\/small>/);
-    assert.match(plus, /<p>(?:От \$5|From \$5|Desde US\$5|A partir de US\$ 5|À partir de 5 \$ US) /);
-    assert.match(plus, /Критические|critical|críticas|critiques/);
+    assert.match(plus, /<p>(?:\$5 в месяц|\$5 a month|US\$5 por mes|US\$ 5 por mês|5 \$ US par mois)\. /);
+    assert.match(plus, /Критические|critical|críticas|critiques/i);
     assert.doesNotMatch(plus, /10|20|Tribute|Supporter|Patron|<a\b|<button|Remove Send Delay/);
     assert.doesNotMatch(html,/web\.tribute\.tg|t\.me\/|\/api\/license|undefined|<title>SameReply (?:for|para|для|pour) Mac\s*:/);
     const links = [...html.matchAll(/href="([^"]+)" download/g)].map(m=>m[1]);
@@ -136,6 +136,8 @@ test('Chrome: local worker, cold page and full scroll, desktop and phone', {skip
       page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
       await page.route('**/*', async route => {
         const url = new URL(route.request().url());
+        // Served by the separate web-download-stats Worker.
+        if (url.pathname === '/funnel.js') return route.fulfill({contentType:'text/javascript',body:''});
         if (url.origin !== origin || route.request().method() !== 'GET') {
           errors.push(url.href);
           return route.abort();

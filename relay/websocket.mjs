@@ -5,6 +5,7 @@ export const websocketOptions = { maxPayload: MAX_PACKET_BYTES, perMessageDeflat
 export const MAX_CONNECTIONS = 2_500;
 const OPEN = 1;
 const MAX_PENDING = 32;
+const MAX_PER_PLAN = 8;
 const MAX_BUFFERED = 4 * MAX_PACKET_BYTES;
 
 // Accepts an existing ws-compatible WebSocketServer. It owns the sockets for
@@ -59,6 +60,12 @@ export function attachWebSocketRelay(server, relay, { maxConnections = MAX_CONNE
         if (!sockets.has(state.id)) {
           await disconnect(connection);
           return;
+        }
+        // One plan is one computer: up to 3 phones, an invitation and sockets being replaced.
+        const { plan } = connection;
+        if (plan && [...sockets.values()].filter(other => other.connection?.plan === plan).length >= MAX_PER_PLAN) {
+          await disconnect(connection);
+          throw new RelayError('PLAN');
         }
         state.connection = connection;
         clearTimeout(state.authTimer);
@@ -121,6 +128,7 @@ export function attachWebSocketRelay(server, relay, { maxConnections = MAX_CONNE
     for (const state of sockets.values()) {
       try {
         if (!state.alive || state.socket.readyState !== OPEN) abort(state);
+        else if (state.connection?.until <= Date.now()) abort(state, 'PLAN');
         else {
           state.alive = false;
           state.socket.ping();

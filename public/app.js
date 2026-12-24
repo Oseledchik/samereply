@@ -1225,7 +1225,9 @@ function renderPhonePairing(status = phoneState) {
   const limitReached = status.count >= status.limit;
   $('phone-limit-note').hidden = !limitReached;
   const connect = $('phone-connect');
-  connect.disabled = limitReached || Boolean(status.paused);
+  $('phone-plan-note').hidden = !status.locked;
+  connect.textContent = status.locked ? 'SameReply Plus' : t('Подключить телефон');
+  connect.disabled = !status.locked && (limitReached || Boolean(status.paused));
   if (limitReached) connect.setAttribute('aria-describedby', 'phone-limit-note');
   else if (status.paused) connect.setAttribute('aria-describedby', 'phone-paused');
   else connect.removeAttribute('aria-describedby');
@@ -1265,7 +1267,7 @@ if (desktop?.phonePairingStatus) {
   desktop.onWindowHidden?.(() => {
     if (phonePairingDialog.open) phonePairingDialog.close();
   });
-  $('phone-connect').onclick = e => void execute(e.currentTarget, async () => {
+  $('phone-connect').onclick = e => phoneState?.locked ? $('license-open').click() : void execute(e.currentTarget, async () => {
     try {
       const next = await desktop.phonePairingCreateInvite();
       formError(phonePairingDialog);
