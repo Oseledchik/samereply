@@ -63,6 +63,18 @@ test('Both downloads in five languages, no checkout, no unknown files, no change
   assert.equal((await live('/updates/mac-arm64.json')).status,404);
 });
 
+test('Windows scan note appears only for the exact scanned build, in five languages', async () => {
+  const env = {...launch, WINDOWS_RELEASES:[{version:'1.2.0',size:4}]};
+  const sha = '7ed2d0a843c074e4f2926345d96b0fd84100d23e61d31fca475c9b05da9dc5bb';
+  for (const path of Object.keys(locales)) {
+    const html = await (await worker.fetch(new Request(new URL(path,origin)),env)).text();
+    assert.ok(html.includes(`<p class="scan">`));
+    assert.ok(html.includes(`href="https://www.virustotal.com/gui/file/${sha}"`));
+    assert.ok(html.includes(`SHA-256: ${sha}`));
+    assert.doesNotMatch(await (await live(path)).text(), /<p class="scan">|virustotal/);
+  }
+});
+
 test('Home: five real pages before release, no checkout, working navigation and no indexing', async () => {
   for (const [path, lang] of Object.entries(locales)) {
     const response = await local(path);

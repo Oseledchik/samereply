@@ -85,3 +85,5 @@ Tribute: один цифровой товар 5 USD, «SameReply Plus, 1 мес�
 Tribute использует один адрес для аккаунта. Отдельный Worker `tribute-events` (`tribute-router.mjs`, POST `/tribute`) принимает JSON-привязку `SAMEREPLY_PRODUCTS` (ID текущего и снятых с продажи товаров SameReply). Их события идут в SameReply, остальные уведомления на прежний адрес. Проверка подписи остаётся у получателя. Не включайте запись тел запросов и не отправляйте тестовые покупки в другой проект. Проверка без сети: `node --test site/tribute-router.test.mjs`.
 
 Адрес в Tribute: `https://tribute-events.oseledchikse.workers.dev/tribute`. Привязки Worker: `SAME_REPLY` → `samereply-licenses`, `ORIGINAL` → `impria-site`. Для вызовов используются прежние URL получателей через их сервисы, без перенаправлений и передачи других заголовков.
+
+Windows-установщик пока без подписи Microsoft, поэтому под кнопкой EXE показана проверка VirusTotal. Она привязана к версии в `windowsScans` (`downloads.mjs`): при новой сборке проверьте установщик на VirusTotal и добавьте версию и SHA-256, иначе пометка не появится.

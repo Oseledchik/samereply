@@ -33,6 +33,17 @@ const pricing = {
     price:'5 $ US par mois. Résiliable à tout moment.',
   },
 };
+// Windows-установщик без подписи Microsoft: показываем проверку только для той сборки, которую проверяли.
+const windowsScans = {
+  '1.2.0':'7ed2d0a843c074e4f2926345d96b0fd84100d23e61d31fca475c9b05da9dc5bb',
+};
+const scanText = {
+  ru:['У Windows-версии пока нет официальной цифровой подписи, поэтому Windows может показать предупреждение. Мы проверили этот установщик на VirusTotal: ни один антивирус не нашёл угроз.','Посмотреть отчёт'],
+  en:['The Windows version has no official digital signature yet, so Windows may show a warning. We checked this installer on VirusTotal: no antivirus engine found a threat.','View the report'],
+  es:['La versión para Windows todavía no tiene firma digital oficial, así que Windows puede mostrar una advertencia. Revisamos este instalador en VirusTotal: ningún antivirus encontró amenazas.','Ver el informe'],
+  pt:['A versão para Windows ainda não tem assinatura digital oficial, por isso o Windows pode exibir um aviso. Verificamos este instalador no VirusTotal: nenhum antivírus encontrou ameaças.','Ver o relatório'],
+  fr:['La version Windows n’a pas encore de signature numérique officielle, Windows peut donc afficher un avertissement. Nous avons vérifié cet installateur sur VirusTotal : aucun antivirus n’a détecté de menace.','Voir le rapport'],
+};
 const version = /^\d{1,8}\.\d{1,8}\.\d{1,8}$/;
 const style = `<style>
 #CTA{scroll-margin-top:110px}
@@ -42,6 +53,9 @@ const style = `<style>
 #CTA .download::before{content:"↓";font-size:20px;line-height:1}
 #CTA.directCTA{align-items:start}
 #CTA .store-soon:disabled{display:block;max-width:100%;margin:12px auto 0;padding:10px 16px;border:1px solid #51616e;border-radius:10px;background:#2b3945;color:#c0c9d0;font:inherit;font-size:14px;font-weight:600;line-height:1.35;opacity:1;cursor:default}
+.windows .scan{max-width:44ch;margin:14px auto 0;font-size:13px;line-height:1.45;color:#b7cbda}
+.windows .scan a{color:var(--m,#a5efcf)}
+.windows .scan code{display:block;margin-top:6px;font-size:11px;overflow-wrap:anywhere}
 .directVersion p{max-width:58ch;margin:6px auto}
 .directVersion p:last-of-type{color:var(--m);font-weight:600}
 .directVersion .sale-note{display:block;color:#b7cbda;font-size:14px;line-height:1.45;max-width:38ch;margin:14px auto 0}
@@ -65,11 +79,14 @@ export function downloadPage(html,lang,env) {
   const macLink = button('DMG','/downloads/mac-arm64/'+mac.version+'.dmg');
   const store = `<button type="button" class="store-soon" disabled>Mac App Store · ${storeSoon[lang] || storeSoon.en}</button>`;
   const winLink = button('EXE','/updates/win-x64/'+win.version+'.exe');
+  const sha = windowsScans[win.version];
+  const [scanNote,scanLink] = scanText[lang] || scanText.en;
+  const scan = sha ? `<p class="scan">${scanNote} <a href="https://www.virustotal.com/gui/file/${sha}" target="_blank" rel="noopener">${scanLink}</a><code>SHA-256: ${sha}</code></p>` : '';
   return html.replace(/Mac(?=\s*:)/g,platforms)
     .replace('</head>',style+'<script defer src="/funnel.js"></script></head>')
     .replace(/(<button data-dest="CTA">)[^<]+/, '$1'+free)
     .replace('</select></header>',`</select><a class="download" href="#CTA">${free}</a></header>`)
     .replace(/<div class="mac">[\s\S]*?<div class="mockStatus"/,
       `<div class="mac"><h2>macOS</h2><p>Apple Silicon · ${mac.version}</p>${macLink}${store}</div>`+
-      `<div class="windows"><h2>Windows</h2><p>x64 · ${win.version}</p>${winLink}</div><div class="mockStatus"`);
+      `<div class="windows"><h2>Windows</h2><p>x64 · ${win.version}</p>${winLink}${scan}</div><div class="mockStatus"`);
 }
