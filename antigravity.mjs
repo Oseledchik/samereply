@@ -1,11 +1,52 @@
 import { spawn } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import packageInfo from './package.json' with { type:'json' };
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { homedir, tmpdir } from 'node:os';
+import { join, win32 } from 'node:path';
 import { fail, languages } from './store.mjs';
 import { instructions, partInstructions, speechTask, translationValue } from './translate.mjs';
 import { agentSelection,localAgentEnvironment } from './agent-selection.mjs';
+
+const desktopOnlyError = 'Найдено настольное приложение Antigravity, но не найден CLI agy. Установи Antigravity CLI (команда agy) и войди в личный аккаунт Google.';
+const badLaunchError = 'Не удалось запустить найденный файл Antigravity CLI.';
+
+export function resolveAntigravityBinary(binary = 'agy', { platform = process.platform, env = {}, home = homedir(), exists = existsSync } = {}) {
+  const safeExists = file => { try { return exists(file); } catch { return false; } };
+  if (platform !== 'win32' || binary !== 'agy') return { command:binary, desktopOnly:false };
+  const profile = env.USERPROFILE || home || '';
+  const local = env.LOCALAPPDATA || (profile ? win32.join(profile, 'AppData', 'Local') : '');
+  const appData = env.APPDATA || (profile ? win32.join(profile, 'AppData', 'Roaming') : '');
+  const candidates = (env.PATH || '').split(';').filter(dir => dir && win32.isAbsolute(dir))
+    .flatMap(dir => ['agy.exe', 'agy.cmd', 'agy.bat'].map(file => win32.join(dir, file)));
+  if (local) candidates.push(
+    win32.join(local, 'agy', 'bin', 'agy.exe'),
+    win32.join(local, 'agy', 'bin', 'agy.cmd'),
+    win32.join(local, 'Microsoft', 'WinGet', 'Links', 'agy.exe'),
+    win32.join(local, 'Microsoft', 'WinGet', 'Links', 'agy.cmd'),
+  );
+  if (appData) candidates.push(win32.join(appData, 'npm', 'agy.cmd'), win32.join(appData, 'npm', 'agy.exe'));
+  const found = [...new Set(candidates)].find(safeExists);
+  if (found) return { command:found, desktopOnly:false };
+  const desktopOnly = !!local && safeExists(win32.join(local, 'Programs', 'antigravity', 'Antigravity.exe'));
+  return { command:desktopOnly ? '' : binary, desktopOnly };
+}
+
+function quoteCmdToken(value) {
+  if (typeof value !== 'string' || /[\0\r\n"%!]/.test(value)) throw fail(503, badLaunchError);
+  if (!value) return '""';
+  if (!/[ \t&|<>()^;,]/.test(value)) return value;
+  return `"${value.replace(/\\+$/, match => match + match)}"`;
+}
+
+export function antigravityLaunchSpec(command, args, { platform = process.platform, env = {} } = {}) {
+  if (platform === 'win32' && /\.(?:cmd|bat)$/i.test(command)) {
+    const comspec = env.ComSpec || win32.join(env.SystemRoot || 'C:\\Windows', 'System32', 'cmd.exe');
+    const commandLine = [command, ...args].map(quoteCmdToken).join(' ');
+    return { command:comspec, args:['/d', '/s', '/c', `"${commandLine}"`], windowsVerbatimArguments:true };
+  }
+  return { command, args, windowsVerbatimArguments:false };
+}
 
 const preference = 'antigravity_selection';
 const agent = 'samereply-translation';
@@ -81,7 +122,7 @@ const values = option => (option?.options ?? []).flatMap(entry => entry.options 
 const modelOption = options => config(options,'model','model');
 const effortOption = options => config(options,'thought_level','thinking','effort','thinking_level');
 
-export function createAntigravityTranslation({ getSetting,setSetting,binary = 'agy',launch = spawn,readRules = instructions }) {
+export function createAntigravityTranslation({ getSetting,setSetting,binary = 'agy',launch = spawn,readRules = instructions,platform = process.platform,env,exists = existsSync,home = homedir() }) {
   const shutdown = new AbortController();
   let tail = Promise.resolve();
   async function withAgent(run, { signIn = false,signal,proofread } = {}) {
@@ -100,8 +141,14 @@ export function createAntigravityTranslation({ getSetting,setSetting,binary = 'a
       await mkdir(agents,{recursive:true});
       await writeFile(join(agents,`${agent}.md`),agentDefinition(proofread),{ mode:0o600 });
       if (signal.aborted) throw cancelled();
-      child = launch(binary,['acp','--agent',agent,'--add-dir',cwd,'--sandbox','--disable-telemetry'],
-        { cwd,env:localAgentEnvironment(),stdio:['pipe','pipe','ignore'],windowsHide:true });
+      const agentEnv = env ?? localAgentEnvironment();
+      const resolved = resolveAntigravityBinary(binary, { platform, env:agentEnv, home, exists });
+      if (resolved.desktopOnly) throw fail(503, desktopOnlyError);
+      const spec = antigravityLaunchSpec(resolved.command, ['acp','--agent',agent,'--add-dir',cwd,'--sandbox','--disable-telemetry'], { platform, env:agentEnv });
+      child = launch(spec.command, spec.args, {
+        cwd, env:agentEnv, stdio:['pipe','pipe','ignore'], windowsHide:true,
+        ...(spec.windowsVerbatimArguments ? { windowsVerbatimArguments:true } : {}),
+      });
       closed = new Promise(resolve => child.once('close',resolve));
       const bridge = rpc(child);
       cancel = () => bridge.abort(cancelled());

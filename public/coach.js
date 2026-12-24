@@ -1,11 +1,38 @@
 import { t } from './i18n.js';
 
-const box = document.getElementById('context-coach');
+const box = typeof document === 'object' ? document.getElementById('context-coach') : null;
 const $ = id => document.getElementById(id);
 const edge = 10;
 const clamp = (value,min,max) => Math.max(min,Math.min(value,max));
 export const activeModal = () =>
   document.activeElement?.closest('dialog:modal') || [...document.querySelectorAll('dialog:modal')].at(-1);
+
+export function placeCoach({ innerWidth, innerHeight, modal, panel, rect, editor, coachWidth:w, coachHeight:h, targetId }) {
+  const beside = editor?.height && editor.left >= w + 2*edge;
+  const bottom = editor?.height && !beside ? editor.top : innerHeight;
+  let maxHeight = bottom < innerHeight ? `min(45dvh, ${Math.max(64,bottom-2*edge)}px)` : '';
+  let left = beside ? editor.left-w-edge :
+    innerWidth >= 840 ? clamp((panel?.right ?? innerWidth)+edge,edge,innerWidth-w-edge) : (innerWidth-w)/2;
+  let top = innerWidth >= 840 && panel ? clamp(rect.top,edge,innerHeight-h-edge) : Math.max(edge,bottom-h-edge);
+  if (!modal && targetId === 'settings-open') {
+    const targetLeft = clamp(rect.right-w,edge,innerWidth-w-edge);
+    const overlapsEditor = !!(editor?.height && targetLeft < editor.right && targetLeft+w > editor.left);
+    const limit = overlapsEditor ? Math.min(innerHeight,editor.top) : innerHeight;
+    const spaceBelow = limit-rect.bottom-2*edge;
+    if (spaceBelow >= Math.min(h,96)) {
+      left = targetLeft;
+      top = rect.bottom+edge;
+      maxHeight = spaceBelow < h ? `${Math.max(96,Math.floor(spaceBelow))}px` : '';
+    } else if (rect.left-w-2*edge >= 0) {
+      left = clamp(rect.left-w-edge,edge,innerWidth-w-edge);
+      top = clamp(rect.top,edge,Math.max(edge,innerHeight-h-edge));
+      maxHeight = h > innerHeight-2*edge ? `${Math.max(64,innerHeight-2*edge)}px` : '';
+    }
+  } else if (!modal && rect.top < top+h && rect.bottom > top && rect.left < left+w && rect.right > left) {
+    top = Math.max(edge,rect.top-h-edge);
+  }
+  return { left:Math.round(left), top:Math.round(top), maxHeight };
+}
 
 // Priority follows the task, not the current scroll position.
 export function findCue(host,cues) {
@@ -81,14 +108,10 @@ export function createCoach() {
     // In list view the chat isn't a modal. Leave both halves of the editor free.
     const editor = !modal && composer?.closest('.chat-dock') && composer.getBoundingClientRect();
     const w = box.offsetWidth;
-    const beside = editor?.height && editor.left >= w + 2*edge;
-    const bottom = editor?.height && !beside ? editor.top : innerHeight;
-    box.style.maxHeight = bottom < innerHeight ? `min(45dvh, ${Math.max(64,bottom-2*edge)}px)` : '';
-    const h = box.offsetHeight;
     if (modal) {
       docked = modal;
-      modal.dataset.coachDock = side ? 'side' : 'bottom';
-      modal.style.setProperty('--coach-reserve',`${h+edge}px`);
+      modal.dataset.coachDock = innerWidth >= 840 ? 'side' : 'bottom';
+      modal.style.setProperty('--coach-reserve',`${box.offsetHeight+edge}px`);
     }
     // Dock before revealing the target: reserving space changes a short dialog's viewport.
     if (current !== revealed) {
@@ -97,17 +120,16 @@ export function createCoach() {
     }
     const panel = modal?.getBoundingClientRect();
     const rect = (target.closest('.address-book-actions') || target).getBoundingClientRect();
-    let left = beside ? editor.left-w-edge :
-      side ? clamp((panel?.right ?? innerWidth)+edge,edge,innerWidth-w-edge) : (innerWidth-w)/2;
-    let top = side && panel ? clamp(rect.top,edge,innerHeight-h-edge) : Math.max(edge,bottom-h-edge);
-    if (target.id === 'settings-open' && rect.bottom+h+2*edge <= (editor?.height ? editor.top : innerHeight)) {
-      left = clamp(rect.right-w,edge,innerWidth-w-edge);
-      top = rect.bottom+edge;
-    } else if (!modal && rect.top < top+h && rect.bottom > top && rect.left < left+w && rect.right > left) {
-      top = Math.max(edge,rect.top-h-edge);
+    let placed = placeCoach({ innerWidth, innerHeight, modal, panel, rect, editor,
+      coachWidth:w, coachHeight:box.offsetHeight, targetId:target.id });
+    if (box.style.maxHeight !== placed.maxHeight) {
+      box.style.maxHeight = placed.maxHeight;
+      placed = placeCoach({ innerWidth, innerHeight, modal, panel, rect, editor,
+        coachWidth:box.offsetWidth, coachHeight:box.offsetHeight, targetId:target.id });
     }
-    box.style.left = `${Math.round(left)}px`;
-    box.style.top = `${Math.round(top)}px`;
+    if (modal) modal.style.setProperty('--coach-reserve',`${box.offsetHeight+edge}px`);
+    box.style.left = `${placed.left}px`;
+    box.style.top = `${placed.top}px`;
     if (entrance !== step.id) {
       entrance = step.id;
       if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {

@@ -8,6 +8,7 @@ import { openStore } from './store.mjs';
 import { prepareWorkspace, workspaceFile } from './workspace.mjs';
 import { guideLessons, guideProgress } from './public/guide-content.js';
 import { tourSteps, tips } from './public/tour-content.js';
+import { placeCoach } from './public/coach.js';
 import { interfaceLanguages } from './public/i18n.js';
 
 function temp(t) {
@@ -882,4 +883,41 @@ test('Mac help lists the full tour, continues in order and resumes the saved top
   assert.equal(await guideState(page),'hidden');
   await run.help();
   await page.locator('#help-question').getByText('Comment ajouter un groupe WhatsApp ?', {exact:true}).waitFor();
+});
+
+test('Step 7 coach stays near settings icon on desktop, short Windows viewports and beside an open composer', () => {
+  const settingsRect = { left:1180, right:1218, top:11, bottom:49, width:38, height:38 };
+  const placedDesktop = placeCoach({
+    innerWidth:1240, innerHeight:800, modal:null, panel:null,
+    rect:settingsRect, editor:null, coachWidth:305, coachHeight:150, targetId:'settings-open',
+  });
+  assert.ok(placedDesktop.top >= settingsRect.bottom && placedDesktop.top - settingsRect.bottom <= 16);
+  assert.ok(placedDesktop.left <= settingsRect.left && placedDesktop.left + 305 >= settingsRect.right - 1);
+  assert.equal(placedDesktop.maxHeight, '');
+
+  const editorTall = { left:360, right:1240, top:180, bottom:600, height:420 };
+  const placedWindows = placeCoach({
+    innerWidth:1240, innerHeight:600, modal:null, panel:null,
+    rect:settingsRect, editor:editorTall, coachWidth:305, coachHeight:180, targetId:'settings-open',
+  });
+  assert.equal(placedWindows.top, 59);
+  assert.equal(placedWindows.left, 913);
+  assert.equal(placedWindows.maxHeight, '111px');
+
+  const placedUltraShort = placeCoach({
+    innerWidth:1240, innerHeight:150, modal:null, panel:null,
+    rect:settingsRect, editor:null, coachWidth:305, coachHeight:160, targetId:'settings-open',
+  });
+  assert.equal(placedUltraShort.left, 865);
+  assert.equal(placedUltraShort.top, 10);
+  assert.equal(placedUltraShort.maxHeight, '130px');
+
+  const modalPanel = { left:200, right:720, top:80, bottom:680 };
+  const modalTarget = { left:240, right:520, top:160, bottom:198 };
+  const placedModal = placeCoach({
+    innerWidth:1240, innerHeight:800, modal:{}, panel:modalPanel,
+    rect:modalTarget, editor:null, coachWidth:305, coachHeight:140, targetId:'wa-connect',
+  });
+  assert.equal(placedModal.left, 730);
+  assert.equal(placedModal.top, 160);
 });

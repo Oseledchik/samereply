@@ -4,7 +4,7 @@ import { delimiter, join } from 'node:path';
 import { fail } from './store.mjs';
 
 export function localAgentEnvironment() {
-  const keys = ['HOME','PATH','TMPDIR','TEMP','TMP','LANG','LC_ALL','USERPROFILE','LOCALAPPDATA','APPDATA','SystemRoot','XDG_RUNTIME_DIR','DBUS_SESSION_BUS_ADDRESS'];
+  const keys = ['HOME','PATH','TMPDIR','TEMP','TMP','LANG','LC_ALL','USERPROFILE','LOCALAPPDATA','APPDATA','SystemRoot','PATHEXT','ComSpec','XDG_RUNTIME_DIR','DBUS_SESSION_BUS_ADDRESS'];
   const env = Object.fromEntries(keys.filter(key => process.env[key] != null).map(key => [key,process.env[key]]));
   // App Sandbox redirects HOME. Resolve the executables only; leave HOME and login data in the container.
   const sandboxed = process.platform === 'darwin' && process.env.APP_SANDBOX_CONTAINER_ID;

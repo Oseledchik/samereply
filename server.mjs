@@ -663,8 +663,9 @@ export function createApp(options) {
     const runtime = options.codex;
     const canInstall = !!(sessionToken && runtime?.install && !apple && !demo);
     app.get('/api/translation/codex', async (_req,res) => {
-      const installed = runtime ? (await runtime.check()).installed : true;
-      res.json({installed,installable:canInstall});
+      const status = runtime ? await runtime.check() : { installed:true };
+      res.json({ installed:!!status.installed, installable:canInstall,
+        ...(status.installed || !status.reason ? {} : { reason:status.reason, ...(status.code ? { code:status.code } : {}) }) });
     });
     if (canInstall) action('/translation/codex/install', async () => {
       try { await runtime.install(); }

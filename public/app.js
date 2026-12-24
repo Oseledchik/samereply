@@ -1406,13 +1406,18 @@ async function checkCodex(install = false) {
   status.textContent = install ? t('Скачиваем и проверяем Codex…') : t('Проверяем Codex…');
   try {
     if (install) await api('/translation/codex/install',{});
-    const {installed,installable} = await api('/translation/codex');
+    const {installed,installable,reason,code} = await api('/translation/codex');
     if (check !== codexCheck) return;
     setup.hidden = installed;
     $('codex-auth').hidden = !installed;
     if (installed) return;
-    status.textContent = installable ? t('Codex не найден. Установи его для SameReply. Терминал и пароль администратора не нужны.') :
-      t('Codex не найден. Установи Codex CLI по инструкции OpenAI, затем нажми «Проверить снова».');
+    const detail = code || reason || 'unknown';
+    status.textContent = reason === 'version_mismatch' ? t('Найден Codex, но версия не подходит ({0}).',detail)
+      : reason === 'permission_denied' ? t('Нет прав на запуск найденного Codex.')
+      : reason === 'timeout' ? t('Проверка версии Codex не уложилась во время.')
+      : reason === 'launch_failed' ? t('Найден Codex, но запустить его не удалось ({0}).',detail)
+      : installable ? t('Codex не найден. Установи его для SameReply. Терминал и пароль администратора не нужны.')
+      : t('Codex не найден. Установи Codex CLI по инструкции OpenAI, затем нажми «Проверить снова».');
     button.hidden = !installable;
     manual.hidden = installable;
     recheck.hidden = false;
