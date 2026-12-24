@@ -6,6 +6,7 @@ import { createRequire } from 'node:module';
 import { realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, sep } from 'node:path';
+import tls from 'node:tls';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { startDialog } from './server.mjs';
@@ -21,6 +22,11 @@ import { createLoginItem } from './desktop-login-item.mjs';
 import { bindPhonePairingPowerEvents, registerPhonePairingIpc } from './phone-pairing-ipc.mjs';
 import { isInterfaceLanguage, translate } from './public/i18n.js';
 import packageInfo from './package.json' with { type:'json' };
+
+// Антивирусы (например, AVG) и корпоративные прокси проверяют HTTPS своим сертификатом из системного списка,
+// а Node по умолчанию его не читает. Добавляем системные корни; проверка сертификатов остаётся включённой.
+try { tls.setDefaultCACertificates([...tls.getCACertificates('default'),...tls.getCACertificates('system')]); }
+catch (error) { console.warn('System certificates unavailable:',error.code || error.name); }
 
 const local = path => fileURLToPath(new URL(path,import.meta.url));
 const testRoot = process.env.DIALOG_DESKTOP_TEST_ROOT;

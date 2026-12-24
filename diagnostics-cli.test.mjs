@@ -91,6 +91,11 @@ test('OpenAI safe diagnostics cover HTTP 400, 5xx, SSE events, invalid JSON, tim
         type: 'error', code: 'rate_limit_exceeded', message: secretMsg,
       }), { headers: { 'Content-Type': 'text/event-stream' } });
     }
+    if (scenario === 'sse-limit') {
+      return new Response(sse({
+        type: 'error', error: { code: 'subscription_sharing_usage_limit_exceeded', type: 'invalid_request_error' },
+      }), { headers: { 'Content-Type': 'text/event-stream' } });
+    }
     if (scenario === 'sse-error-nested') {
       return new Response(sse({
         type: 'error', error: { code: 'server_error', type: 'tokens', message: `${secretKey} ${secretMsg}` },
@@ -150,6 +155,13 @@ test('OpenAI safe diagnostics cover HTTP 400, 5xx, SSE events, invalid JSON, tim
       return true;
     });
   }
+
+  scenario = 'sse-limit';
+  await assert.rejects(() => engine.translate(secretMsg, 'ru', 'es'), error => {
+    assert.equal(error.status, 429);
+    assert.equal(error.message, 'Лимит ChatGPT исчерпан. Проверь использование в ChatGPT. На API не переключаемся.');
+    return true;
+  });
 
   scenario = 'models-500';
   await assert.rejects(() => engine.models('chatgpt'), error => {

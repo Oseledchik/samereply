@@ -1,10 +1,10 @@
 {
   "critical": false,
   "notes": {
-    "ru": "Улучшено обнаружение и запуск Codex и Antigravity CLI на Windows (включая запуск .cmd и понятное сообщение, если установлено только настольное приложение Antigravity). Добавлена безопасная диагностика ошибок OpenAI без раскрытия ключей и текста сообщений. Подсказка на шаге 7 интерактивного тура теперь остаётся рядом с кнопкой настроек.",
-    "en": "Improved Codex and Antigravity CLI detection and launch on Windows (including .cmd execution and a clearer message when only the Antigravity desktop app is installed). Added safe OpenAI error diagnostics without exposing keys or message text. The Step 7 tour hint now stays close to the Settings button.",
-    "es": "Se mejoró la detección y el inicio de Codex y Antigravity CLI en Windows (incluida la ejecución de .cmd y un mensaje más claro si solo está instalada la app de escritorio Antigravity). Se agregó diagnóstico seguro de errores de OpenAI sin exponer claves ni texto de mensajes. La pista del paso 7 del recorrido ahora permanece junto al botón de Ajustes.",
-    "pt": "Melhoramos a detecção e a inicialização do Codex e do Antigravity CLI no Windows (incluindo execução de .cmd e uma mensagem mais clara quando apenas o app de desktop Antigravity está instalado). Adicionamos diagnóstico seguro de erros da OpenAI sem expor chaves nem texto das mensagens. A dica da etapa 7 do tour agora fica próxima ao botão de Configurações.",
-    "fr": "Meilleure détection et lancement de Codex et Antigravity CLI sous Windows (y compris l’exécution des fichiers .cmd et un message plus clair si seule l’application de bureau Antigravity est installée). Ajout d’un diagnostic sûr des erreurs OpenAI sans exposer ni clés ni texte des messages. L’infobulle de l’étape 7 du guide reste désormais près du bouton Paramètres."
+    "ru": "Исправлено подключение на компьютерах, где антивирус или прокси проверяет HTTPS (ошибка UNABLE_TO_VERIFY_LEAF_SIGNATURE). Когда кончается лимит подписки ChatGPT, программа теперь пишет об этом прямо.",
+    "en": "Fixed connecting on computers where an antivirus or proxy inspects HTTPS (UNABLE_TO_VERIFY_LEAF_SIGNATURE error). When your ChatGPT subscription limit runs out, the app now says so plainly.",
+    "es": "Se corrigió la conexión en equipos donde un antivirus o proxy inspecciona HTTPS (error UNABLE_TO_VERIFY_LEAF_SIGNATURE). Cuando se agota el límite de la suscripción de ChatGPT, la app ahora lo dice claramente.",
+    "pt": "Corrigida a conexão em computadores onde um antivírus ou proxy inspeciona HTTPS (erro UNABLE_TO_VERIFY_LEAF_SIGNATURE). Quando o limite da assinatura do ChatGPT acaba, o app agora informa isso claramente.",
+    "fr": "Connexion corrigée sur les ordinateurs où un antivirus ou un proxy inspecte le HTTPS (erreur UNABLE_TO_VERIFY_LEAF_SIGNATURE). Lorsque la limite de l’abonnement ChatGPT est atteinte, l’application le dit désormais clairement."
   }
 }

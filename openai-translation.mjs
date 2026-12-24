@@ -39,6 +39,7 @@ const formatDiagnostic = (stage, http, event, reason, code, type) => [
 const handledErrors = new WeakSet();
 function providerFailure(status, mode, detail) {
   const info = detail ? formatDiagnostic(...detail) : '';
+  if (detail?.[4] === 'subscription_sharing_usage_limit_exceeded') status = 429;
   const error = status === 401 ? fail(401, mode === 'chatgpt' ? planSignInAgain : 'OpenAI не принял API-ключ.')
     : status === 403 ? fail(403, mode === 'chatgpt'
       ? 'Этот аккаунт или план ChatGPT не дал доступа к переводу. Проверь аккаунт на странице OpenAI.'
