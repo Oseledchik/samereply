@@ -21,9 +21,7 @@ export function createLoginItem({
       const enabled = Boolean(raw?.openAtLogin);
       const status = raw?.status === 'requires-approval'
         ? 'requires-approval'
-        : raw?.status === 'not-found'
-          ? 'unavailable'
-          : enabled
+        : enabled
             ? 'enabled'
             : 'disabled';
       return { supported: status !== 'unavailable', enabled, status };
@@ -41,7 +39,12 @@ export function createLoginItem({
     } catch {
       throw new Error('Не удалось изменить настройку автозапуска.');
     }
-    return get();
+    // macOS answers 'not-found' until the first registration, so only the result tells whether it works.
+    const state = get();
+    if (enabled && !state.enabled && state.status !== 'requires-approval') {
+      throw new Error('Не удалось изменить настройку автозапуска.');
+    }
+    return state;
   }
 
   return { get, set };

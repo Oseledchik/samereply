@@ -95,8 +95,16 @@ test('desktop-login-item reports actual OS state across macOS, MAS, Windows and 
 
   const masApp = createFakeApp({ getResult: { openAtLogin: false, status: 'not-found' } });
   const mas = createLoginItem({ app: masApp, platform: 'darwin', appStore: true });
-  assert.deepEqual(mas.get(), { supported: false, enabled: false, status: 'unavailable' });
+  // Never registered is not the same as unsupported.
+  assert.deepEqual(mas.get(), { supported: true, enabled: false, status: 'disabled' });
   assert.deepEqual(masApp.calls.get[0], { type: 'mainAppService' });
+  assert.deepEqual(mas.set(true), { supported: true, enabled: true, status: 'enabled' });
+
+  const refused = createFakeApp({
+    getResult: { openAtLogin: false, status: 'not-found' },
+    setHandler: (_options, state) => state,
+  });
+  assert.throws(() => createLoginItem({ app: refused, platform: 'darwin' }).set(true), /автозапуска/);
 
   const winApp = createFakeApp({
     getResult: { openAtLogin: false },
