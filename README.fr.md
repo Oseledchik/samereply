@@ -60,6 +60,16 @@ SameReply conserve vos conversations et vos fichiers sur votre ordinateur. Pour 
 
 Vous pouvez désactiver le traitement par IA pour certaines conversations. [Politique de confidentialité](https://samereply.impria.app/fr/privacy)
 
+## Répondez depuis votre téléphone
+
+Avec SameReply Plus, vous lisez vos conversations et répondez depuis un iPhone ou un Android.
+
+1. Ouvrez SameReply sur l’ordinateur et affichez le code QR.
+2. Scannez-le avec l’appareil photo du téléphone.
+3. Ajoutez l’icône à l’écran d’accueil : elle s’ouvre comme une application ordinaire.
+
+Vous pouvez connecter jusqu’à 3 téléphones. L’ordinateur doit rester allumé avec SameReply ouvert.
+
 ## Version gratuite et Plus
 
 Pour la version téléchargée sur notre site :
@@ -68,14 +78,15 @@ Pour la version téléchargée sur notre site :
 | :--- | :--- | :--- |
 | WhatsApp, e-mail, traduction de texte et reconnaissance vocale | Oui | Oui |
 | Messages par jour | Illimités | Illimités |
-| Délai avant envoi | 10 secondes à partir du 16e message | Aucun |
+| Délai avant envoi | 15 secondes à partir du 16e message | Aucun |
 | Mises à jour critiques | Oui | Oui |
 | Mises à jour courantes dans l’application | Non | Oui |
+| SameReply sur le téléphone (jusqu’à 3 appareils) | Non | Oui |
 | Assistance technique dans l’application | Non | Oui |
 
-Les 15 premiers envois réussis de la journée se font sans délai. Le compteur commun à WhatsApp et aux e-mails est remis à zéro à minuit, heure locale. À partir du 16e message, chaque envoi se fait automatiquement après 10 secondes, sauf si vous l’annulez.
+Les 15 premiers envois réussis de la journée se font sans délai. Le compteur commun à WhatsApp et aux e-mails est remis à zéro à minuit, heure locale. À partir du 16e message, chaque envoi se fait automatiquement après 15 secondes, sauf si vous l’annulez.
 
-**SameReply Plus à partir de 5 $ US. Un seul paiement, sans abonnement.** L’activation est valable pour une installation et reste en place lors des mises à jour. Vous ne pouvez pas la transférer sur un autre ordinateur ni la récupérer après avoir supprimé les données de l’application.
+**SameReply Plus coûte 5 $ US par mois. Résiliable à tout moment.** L’abonnement fonctionne sur un ordinateur et peut être transféré sur un autre avec votre clé. Après résiliation, Plus reste actif jusqu’à la fin du mois payé.
 
 Vous pouvez continuer à utiliser SameReply gratuitement aussi longtemps que vous le souhaitez et télécharger manuellement la dernière version gratuite à tout moment.
 

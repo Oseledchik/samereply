@@ -1,10 +1,10 @@
 {
   "critical": false,
   "notes": {
-    "ru": "Исправлено подключение на компьютерах, где антивирус или прокси проверяет HTTPS (ошибка UNABLE_TO_VERIFY_LEAF_SIGNATURE). Когда кончается лимит подписки ChatGPT, программа теперь пишет об этом прямо.",
-    "en": "Fixed connecting on computers where an antivirus or proxy inspects HTTPS (UNABLE_TO_VERIFY_LEAF_SIGNATURE error). When your ChatGPT subscription limit runs out, the app now says so plainly.",
-    "es": "Se corrigió la conexión en equipos donde un antivirus o proxy inspecciona HTTPS (error UNABLE_TO_VERIFY_LEAF_SIGNATURE). Cuando se agota el límite de la suscripción de ChatGPT, la app ahora lo dice claramente.",
-    "pt": "Corrigida a conexão em computadores onde um antivírus ou proxy inspeciona HTTPS (erro UNABLE_TO_VERIFY_LEAF_SIGNATURE). Quando o limite da assinatura do ChatGPT acaba, o app agora informa isso claramente.",
-    "fr": "Connexion corrigée sur les ordinateurs où un antivirus ou un proxy inspecte le HTTPS (erreur UNABLE_TO_VERIFY_LEAF_SIGNATURE). Lorsque la limite de l’abonnement ChatGPT est atteinte, l’application le dit désormais clairement."
+    "ru": "Новые условия: в бесплатной версии с 16-го сообщения за день пауза перед отправкой теперь 15 секунд. SameReply Plus за $5 в месяц убирает паузу и даёт все обновления, техподдержку и работу с телефона.",
+    "en": "New terms: in the free version the wait before sending, from the 16th message of the day, is now 15 seconds. SameReply Plus at $5 a month removes the wait and includes all updates, technical support and phone access.",
+    "es": "Nuevas condiciones: en la versión gratuita, desde el mensaje 16 del día la espera antes de enviar es de 15 segundos. SameReply Plus por US$5 al mes elimina la espera e incluye todas las actualizaciones, soporte técnico y acceso desde el celular.",
+    "pt": "Novas condições: na versão gratuita, a partir da 16ª mensagem do dia a espera antes do envio agora é de 15 segundos. O SameReply Plus por US$ 5 ao mês remove a espera e inclui todas as atualizações, suporte técnico e acesso pelo celular.",
+    "fr": "Nouvelles conditions : dans la version gratuite, à partir du 16e message du jour l’attente avant l’envoi est désormais de 15 secondes. SameReply Plus à 5 $ US par mois supprime l’attente et comprend toutes les mises à jour, l’assistance et l’accès depuis le téléphone."
   }
 }

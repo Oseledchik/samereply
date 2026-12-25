@@ -466,7 +466,7 @@ for (const days of [7,30]) test('Promo '+days+' days: starts on activation, surv
   assert.equal((await offline.request('access')).owned,true);
   assert.equal(await gate.check(draft),undefined);
   advance(1);
-  assert.equal((await gate.check(draft)).remaining,10000);
+  assert.equal((await gate.check(draft)).remaining,15000);
   assert.equal((await offline.request('access')).owned,false);
   assert.equal((await other.request('activate',code)).status,'expired');
   assert.match((await admin('/promo_1')).text,/срок истёк/);

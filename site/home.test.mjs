@@ -42,7 +42,7 @@ test('Both downloads in five languages, no checkout, no unknown files, no change
     assert.doesNotMatch(html,/downloads-note|Unsigned installer/);
     assert.match(html,/<div class="windows"><h2>Windows<\/h2><p>x64 · 0\.2\.6<\/p><a [^>]+ download>[^<]+ EXE<\/a><\/div>/);
     assert.match(html, /data-dest="PRICE">[^<]*Plus<\/button>/);
-    assert.match(html, /class="priceIntro"><h2>[^<]*15[^<]*<\/h2>\s*<div class="ten">10 /);
+    assert.match(html, /class="priceIntro"><h2>[^<]*15[^<]*<\/h2>\s*<div class="ten">15 /);
     const plus = html.match(/class="directVersion">([\s\S]*?)<\/div>/)?.[1] || '';
     assert.match(plus, /<h2>SameReply Plus<\/h2><p>[^<]+<\/p><p>[^<]*5[^<]*<\/p><small class="sale-note">[^<]+<\/small>/);
     assert.match(plus, /<p>(?:\$5 в месяц|\$5 a month|US\$5 por mes|US\$ 5 por mês|5 \$ US par mois)\. /);
@@ -90,7 +90,7 @@ test('Home: five real pages before release, no checkout, working navigation and 
     }
     assert.match(html, /<meta name="robots" content="noindex,nofollow">/);
     assert.match(html, /<h1>[^<]{3,}/);
-    assert.match(html, /class="priceIntro">[\s\S]*?15[\s\S]*?16[\s\S]*?10/);
+    assert.match(html, /class="priceIntro">[\s\S]*?15[\s\S]*?16[\s\S]*?15/);
     assert.doesNotMatch(html, /web\.tribute\.tg|t\.me|\/api\/license|(?:\$|USD\s*)(?:10|20)\b|<form\b|\.dmg|ru-01-preview|undefined|index\.html/i);
     assert.deepEqual(html.match(/<dialog\b[^>]*>/g), [
       '<dialog id="advisor" aria-labelledby="chooseTitle">',

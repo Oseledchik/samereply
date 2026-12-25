@@ -173,7 +173,7 @@ test('the countdown keeps the email thread approved at the green arrow', async t
   const draft = await f.draft(f.email);
   const { delay } = await f.send(draft);
   receive('Invoice');
-  f.sim.elapsed += 10000;
+  f.sim.elapsed += 15000;
   assert.equal((await f.send(draft,delay.ticket)).state,'sent');
   assert.equal(f.sim.thread.mail_id,'<Booking@example.com>');
   assert.equal(f.sim.thread.subject,'Booking');
@@ -196,14 +196,14 @@ test(channel+': mixed channels, 15/16/17, cancel, one-shot ticket, failed and un
   await first15();
   const a = await draft(wa);
   const first = await send(a);
-  assert.equal(first.delay.remaining,10000);
+  assert.equal(first.delay.remaining,15000);
   await call('/store/cancel',{ticket:first.delay.ticket});
-  sim.elapsed += 12000;
+  sim.elapsed += 17000;
   await send(a,first.delay.ticket,409);
   assert.equal(sent.length,8);
   const {delay} = await send(a);
-  assert.equal(delay.remaining,10000);
-  sim.elapsed += 9999;
+  assert.equal(delay.remaining,15000);
+  sim.elapsed += 14999;
   assert.equal((await send(a,delay.ticket)).delay.remaining,1);
   sim.elapsed++;
   assert.equal((await send(a,delay.ticket)).state,'sent');
@@ -211,15 +211,15 @@ test(channel+': mixed channels, 15/16/17, cancel, one-shot ticket, failed and un
   assert.equal(sent.length,9);
   const b = await draft(email);
   const other = (await send(b)).delay;
-  assert.equal(other.remaining,10000);
-  sim.elapsed += 10000;
+  assert.equal(other.remaining,15000);
+  sim.elapsed += 15000;
   assert.equal((await send(b,other.ticket)).state,'sent');
   sim.owned = true;
   assert.equal((await send(await draft(wa))).state,'sent');
   sim.owned = false;
   sim.date = new Date(2026,11,12,0,0);
   for (let i=0;i<15;i++) assert.equal((await send(await draft(wa))).state,'sent');
-  assert.equal((await send(await draft(email))).delay.remaining,10000);
+  assert.equal((await send(await draft(email))).delay.remaining,15000);
 });
 }
 
@@ -268,8 +268,8 @@ test('Mac App Store: purchase, redeem and restore freeze the current send and un
     await send(row,ticket,409);
     sim.owned = true;
     finish.resolve({owned:true});
-    assert.equal((await shopping).remaining,7000);
-    sim.elapsed += 6999;
+    assert.equal((await shopping).remaining,12000);
+    sim.elapsed += 11999;
     assert.equal((await send(row,ticket)).delay.remaining,1);
     sim.elapsed++;
     assert.equal((await send(row,ticket)).state,'sent');
@@ -282,8 +282,8 @@ test('Mac App Store: purchase, redeem and restore freeze the current send and un
   assert.ok((await send(await draft(wa))).delay);
 });
 
-test('Mac App Store: the real ten-second countdown sends the edited translation once, even after a double click',
-  {skip:!process.env.BROWSER_DRIVER,timeout:25000}, async t => {
+test('Mac App Store: the real fifteen-second countdown sends the edited translation once, even after a double click',
+  {skip:!process.env.BROWSER_DRIVER,timeout:32000}, async t => {
   const f = await storeFixture(t,{clock:() => performance.now()});
   await f.first15();
   await f.call('/contacts/'+f.wa.id,{left_lang:'ru',right_lang:'es'});
@@ -302,8 +302,8 @@ test('Mac App Store: the real ten-second countdown sends the edited translation 
   await page.locator('#create-draft[data-ready]').dblclick();
   await page.locator('#delay-count').waitFor();
   assert.equal(f.sent.length,8);
-  await page.locator('#delay-result').getByText('Отправлено',{exact:true}).waitFor({timeout:14000});
-  assert.ok(performance.now()-start >= 10000);
+  await page.locator('#delay-result').getByText('Отправлено',{exact:true}).waitFor({timeout:20000});
+  assert.ok(performance.now()-start >= 15000);
   assert.equal(f.sent.length,9);
   assert.equal(f.sent.at(-1).body,'Hola, Ana');
 });
@@ -443,7 +443,7 @@ test('Chrome: Dodo is independent of Telegram in five languages; card activation
   assert.equal(await page.locator('#license-delivery').isVisible(),false);
   await page.locator('#delay-store-status').getByText(/Бессрочная лицензия/).waitFor({timeout:8500});
   await page.clock.install();
-  await page.clock.fastForward(12000);
+  await page.clock.fastForward(17000);
   await page.locator('#delay-close').click();
   assert.deepEqual(visits,[5]);
   assert.equal(await input.inputValue(),'16');
@@ -548,7 +548,7 @@ test('Chrome: Tribute starts only on confirmation, shows only the starting price
     await open.click();
     await page.locator('#license-key:visible').waitFor();
     assert.equal(await page.locator('#delay-title').innerText(),'SameReply Plus');
-    assert.match(await page.locator('#license-summary').innerText(),/SameReply Plus.*10/);
+    assert.match(await page.locator('#license-summary').innerText(),/SameReply Plus.*15/);
     const price = {ru:'$5 в месяц',en:'$5 a month',es:'US$5 por mes',pt:'US$ 5 por mês',fr:'5 $ US par mois'}[lang];
     assert.equal(await page.locator('#license-choose').innerText(),'SameReply Plus · '+price);
     const delivery = page.locator('#license-delivery');
@@ -562,7 +562,7 @@ test('Chrome: Tribute starts only on confirmation, shows only the starting price
     const once = {ru:'$5 за месяц',en:'$5 for a month',es:'US$5 por un mes',pt:'US$ 5 por um mês',fr:'5 $ US pour un mois'}[lang];
     assert.equal(await checkout.innerText(),label+' · '+once);
     assert.equal(await page.locator('#license-options button:visible').count(),1);
-    assert.match(await page.locator('#delay-terms').innerText(),/\b15\b.*\b10\b/);
+    assert.match(await page.locator('#delay-terms').innerText(),/\b15\b.*\b15\b/);
     const instructions = await page.locator('#license-options').innerText();
     assert.match(instructions,/Telegram/);
     assert.match(await page.locator('#license-benefit').innerText(),free);
@@ -749,7 +749,7 @@ test('Chrome: Telegram activation opens the license dialog, leaves the 16th unse
   assert.equal(calls.includes('activate'),false);
   assert.deepEqual(calls.filter(action=>['delivery','buy'].includes(action)),['buy','delivery']);
   await page.clock.install();
-  await page.clock.fastForward(12000);
+  await page.clock.fastForward(17000);
   assert.equal(f.sent.length,8);
   await page.locator('#delay-close').click();
   assert.equal(await input.inputValue(),'16');
@@ -760,8 +760,8 @@ test('Chrome: Telegram activation opens the license dialog, leaves the 16th unse
   assert.deepEqual(errors,[]);
 });
 
-test('Chrome: direct download sends the 16th after ten seconds, cancels the 17th for Tribute and keeps the draft',
-  {skip:!process.env.BROWSER_DRIVER,timeout:30000}, async t => {
+test('Chrome: direct download sends the 16th after fifteen seconds, cancels the 17th for Tribute and keeps the draft',
+  {skip:!process.env.BROWSER_DRIVER,timeout:40000}, async t => {
   let owned = false, visits = 0;
   const f = await storeFixture(t,{},{
     async request(action,key) {
@@ -796,7 +796,7 @@ test('Chrome: direct download sends the 16th after ten seconds, cancels the 17th
   assert.doesNotMatch(await page.locator('#send-delay').innerText(),/\$10|\$20/);
   assert.equal(await page.locator('#license-store').isVisible(),false);
   assert.equal(await page.locator('#delay-restore').isVisible(),false);
-  await page.locator('#delay-result').getByText('Отправлено',{exact:true}).waitFor({timeout:14000});
+  await page.locator('#delay-result').getByText('Отправлено',{exact:true}).waitFor({timeout:20000});
   assert.equal(await page.locator('#delay-title').innerText(),'SameReply');
   assert.equal(f.sent.length,9);
   await page.locator('#delay-close').click();
@@ -813,7 +813,7 @@ test('Chrome: direct download sends the 16th after ten seconds, cancels the 17th
   assert.equal(visits,1);
   assert.equal(await page.locator('#delay-footer').isVisible(),false);
   await page.clock.install();
-  await page.clock.fastForward(12000);
+  await page.clock.fastForward(17000);
   assert.equal(f.sent.length,9);
   await page.locator('#license-key').fill('test-activation');
   await page.locator('#license-form button').click();
@@ -1069,9 +1069,9 @@ test('Mac App Store: SameReply Plus keeps the same one-time product and its five
   assert.deepEqual(product.localizations.map(l=>l.locale).sort(),['en_US','es_ES','fr_FR','pt_BR','ru_RU']);
   for (const entry of product.localizations) {
     assert.equal(entry.displayName,'SameReply Plus');
-    assert.match(entry.description,/10/);
+    assert.match(entry.description,/15/);
   }
-  assert.equal(product.localizations.find(l=>l.locale==='en_US').description,'Send without the 10-second wait. Pay once.');
+  assert.equal(product.localizations.find(l=>l.locale==='en_US').description,'Send without the 15-second wait. Pay once.');
 });
 
 test('Chrome: Apple test receipt distinguishes a free code from another unlock, with no receipt detail in production',
@@ -1092,7 +1092,7 @@ test('Chrome: Apple test receipt distinguishes a free code from another unlock, 
     await page.getByRole('button',{name:'SameReply Plus',exact:true}).click();
     const dialog = page.getByRole('dialog',{name:'SameReply Plus',exact:true});
     await dialog.getByRole('button',{name:/SameReply Plus.*4,99 €/}).waitFor();
-    assert.match(await dialog.locator('#delay-apple-copy').innerText(),/SameReply Plus.*10/);
+    assert.match(await dialog.locator('#delay-apple-copy').innerText(),/SameReply Plus.*15/);
     assert.doesNotMatch(await dialog.innerText(),/Tribute|Telegram|Remove Send Delay|\$4\.99/);
     assert.equal(await dialog.locator('#license-summary').isVisible(),false);
     assert.equal(await dialog.locator('#license-choose').isVisible(),false);
@@ -1160,7 +1160,7 @@ test('Chrome: Mac App Store countdown cancels safely, pauses for code entry and 
   await arrow.click();
   await page.locator('#delay-count').waitFor();
   await page.keyboard.press('Escape');
-  await page.clock.fastForward(12000);
+  await page.clock.fastForward(17000);
   assert.equal(f.sent.length,8);
   await arrow.click();
   const started = Promise.withResolvers(), finish = Promise.withResolvers();
@@ -1173,8 +1173,8 @@ test('Chrome: Mac App Store countdown cancels safely, pauses for code entry and 
   assert.equal(f.sent.length,8);
   finish.resolve({status:'cancelled',owned:false});
   await page.getByText(/Ваше сообщение отправится/).waitFor();
-  f.sim.elapsed += 10000;
-  await page.clock.fastForward(10000);
+  f.sim.elapsed += 15000;
+  await page.clock.fastForward(15000);
   await page.locator('#delay-result').getByText('Отправлено',{exact:true}).waitFor();
   assert.equal(f.sent.at(-1).body,'Мой ответ');
   await page.clock.fastForward(15000);
@@ -1185,16 +1185,16 @@ test('Chrome: Mac App Store countdown cancels safely, pauses for code entry and 
   f.sim.mode = 'error';
   await arrow.click();
   await page.locator('#delay-count').waitFor();
-  f.sim.elapsed += 10000;
-  await page.clock.fastForward(10000);
+  f.sim.elapsed += 15000;
+  await page.clock.fastForward(15000);
   await page.locator('#delay-result').getByText('Не удалось отправить',{exact:true}).waitFor();
   assert.equal(await box.inputValue(),'Ответ по почте');
   await page.locator('#delay-close').click();
   f.sim.mode = 'timeout';
   await arrow.click();
   await page.locator('#delay-count').waitFor();
-  f.sim.elapsed += 10000;
-  await page.clock.fastForward(10000);
+  f.sim.elapsed += 15000;
+  await page.clock.fastForward(15000);
   await page.locator('#delay-result').getByText('Отправка не подтверждена',{exact:true}).waitFor();
 });
 const pdf = Buffer.from('%PDF-1.7\noriginal booking attachment\n%%EOF\n');

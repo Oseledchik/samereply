@@ -8,27 +8,27 @@ const labels = {
 const storeSoon = { ru:'Скоро', en:'Coming soon', es:'Próximamente', pt:'Em breve', fr:'Bientôt' };
 const pricing = {
   ru: {
-    menu:'Бесплатная версия и Plus', question:'Сколько ждать после 15-го сообщения за день?', wait:'10 секунд',
+    menu:'Бесплатная версия и Plus', question:'Сколько ждать после 15-го сообщения за день?', wait:'15 секунд',
     benefits:'Критические обновления доступны бесплатно. С Plus вы отправляете сообщения без паузы, пользуетесь SameReply с телефона, получаете все обновления и техподдержку прямо в приложении.',
     price:'$5 в месяц. Отменить можно в любой момент.',
   },
   en: {
-    menu:'Free and Plus', question:'How long is the wait after 15 messages in a day?', wait:'10 seconds',
+    menu:'Free and Plus', question:'How long is the wait after 15 messages in a day?', wait:'15 seconds',
     benefits:'Critical updates are free. With Plus, send without waiting, use SameReply on your phone, get all updates and in-app technical support.',
     price:'$5 a month. Cancel anytime.',
   },
   es: {
-    menu:'Versión gratuita y Plus', question:'¿Cuánto hay que esperar después de 15 mensajes en un día?', wait:'10 segundos',
+    menu:'Versión gratuita y Plus', question:'¿Cuánto hay que esperar después de 15 mensajes en un día?', wait:'15 segundos',
     benefits:'Las actualizaciones críticas son gratuitas. Con Plus enviás sin espera, usás SameReply en el celular, recibís todas las actualizaciones y soporte técnico en la app.',
     price:'US$5 por mes. Cancelá cuando quieras.',
   },
   pt: {
-    menu:'Versão gratuita e Plus', question:'Quanto tempo é preciso esperar após 15 mensagens no dia?', wait:'10 segundos',
+    menu:'Versão gratuita e Plus', question:'Quanto tempo é preciso esperar após 15 mensagens no dia?', wait:'15 segundos',
     benefits:'As atualizações críticas são gratuitas. Com o Plus, envie sem espera, use o SameReply no celular, receba todas as atualizações e suporte técnico no aplicativo.',
     price:'US$ 5 por mês. Cancele quando quiser.',
   },
   fr: {
-    menu:'Version gratuite et Plus', question:'Combien de temps faut-il attendre après 15 messages dans la journée ?', wait:'10 secondes',
+    menu:'Version gratuite et Plus', question:'Combien de temps faut-il attendre après 15 messages dans la journée ?', wait:'15 secondes',
     benefits:'Les mises à jour critiques sont gratuites. Avec Plus, envoyez sans attendre, utilisez SameReply sur votre téléphone, recevez toutes les mises à jour et l’assistance technique dans l’application.',
     price:'5 $ US par mois. Résiliable à tout moment.',
   },

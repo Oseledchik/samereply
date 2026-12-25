@@ -60,6 +60,16 @@ O SameReply armazena conversas e arquivos no seu computador. Para traduzir, envi
 
 Você pode desativar o processamento por IA em conversas específicas. [Política de privacidade](https://samereply.impria.app/pt/privacy)
 
+## Responda pelo celular
+
+Com o SameReply Plus, você lê as conversas e responde pelo iPhone e pelo Android.
+
+1. Abra o SameReply no computador e mostre o código QR.
+2. Escaneie o código com a câmera do celular.
+3. Adicione o ícone à tela inicial e ele abre como um aplicativo comum.
+
+É possível conectar até 3 celulares. O computador precisa estar ligado e o SameReply aberto.
+
 ## Versão gratuita e Plus
 
 Para a versão baixada do nosso site:
@@ -68,14 +78,15 @@ Para a versão baixada do nosso site:
 | :--- | :--- | :--- |
 | WhatsApp, e-mail, tradução de texto e reconhecimento de voz | Sim | Sim |
 | Mensagens por dia | Sem limite | Sem limite |
-| Espera antes do envio | 10 segundos a partir da 16ª mensagem | Sem espera |
+| Espera antes do envio | 15 segundos a partir da 16ª mensagem | Sem espera |
 | Atualizações críticas | Sim | Sim |
 | Atualizações regulares pelo app | Não | Sim |
+| SameReply no celular (até 3 aparelhos) | Não | Sim |
 | Suporte técnico pelo app | Não | Sim |
 
-Os primeiros 15 envios bem-sucedidos do dia saem sem espera. O contador é compartilhado entre WhatsApp e e-mail e zera à meia-noite, no horário local. A partir da 16ª mensagem, cada envio é feito automaticamente após 10 segundos, a menos que você cancele.
+Os primeiros 15 envios bem-sucedidos do dia saem sem espera. O contador é compartilhado entre WhatsApp e e-mail e zera à meia-noite, no horário local. A partir da 16ª mensagem, cada envio é feito automaticamente após 15 segundos, a menos que você cancele.
 
-**SameReply Plus a partir de US$ 5. Pagamento único, sem assinatura.** A ativação vale para uma instalação e é mantida nas atualizações. Não é possível transferi-la para outro computador nem recuperá-la depois de apagar os dados do app.
+**SameReply Plus custa US$ 5 por mês. Cancele quando quiser.** A assinatura funciona em um computador e pode ser transferida para outro com a sua chave. Se você cancelar, o Plus continua ativo até o fim do mês pago.
 
 Você pode continuar usando o SameReply gratuitamente por tempo indeterminado e baixar a versão gratuita mais recente manualmente quando quiser.
 

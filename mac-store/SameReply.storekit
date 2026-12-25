@@ -8,27 +8,27 @@
       "internalID" : "8122904378",
       "localizations" : [
         {
-          "description" : "Send without the 10-second wait. Pay once.",
+          "description" : "Send without the 15-second wait. Pay once.",
           "displayName" : "SameReply Plus",
           "locale" : "en_US"
         },
         {
-          "description" : "Отправляйте без паузы в 10 секунд. Разовая покупка.",
+          "description" : "Отправляйте без паузы в 15 секунд. Разовая покупка.",
           "displayName" : "SameReply Plus",
           "locale" : "ru_RU"
         },
         {
-          "description" : "Envía sin esperar 10 segundos. Pago único.",
+          "description" : "Envía sin esperar 15 segundos. Pago único.",
           "displayName" : "SameReply Plus",
           "locale" : "es_ES"
         },
         {
-          "description" : "Envie sem esperar 10 segundos. Pague uma vez.",
+          "description" : "Envie sem esperar 15 segundos. Pague uma vez.",
           "displayName" : "SameReply Plus",
           "locale" : "pt_BR"
         },
         {
-          "description" : "Envoyez sans attendre 10 secondes. Achat unique.",
+          "description" : "Envoyez sans attendre 15 secondes. Achat unique.",
           "displayName" : "SameReply Plus",
           "locale" : "fr_FR"
         }

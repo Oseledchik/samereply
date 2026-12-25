@@ -60,6 +60,16 @@ SameReply stores conversations and files locally on your computer. For translati
 
 You can turn off AI processing for individual conversations. [Privacy policy](https://samereply.impria.app/privacy)
 
+## Reply from your phone
+
+With SameReply Plus, you can read conversations and reply from iPhone and Android.
+
+1. Open SameReply on your computer and show the QR code.
+2. Scan it with your phone camera.
+3. Add the icon to your home screen, and it opens like a regular app.
+
+You can connect up to 3 phones. Your computer must stay on with SameReply running.
+
 ## Free and Plus
 
 For the version downloaded from our website:
@@ -68,13 +78,13 @@ For the version downloaded from our website:
 | :--- | :--- | :--- |
 | WhatsApp, email, text translation and speech recognition | Yes | Yes |
 | Messages per day | Unlimited | Unlimited |
-| Send delay | 10 seconds from message 16 | None |
+| Send delay | 15 seconds from message 16 | None |
 | Critical updates | Yes | Yes |
 | Regular in-app updates | No | Yes |
 | SameReply on your phone (up to 3 devices) | No | Yes |
 | In-app technical support | No | Yes |
 
-The first 15 successful sends each day are instant. WhatsApp and email share one counter that resets at local midnight. From the 16th message on, each message goes out automatically after 10 seconds unless you cancel.
+The first 15 successful sends each day are instant. WhatsApp and email share one counter that resets at local midnight. From the 16th message on, each message goes out automatically after 15 seconds unless you cancel.
 
 **SameReply Plus is $5 a month. Cancel anytime.** The subscription works on one computer and can be moved to another with your key. After you cancel, Plus works until the end of the paid month.
 

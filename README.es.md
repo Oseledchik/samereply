@@ -60,6 +60,16 @@ SameReply guarda las conversaciones y los archivos en tu computadora. Para tradu
 
 Podés desactivar el procesamiento con IA en chats específicos. [Política de privacidad](https://samereply.impria.app/es/privacy)
 
+## Respondé desde el celular
+
+Con SameReply Plus podés leer conversaciones y responder desde iPhone y Android.
+
+1. Abrí SameReply en la computadora y mostrá el código QR.
+2. Escanealo con la cámara del celular.
+3. Agregá el ícono a la pantalla de inicio y se abre como una app más.
+
+Podés conectar hasta 3 celulares. La computadora tiene que estar encendida y SameReply abierto.
+
 ## Versión gratuita y Plus
 
 Para la versión que descargás de nuestro sitio:
@@ -68,14 +78,15 @@ Para la versión que descargás de nuestro sitio:
 | :--- | :--- | :--- |
 | WhatsApp, correo, traducción de texto y reconocimiento de voz | Sí | Sí |
 | Mensajes por día | Sin límite | Sin límite |
-| Espera antes de enviar | 10 segundos a partir del mensaje 16 | Sin espera |
+| Espera antes de enviar | 15 segundos a partir del mensaje 16 | Sin espera |
 | Actualizaciones críticas | Sí | Sí |
 | Actualizaciones regulares desde la app | No | Sí |
+| SameReply en el celular (hasta 3 dispositivos) | No | Sí |
 | Soporte técnico desde la app | No | Sí |
 
-Los primeros 15 envíos exitosos del día salen sin espera. WhatsApp y el correo comparten un contador que vuelve a cero a la medianoche, hora local. A partir del mensaje 16, cada mensaje se envía automáticamente después de 10 segundos, salvo que canceles el envío.
+Los primeros 15 envíos exitosos del día salen sin espera. WhatsApp y el correo comparten un contador que vuelve a cero a la medianoche, hora local. A partir del mensaje 16, cada mensaje se envía automáticamente después de 15 segundos, salvo que canceles el envío.
 
-**SameReply Plus desde USD 5. Un solo pago, sin suscripción.** La activación corresponde a una instalación y se mantiene al actualizar. No se puede transferir a otra computadora ni recuperar después de borrar los datos de la app.
+**SameReply Plus cuesta US$5 por mes. Cancelá cuando quieras.** La suscripción funciona en una computadora y podés pasarla a otra con tu clave. Si la cancelás, Plus sigue activo hasta el final del mes pagado.
 
 Podés seguir usando SameReply gratis por tiempo indefinido y descargar la última versión gratuita de forma manual cuando quieras.
 
