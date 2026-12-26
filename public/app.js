@@ -241,6 +241,7 @@ function updateConsent() {
   const lang = getLanguage();
   for (const link of document.querySelectorAll('[data-policy]'))
     link.href = 'https://samereply.com/' + (lang === 'en' ? '' : lang+'/') + 'privacy';
+  $('about-site').href = 'https://samereply.com/' + (lang === 'en' ? '' : lang+'/');
   $('codex-share-text').textContent = sharingLabel('OpenAI');
 }
 function setCodexButtons() {

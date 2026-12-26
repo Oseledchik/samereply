@@ -368,6 +368,7 @@ test('Chrome: the logo and About say what Plus is and name the matching action',
     assert.equal(await page.locator('#about-plus').isVisible(),access.owned);
     assert.equal(await page.locator('#about-license').isVisible(),!!button);
     if (button) assert.equal(await page.locator('#about-license').textContent(),button);
+    assert.equal(await page.locator('#about-site').getAttribute('href'),'https://samereply.com/ru/');
     if (process.env.PLUS_SHOTS && reply.subscription && !reply.prepaid) await page.screenshot({path:process.env.PLUS_SHOTS});
     await page.keyboard.press('Escape');
   }
