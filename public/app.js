@@ -9,6 +9,7 @@ import { maxIncomingTranslationChars } from './message-limits.js';
 import { createHelpGuide } from './help-guide.js';
 import { createSendDialog } from './send-delay.js';
 import { websiteTools } from './website-tools.js';
+import { createPlusStatus } from './plus-status.js';
 import { activeModal, createCoach, findCue } from './coach.js';
 import { tourSteps, tips } from './tour-content.js';
 import { bindStaticText, getLanguage, getLocale, isInterfaceLanguage, localizedError, setLanguage, t } from './i18n.js';
@@ -799,6 +800,7 @@ const effortLabels = { '':'По умолчанию', none:'Без размышл
   high:'Высокий (High)', xhigh:'Очень высокий (Extra High)', max:'Максимальный (Max)' };
 const desktop = window.dialogDesktop;
 const sendDialog = createSendDialog(api);
+const plusStatus = createPlusStatus(api);
 const websiteActions = websiteTools(api,desktop?.desktopUpdate);
 desktop?.onWindowHidden?.(sendDialog.cancel);
 const welcomeGuide = $('welcome-guide');
@@ -1515,7 +1517,8 @@ async function refreshStatus() {
     websiteActions.enable(websiteLicense,storeAvailable);
     hasCodex = !!status.codexLogin;
     $('chatgpt-codex-option').hidden = !hasCodex;
-    $('about-license').hidden = !websiteLicense && !storeAvailable;
+    // The phone has no license window; its access already required Plus.
+    if (!remoteMobile) plusStatus.enable(websiteLicense,storeAvailable);
     if (demo && !reviewDemo) showReviewDemo(demo);
     const practiceChanged = translatorReady !== readyForPractice;
     const waConnected = waState !== 'connected' && wa.state === 'connected';
@@ -3740,6 +3743,7 @@ function applyInterface(locale) {
   interfaceSelect.value = welcomeLanguage.value = locale;
   if (!changed) return;
   updateStaticText();
+  plusStatus.render();
   if (settings.open) {
     void picker.refresh();
     const phase = micTest.dataset.phase || 'idle';

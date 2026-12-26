@@ -98,6 +98,7 @@ h2 { font-size:15px; }
 .brand-name span { color:var(--brand-aqua); }
 .brand:hover .brand-name { filter:brightness(1.08); }
 .brand-mark { display:block; flex:none; }
+.plus-badge { align-self:flex-start; padding:0 6px; border:1px solid var(--brand-mint); border-radius:99px; color:var(--brand-mint); font-size:11px; font-weight:700; line-height:1.5; }
 .brand b { display:block; font-size:1.25rem; line-height:1.1; }
 .board-nav { display:flex; align-self:stretch; gap:3px; margin-inline-end:7px; }
 .board-nav button { position:relative; padding:0 9px; border:0; background:none; color:var(--muted); }
@@ -253,7 +254,9 @@ dialog::backdrop { background:#050a12ba; overflow:hidden; overscroll-behavior:co
 #merge-match { padding:10px; border:1px solid var(--border); border-radius:7px; background:#0d1928; }
 .about-body { padding:24px; }
 .about-heading { display:flex; align-items:center; gap:14px; }
-.about-heading h1 { font-size:1.6875rem; }
+.about-heading h1 { display:inline-block; font-size:1.6875rem; margin-inline-end:8px; }
+.about-heading .plus-badge { vertical-align:top; }
+#about-plus-status { margin-top:4px; font-weight:700; }
 #about-version-line,.about-byline span { color:var(--muted); font-size:12px; }
 #about-version-line { margin-top:4px; font-variant-numeric:tabular-nums; }
 .about-tagline { font-size:17px; font-weight:700; }

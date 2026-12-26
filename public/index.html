@@ -11,6 +11,7 @@
   <button type="button" class="brand" id="about-open" aria-haspopup="dialog" aria-label="О SameReply" title="О SameReply">
     <img class="brand-mark" src="/samereply.svg" width="32" height="32" alt="">
     <b class="brand-name">Same<span>Reply</span></b>
+    <span class="plus-badge" id="brand-plus" hidden>Plus</span>
   </button>
   <nav class="board-nav" aria-label="Переписки"><button id="pipeline-open" aria-pressed="true">Чаты</button><button id="archive-open" aria-pressed="false">Архив</button><button id="address-book-open" aria-pressed="false">Контакты</button></nav>
   <label class="search">
@@ -158,7 +159,9 @@
       <img src="/samereply.svg" width="64" height="64" alt="">
       <div>
         <h1 class="brand-name" id="about-title" aria-label="SameReply">Same<span>Reply</span></h1>
+        <span class="plus-badge" id="about-plus" hidden>Plus</span>
         <p id="about-version-line" hidden>Версия <span id="about-version"></span></p>
+        <p id="about-plus-status" role="status" hidden></p>
       </div>
     </header>
     <p class="about-tagline">Одна переписка. Каждый пишет на своём языке.</p>

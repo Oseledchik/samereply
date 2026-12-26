@@ -343,6 +343,36 @@ test('Chrome: a click beside a window closes it, a click or a text drag inside d
   assert.equal(await open(),false);
 });
 
+test('Chrome: the logo and About say what Plus is and name the matching action', {skip:!process.env.BROWSER_DRIVER}, async t => {
+  let access = { owned:false, status:'access' };
+  const f = await storeFixture(t,{},{ async request() { return access; }, pass:() => undefined });
+  const {chromium} = await import(process.env.BROWSER_DRIVER);
+  const browser = await chromium.launch({channel:'chrome',headless:true});
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  await page.goto(f.url);
+  const paid = Date.now()+20*86400000;
+  for (const [reply,line,button] of [
+    [{},'Бесплатная версия','Подключить Plus'],
+    [{owned:true,subscription:true,expiresAt:paid},'Plus активен · оплачен до','Управление подпиской'],
+    [{owned:true,subscription:true,prepaid:true,expiresAt:paid},'Plus активен · оплачен до','Продлить на месяц'],
+    [{owned:true,expiresAt:paid},'Plus по промокоду · Осталось: 20',null],
+    [{owned:true,expiresAt:null},'Plus активирован навсегда',null],
+  ]) {
+    access = { owned:false, status:'access', ...reply };
+    await page.click('#about-open');
+    await page.locator('#about-plus-status',{hasText:line}).waitFor();
+    // Two states share a line, so wait for the button of this one.
+    if (button) await page.locator('#about-license',{hasText:button}).waitFor();
+    assert.equal(await page.locator('#brand-plus').isVisible(),access.owned);
+    assert.equal(await page.locator('#about-plus').isVisible(),access.owned);
+    assert.equal(await page.locator('#about-license').isVisible(),!!button);
+    if (button) assert.equal(await page.locator('#about-license').textContent(),button);
+    if (process.env.PLUS_SHOTS && reply.subscription && !reply.prepaid) await page.screenshot({path:process.env.PLUS_SHOTS});
+    await page.keyboard.press('Escape');
+  }
+});
+
 test('Chrome: website support and updates, one startup check, manual check and expired access',
   {skip:!process.env.BROWSER_DRIVER,timeout:25000}, async t => {
   let owned = false, response = 'license';

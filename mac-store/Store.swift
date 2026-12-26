@@ -8,6 +8,7 @@ private struct Reply: Encodable {
     var owned = false
     var price: String?
     var testFreeCode: Bool?
+    var expiresAt: Double?
     var jws: String?
 }
 
@@ -17,6 +18,7 @@ private func matches(_ transaction: Transaction) -> Bool {
 
 private func verifiedAccess(_ status: String, _ transaction: Transaction) -> Reply {
     var result = Reply(status: status, owned: true)
+    result.expiresAt = transaction.expirationDate.map { $0.timeIntervalSince1970 * 1000 }
     // A simulated full-price purchase also unlocks access. Don't mistake it for a free code.
     if #available(macOS 15, *), transaction.environment == .xcode || transaction.environment == .sandbox {
         result.testFreeCode = transaction.offer?.type == .code && transaction.price == 0
