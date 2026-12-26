@@ -1,10 +1,10 @@
 {
-  "critical": true,
+  "critical": false,
   "notes": {
-    "ru": "SameReply переехал на samereply.com: обновления, лицензия, поддержка и подключение телефона теперь идут через новый адрес. Уже подключённые телефоны продолжают работать.",
-    "en": "SameReply has moved to samereply.com: updates, licensing, support and phone connection now use the new address. Phones you have already connected keep working.",
-    "es": "SameReply se mudó a samereply.com: las actualizaciones, la licencia, el soporte y la conexión del celular usan ahora la nueva dirección. Los celulares ya conectados siguen funcionando.",
-    "pt": "O SameReply mudou para samereply.com: atualizações, licença, suporte e conexão do celular agora usam o novo endereço. Os celulares já conectados continuam funcionando.",
-    "fr": "SameReply a déménagé sur samereply.com : les mises à jour, la licence, l’assistance et la connexion du téléphone utilisent désormais la nouvelle adresse. Les téléphones déjà connectés continuent de fonctionner."
+    "ru": "Метка Plus у логотипа и понятное состояние подписки в окне «О SameReply»: до какого числа оплачено и как ею управлять. Окна закрываются кликом мимо них. Добавлена ссылка на samereply.com.",
+    "en": "A Plus badge by the logo and a clear subscription status in About SameReply: how long it is paid for and how to manage it. Windows now close with a click outside them. Added a link to samereply.com.",
+    "es": "Una etiqueta Plus junto al logo y el estado de la suscripción en «Acerca de SameReply»: hasta cuándo está paga y cómo gestionarla. Las ventanas se cierran al hacer clic afuera. Se agregó un enlace a samereply.com.",
+    "pt": "Um selo Plus ao lado do logo e o estado da assinatura em “Sobre o SameReply”: até quando está paga e como gerenciá-la. As janelas fecham com um clique fora delas. Adicionado um link para samereply.com.",
+    "fr": "Un badge Plus près du logo et l’état de l’abonnement dans « À propos de SameReply » : jusqu’à quand il est payé et comment le gérer. Les fenêtres se ferment d’un clic à côté. Ajout d’un lien vers samereply.com."
   }
 }
