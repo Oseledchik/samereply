@@ -500,8 +500,6 @@ test('Tribute: only a signed purchase of this product grants a key, only in the 
   assert.equal((await tribute({},'new_digital_product',true)).status,401);
   assert.equal((await tribute({telegram_user_id:null})).status,400);
   assert.equal((await tribute({purchase_id:'x'})).status,400);
-  assert.equal((await tribute({amount:499})).status,422);
-  assert.equal((await tribute({currency:'eur'})).status,422);
   await tribute({},'new_donation');
   await tribute({product_id:78});
   assert.equal(await getKey(),undefined);
@@ -556,6 +554,56 @@ test('Tribute: each purchase adds a month to the same key, repeats and refunds a
   assert.equal(await getKey(),key);
   const back = await client.request('product');
   assert.deepEqual([back.owned,back.expiresAt],[true,now()+34*day]);
+});
+
+test('Tribute: old and new products share a key, handle retries and refunds, and reject unknown payments',async t => {
+  const {env,tribute,getKey,now,advance,app,db} = setup(t);
+  env.TRIBUTE_ADDITIONAL_PRODUCT_ID = '78';
+  const start = now();
+  assert.equal((await tribute({product_id:77,purchase_id:101})).status,200);
+  const key = await getKey();
+  const client = app();
+  assert.equal((await client.request('activate',key)).expiresAt,start+34*day);
+  advance(day);
+  const next = {product_id:78,purchase_id:102,purchase_created_at:new Date(now()).toISOString()};
+  assert.equal((await tribute(next)).status,200);
+  assert.equal((await tribute(next)).status,200);
+  assert.equal(await getKey(),key);
+  assert.equal((await client.request('product')).expiresAt,start+65*day);
+  assert.equal((await tribute({product_id:79,purchase_id:103})).status,200);
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM samereply_months').get().n,2);
+  assert.equal((await tribute(next,'digital_product_refunded')).status,200);
+  assert.equal((await tribute(next,'digital_product_refunded')).status,200);
+  assert.equal(db.prepare('SELECT expires_at FROM samereply_subscriptions').get().expires_at,start+34*day);
+  assert.equal((await tribute({product_id:77,purchase_id:101},'digital_product_refunded')).status,200);
+  assert.equal(await getKey(),undefined);
+});
+
+test('Tribute: signed purchases are accepted independent of amount and currency',async t => {
+  const {env,tribute,getKey,db,now,advance} = setup(t);
+  env.TRIBUTE_ADDITIONAL_PRODUCT_ID = '78';
+  const start = now();
+  const first = {product_id:77,purchase_id:201,amount:700,currency:'usd'};
+  const second = {product_id:78,purchase_id:202,amount:385,currency:'XTR'};
+  assert.equal((await tribute(first,'new_digital_product',true)).status,401);
+  assert.equal((await tribute({...second,telegram_user_id:null})).status,400);
+  assert.equal((await tribute({product_id:79,purchase_id:203,amount:0,currency:'XTR'})).status,200);
+  assert.equal((await tribute({...first},'new_donation')).status,200);
+  assert.equal(await getKey(),undefined);
+  assert.equal((await tribute(first)).status,200);
+  const key = await getKey();
+  assert.match(key,/^SR-[a-f0-9]{32}$/);
+  advance(day);
+  assert.equal((await tribute(second)).status,200);
+  assert.equal((await tribute(second)).status,200);
+  assert.equal(await getKey(),key);
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM samereply_months').get().n,2);
+  assert.equal(db.prepare('SELECT expires_at FROM samereply_subscriptions').get().expires_at,start+65*day);
+  assert.equal((await tribute(second,'digital_product_refunded')).status,200);
+  assert.equal((await tribute(second,'digital_product_refunded')).status,200);
+  assert.equal((await tribute(second)).status,200);
+  assert.equal(db.prepare('SELECT expires_at FROM samereply_subscriptions').get().expires_at,start+34*day);
+  assert.equal(await getKey(),key);
 });
 
 test('The staged bot answers in private but no checkout is possible before integration',async t => {

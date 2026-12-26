@@ -124,9 +124,11 @@ async function tribute(request,raw,env,now) {
   if (!await crypto.subtle.verify('HMAC',await keyFor(env.TRIBUTE_API_KEY,'verify'),mac,raw)) return reject(401);
   const {name,payload:p} = JSON.parse(new TextDecoder().decode(raw));
   const refund = name === 'digital_product_refunded';
-  if ((!refund && name !== 'new_digital_product') || p?.product_id !== Number(env.TRIBUTE_PRODUCT_ID)) return reply({ok:true});
+  const product = p?.product_id;
+  const additional = Number(env.TRIBUTE_ADDITIONAL_PRODUCT_ID);
+  if ((!refund && name !== 'new_digital_product') ||
+      (product !== Number(env.TRIBUTE_PRODUCT_ID) && !(id(additional) && product === additional))) return reply({ok:true});
   if (!id(p.telegram_user_id) || !id(p.purchase_id)) return reject(400);
-  if (!refund && (p.amount !== priceUSD*100 || p.currency?.toLowerCase() !== 'usd')) return reject(422);
   // One key per Telegram account: every purchase adds a month to it.
   const stored = 'tribute:'+await sign(env.LICENSE_SECRET,'subscriber:'+p.telegram_user_id);
   const paidAt = Date.parse(p.purchase_created_at);
