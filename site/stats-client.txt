@@ -1,0 +1,108 @@
+// Independent of the forms: blocked analytics must never block a download or video.
+const sameReply = location.hostname === 'samereply.com';
+const mode = new URLSearchParams(location.search).get('analytics');
+let testing = mode === 'test';
+try {
+  if (testing) sessionStorage.setItem('qa-visit', '1');
+  if (mode === 'on') sessionStorage.removeItem('qa-visit');
+  testing ||= sessionStorage.getItem('qa-visit') === '1';
+} catch { /* Storage may be disabled. */ }
+function excluded() {
+  try { return document.cookie.split(';').some(v => v.trim() === 'ignore_site_stats=1'); }
+  catch { return true; }
+}
+const enabled = (sameReply || location.hostname === 'impria.app' || location.hostname === 'www.impria.app' || testing)
+  && mode !== 'off' && !navigator.webdriver && !/headless|lighthouse|pagespeed|bot|crawler|spider|preview/i.test(navigator.userAgent)
+  && navigator.doNotTrack !== '1' && !navigator.globalPrivacyControl;
+const storageKey = 'impria-funnel' + (testing ? '-test' : '');
+const pending = new Set();
+let visit;
+
+function save() {
+  try { sessionStorage.setItem(storageKey, JSON.stringify(visit)); } catch { /* Memory-only if storage is blocked. */ }
+}
+function referral() {
+  if (!document.referrer) return 'direct';
+  const host = new URL(document.referrer).hostname;
+  if (/(^|\.)samereply\.com$/.test(host)) return 'internal';
+  if (/(^|\.)(google|bing|yandex|duckduckgo)\./.test(host)) return 'search';
+  if (/(^|\.)(t\.me|telegram\.org|whatsapp\.com|facebook\.com|instagram\.com|linkedin\.com|reddit\.com|x\.com)$/.test(host)) return 'social';
+  return 'other';
+}
+function session() {
+  if (!visit) {
+    try { visit = JSON.parse(sessionStorage.getItem(storageKey)); } catch { /* New visit below. */ }
+  }
+  const now = Date.now();
+  const day = new Date(now - 10800000).toISOString().slice(0,10);
+  if (!visit || typeof visit.id !== 'string' || !Number.isFinite(visit.last) || visit.day !== day ||
+      !visit.seen || typeof visit.seen !== 'object' || now - visit.last > 30 * 60000) {
+    visit = {id: crypto.randomUUID(), day, last: now, seen: {}, source:referral()};
+  }
+  visit.last = now;
+  save();
+  return visit;
+}
+// Only a date and yes/no flags survive the tab. No browser identifier across visits.
+function firstToday(day, event) {
+  const key = storageKey + '-daily';
+  const action = ['mac','windows','base_download_click'].includes(event) ? 4 :
+    ['base_open','download_menu'].includes(event) ? 2 : 0;
+  try {
+    const [when, value] = (localStorage.getItem(key) || '').split(':');
+    const previous = when === day ? Number(value) & 7 : 0;
+    const bits = (1 | action) & ~previous;
+    if (bits) localStorage.setItem(key, day + ':' + (previous | bits));
+    return bits;
+  } catch { return null; }
+}
+function track(event) {
+  try {
+    if (!enabled || excluded() || document.prerendering) return;
+    const current = session();
+    if (['visit','base_open','base_download_click','download_menu','mac','windows'].includes(event)
+        && (event !== 'visit' || !current.seen.stats)) {
+      const id = event === 'visit' ? current.id : crypto.randomUUID();
+      void fetch('/api/web-stats', {method:'POST', credentials:'omit', mode:'same-origin',
+        cache:'no-store', referrerPolicy:'no-referrer', keepalive:true,
+        headers:{'content-type':'application/json'},
+        body:JSON.stringify({visit:current.id, id, event, test:testing, source:current.source,
+          first:firstToday(current.day,event)})})
+        .then(r => { if (r.ok && current === visit) { current.seen.stats = true; save(); } })
+        .catch(() => {});
+    }
+    if (sameReply) return;
+    const key = current.id + ':' + event;
+    if (current.seen[event] || pending.has(key)) return;
+    pending.add(key);
+    void fetch('/api/site-events', {method: 'POST', credentials: 'omit', mode: 'same-origin',
+      cache: 'no-store', referrerPolicy: 'no-referrer', keepalive: true,
+      headers: {'content-type': 'application/json'},
+      body: JSON.stringify({visit: current.id, event, test: testing})})
+      .then(response => { if (response.ok && visit === current) { current.seen[event] = true; save(); } })
+      .catch(() => {}).finally(() => pending.delete(key));
+  } catch { /* Analytics failure does not affect the page. */ }
+}
+function clicked(event) {
+  if ((!event.isTrusted && !testing) || (event.type === 'auxclick' && event.button !== 1)) return;
+  if (sameReply) {
+    if (event.target.closest?.('button[data-dest="CTA"]')) return track('download_menu');
+    const link = event.target.closest?.('a.download');
+    if (!link || link.origin !== location.origin) return;
+    if (link.getAttribute('href') === '#CTA') track('download_menu');
+    else if (/^\/downloads\/mac-arm64\/[^/]+\.dmg$/.test(link.pathname)) track('mac');
+    else if (/^\/updates\/win-x64\/[^/]+\.exe$/.test(link.pathname)) track('windows');
+    return;
+  }
+  const target = event.target.closest?.('[data-download-base], [data-architecture], #base-download-link, [data-preview-action="Watch overview"], #overview .overview-video');
+  if (!target) return;
+  if (target.matches('[data-download-base]')) track('base_open');
+  else if (target.matches('[data-architecture]')) track('base_architecture');
+  else if (target.matches('#base-download-link')) track('base_download_click');
+  else track('overview_open');
+}
+document.addEventListener('click', clicked, {capture:true});
+document.addEventListener('auxclick', clicked, {capture:true});
+document.addEventListener('impria:base-form-sent', () => track('base_form_sent'));
+if (document.prerendering) document.addEventListener('prerenderingchange', () => track('visit'), {once:true});
+else track('visit');

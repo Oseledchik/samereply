@@ -10,7 +10,7 @@ const releases = [
   {version:'0.1.3',critical:true,notes:{ru:'Исправление'}},
   {version:'0.1.2',critical:false},
 ];
-const origin = 'https://samereply.impria.app';
+const origin = 'https://samereply.com';
 function fixture({current='0.1.0',owned=false,verifyApp=async()=>{}}={}) {
   const native = new EventEmitter();
   const requests = [], files = [];

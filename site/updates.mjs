@@ -51,7 +51,7 @@ export async function desktopUpdate(request, env) {
       if (!await env.UPDATES.head(file)) return empty(404);
       const updateTo = {
         version, name:'SameReply '+version, notes:entry.notes?.en || '',
-        url:'https://samereply.impria.app/updates/mac-arm64/'+version+'.zip',
+        url:new URL(request.url).origin+'/updates/mac-arm64/'+version+'.zip',
       };
       return json({currentRelease:version,releases:[{version,updateTo}]});
     }

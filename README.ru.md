@@ -8,7 +8,7 @@
 
 **61 язык · macOS (Apple Silicon) · Windows (x64) · Открытый исходный код**
 
-[**samereply.impria.app**](https://samereply.impria.app/ru) · [Скачать для Mac](https://samereply.impria.app/ru#CTA) · [Скачать для Windows](https://samereply.impria.app/ru#CTA)
+[**samereply.com**](https://samereply.com/ru) · [Скачать для Mac](https://samereply.com/ru#CTA) · [Скачать для Windows](https://samereply.com/ru#CTA)
 
 ![Гость читает по-русски голосовое сообщение на испанском о том, где оставить чемоданы до заселения.](docs/screenshots/ru/01-voice.png)
 
@@ -58,7 +58,7 @@ SameReply поддерживает совместимые тарифы ChatGPT, 
 
 SameReply хранит переписку и файлы на вашем компьютере. Для перевода приложение передаёт выбранному ИИ-сервису текст, включая черновики по мере набора, и подходящие реплики из переписки. После установки распознавание речи работает на компьютере. Если вы переводите расшифровку, её текст тоже передаётся ИИ-сервису.
 
-Обработку с помощью ИИ можно отключить для отдельных чатов. [Политика конфиденциальности](https://samereply.impria.app/ru/privacy)
+Обработку с помощью ИИ можно отключить для отдельных чатов. [Политика конфиденциальности](https://samereply.com/ru/privacy)
 
 ## Отвечайте с телефона
 
@@ -104,7 +104,7 @@ SameReply хранит переписку и файлы на вашем комп
 
 ## Ссылки
 
-[Сайт](https://samereply.impria.app/ru) · [Скачать](https://samereply.impria.app/ru#CTA) · [Поддержка](https://samereply.impria.app/ru/support) · [Политика конфиденциальности](https://samereply.impria.app/ru/privacy)
+[Сайт](https://samereply.com/ru) · [Скачать](https://samereply.com/ru#CTA) · [Поддержка](https://samereply.com/ru/support) · [Политика конфиденциальности](https://samereply.com/ru/privacy)
 
 SameReply разрабатывается независимо от WhatsApp и Meta.
 

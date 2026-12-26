@@ -3,7 +3,7 @@ import test from 'node:test';
 import worker from './worker.mjs';
 import {translate} from '../public/i18n.js';
 
-const origin = 'https://samereply.impria.app';
+const origin = 'https://samereply.com';
 const inbox = 'verified@example.test';
 function form(overrides = {}, headers = {}) {
   const body = new URLSearchParams({email:'reader@example.test',message:'Hello',...overrides});

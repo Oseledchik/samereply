@@ -2,7 +2,8 @@ import { privacyPage } from './privacy.mjs';
 import { desktopUpdate } from './updates.mjs';
 import { downloadPage } from './downloads.mjs';
 
-const host = 'samereply.impria.app';
+// The second one is what released apps use.
+const hosts = ['samereply.com','samereply.impria.app'];
 const pages = ['', 'support', 'privacy'];
 const languages = { en: 'English', ru: 'Русский', es: 'Español', pt: 'Português', fr: 'Français' };
 const appTopics = {question:'Question',suggestion:'Suggestion',bug:'Bug',complaint:'Complaint'};
@@ -227,7 +228,7 @@ async function contact(request,env,lang,{inApp = false,appStore = false} = {}) {
   let topic;
   const problem = (status,notice,fields) => inApp ? new Response(null,{status,headers})
     : new Response(render(lang,'support',{notice,topic,appStore,...fields}),{status,headers});
-  if (!inApp && request.headers.get('Origin') !== 'https://'+host) return problem(403,'invalid');
+  if (!inApp && request.headers.get('Origin') !== new URL(request.url).origin) return problem(403,'invalid');
   if (request.headers.get('Content-Type')?.split(';')[0] !== 'application/x-www-form-urlencoded') return problem(415,'invalid');
   if (!request.body) return problem(400,'invalid');
   // Some clients stream the form without a Content-Length header.
@@ -265,7 +266,7 @@ async function contact(request,env,lang,{inApp = false,appStore = false} = {}) {
       // The App Store version proves its subscription with Apple's signed purchase instead of a key.
       const transaction = data.get('transaction');
       if (transaction) appStore = true;
-      const check = await env.LICENSE_SERVICE.fetch('https://'+host+'/api/license/'+(transaction ? 'apple' : 'check'),{
+      const check = await env.LICENSE_SERVICE.fetch(new URL(request.url).origin+'/api/license/'+(transaction ? 'apple' : 'check'),{
         method:'POST', headers:{'Content-Type':'application/json'},
         body:JSON.stringify(transaction ? {transaction} : {key:data.get('key'),installation:data.get('installation')})
       });
@@ -276,7 +277,7 @@ async function contact(request,env,lang,{inApp = false,appStore = false} = {}) {
         details = 'SameReply '+version+' · macOS '+os+'\n';
     }
     const result = await env.MAIL.send({
-      from:'samereply@impria.app', to:env.RECIPIENT, replyTo:email,
+      from:'samereply@samereply.com', to:env.RECIPIENT, replyTo:email,
       subject:'[SameReply] '+(appStore ? 'Mac App Store · ' : '')+topics[topic]+' · '+lang.toUpperCase(),
       text:`SameReply · ${lang.toUpperCase()}\n${details}Reply to: ${email}\n\n${message}`
     });
@@ -293,7 +294,7 @@ export default {
   async fetch(request,env) {
     const url = new URL(request.url);
     const {pathname} = url;
-    if (url.hostname !== host) return new Response(null,{status:404,headers});
+    if (!hosts.includes(url.hostname)) return new Response(null,{status:404,headers});
     if (pathname.startsWith('/updates/') || pathname.startsWith('/downloads/')) return desktopUpdate(request,env);
     if (pathname === '/api/feedback' && request.method === 'POST') {
       const language = url.searchParams.get('lang');

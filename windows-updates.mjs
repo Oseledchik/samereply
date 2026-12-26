@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { createUpdates } from './desktop-updates.mjs';
 
-const base = 'https://samereply.impria.app/updates/win-x64';
+const base = 'https://samereply.com/updates/win-x64';
 const releaseKey = createPublicKey({format:'der',type:'spki',
   key:Buffer.from('MCowBQYDK2VwAyEADIK1O1AX+SmJSDsKvJt5xYWXLDqnX1irxqEvhCew3mg=','base64')});
 

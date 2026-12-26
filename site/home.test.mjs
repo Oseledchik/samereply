@@ -4,7 +4,7 @@ import { readFile, readdir } from 'node:fs/promises';
 import { test } from 'node:test';
 import worker from './worker.mjs';
 
-const origin = 'https://samereply.impria.app';
+const origin = 'https://samereply.com';
 const locales = { '/': 'en', '/ru': 'ru', '/es': 'es-AR', '/pt': 'pt-BR', '/fr': 'fr' };
 const mime = {html:'text/html', css:'text/css', js:'text/javascript', svg:'image/svg+xml', woff2:'font/woff2',
   avif:'image/avif', webp:'image/webp', txt:'text/plain'};

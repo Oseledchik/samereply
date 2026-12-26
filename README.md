@@ -8,7 +8,7 @@ Use your own language on WhatsApp and in email, even if the other person speaks 
 
 **61 languages · macOS (Apple silicon) · Windows (x64) · Open source**
 
-[**samereply.impria.app**](https://samereply.impria.app/) · [Download for Mac](https://samereply.impria.app/#CTA) · [Download for Windows](https://samereply.impria.app/#CTA)
+[**samereply.com**](https://samereply.com/) · [Download for Mac](https://samereply.com/#CTA) · [Download for Windows](https://samereply.com/#CTA)
 
 ![A traveler reads a Spanish WhatsApp voice note in English and replies about dropping off luggage.](docs/screenshots/en/01-voice.png)
 
@@ -58,7 +58,7 @@ SameReply works with supported ChatGPT, Claude and Google Antigravity plans, as 
 
 SameReply stores conversations and files locally on your computer. For translation, it sends text, including drafts as you type, and relevant conversation context to your chosen AI provider. Speech recognition runs locally once installed. If you translate a transcript, the text goes to your AI provider.
 
-You can turn off AI processing for individual conversations. [Privacy policy](https://samereply.impria.app/privacy)
+You can turn off AI processing for individual conversations. [Privacy policy](https://samereply.com/privacy)
 
 ## Reply from your phone
 
@@ -104,7 +104,7 @@ That's why I built SameReply.
 
 ## Links
 
-[Website](https://samereply.impria.app/) · [Download](https://samereply.impria.app/#CTA) · [Support](https://samereply.impria.app/support) · [Privacy policy](https://samereply.impria.app/privacy)
+[Website](https://samereply.com/) · [Download](https://samereply.com/#CTA) · [Support](https://samereply.com/support) · [Privacy policy](https://samereply.com/privacy)
 
 SameReply is an independent app, not affiliated with WhatsApp or Meta.
 

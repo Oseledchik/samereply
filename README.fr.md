@@ -8,7 +8,7 @@ Sur WhatsApp comme par e-mail, utilisez votre langue, même si votre interlocute
 
 **61 langues · macOS (Apple Silicon) · Windows (x64) · Open source**
 
-[**samereply.impria.app**](https://samereply.impria.app/fr) · [Télécharger pour Mac](https://samereply.impria.app/fr#CTA) · [Télécharger pour Windows](https://samereply.impria.app/fr#CTA)
+[**samereply.com**](https://samereply.com/fr) · [Télécharger pour Mac](https://samereply.com/fr#CTA) · [Télécharger pour Windows](https://samereply.com/fr#CTA)
 
 ![Un message vocal en espagnol traduit en français explique où déposer les bagages avant l’arrivée.](docs/screenshots/fr/01-voice.png)
 
@@ -58,7 +58,7 @@ SameReply fonctionne avec les offres compatibles de ChatGPT, Claude et Google An
 
 SameReply conserve vos conversations et vos fichiers sur votre ordinateur. Pour traduire, l’application transmet au fournisseur d’IA choisi le texte, y compris les brouillons en cours de rédaction, et les messages pertinents de la conversation. Une fois installée, la reconnaissance vocale s’exécute sur votre ordinateur. Si vous faites traduire une transcription, son texte est transmis au fournisseur d’IA.
 
-Vous pouvez désactiver le traitement par IA pour certaines conversations. [Politique de confidentialité](https://samereply.impria.app/fr/privacy)
+Vous pouvez désactiver le traitement par IA pour certaines conversations. [Politique de confidentialité](https://samereply.com/fr/privacy)
 
 ## Répondez depuis votre téléphone
 
@@ -104,7 +104,7 @@ C’est comme ça qu’est né SameReply.
 
 ## Liens
 
-[Site web](https://samereply.impria.app/fr) · [Télécharger](https://samereply.impria.app/fr#CTA) · [Assistance](https://samereply.impria.app/fr/support) · [Politique de confidentialité](https://samereply.impria.app/fr/privacy)
+[Site web](https://samereply.com/fr) · [Télécharger](https://samereply.com/fr#CTA) · [Assistance](https://samereply.com/fr/support) · [Politique de confidentialité](https://samereply.com/fr/privacy)
 
 SameReply est une application indépendante, sans affiliation avec WhatsApp ou Meta.
 

@@ -3,7 +3,7 @@ import { mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { readSecret,writeSecret } from './credentials.mjs';
 
-const endpoint = 'https://samereply.impria.app/api/license/';
+const endpoint = 'https://samereply.com/api/license/';
 const isKey = value => typeof value === 'string' && /^SRP?-[0-9a-f]{32}$/.test(value);
 const isTicket = value => typeof value === 'string' && /^[bu]\d{10}\.[a-f0-9]{64}\.[a-f0-9]{64}$/.test(value);
 const activationPrefix = 'samereply://activate/';
@@ -28,7 +28,7 @@ export async function sendFeedback(http,{topic,email,message,lang} = {},proof) {
       typeof email !== 'string' || typeof message !== 'string' || !message.trim() ||
       message.length > 3000 || email.length > 254) return {status:'invalid'};
   const locale = ['ru','en','es','pt','fr'].includes(lang) ? lang : 'en';
-  const response = await http('https://samereply.impria.app/api/feedback?lang='+locale,{
+  const response = await http('https://samereply.com/api/feedback?lang='+locale,{
     method:'POST',redirect:'error',signal:AbortSignal.timeout(15000),
     body:new URLSearchParams({topic,email,message,...proof}),
   });

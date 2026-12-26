@@ -65,7 +65,7 @@ export function createSendDialog(api) {
     $('delay-apple-copy').hidden = state.website;
     $('delay-detail').hidden = state.website;
     $('delay-apple-legal').hidden = state.website;
-    $('delay-apple-privacy').href = 'https://samereply.impria.app/'+(getLanguage()==='en' ? '' : getLanguage()+'/')+'privacy';
+    $('delay-apple-privacy').href = 'https://samereply.com/'+(getLanguage()==='en' ? '' : getLanguage()+'/')+'privacy';
     $('delay-apple-manage').hidden = state.website || !state.owned;
     const available = state.website && !state.owned && !state.blocked;
     const choosing = available && !state.entering;
@@ -73,7 +73,7 @@ export function createSendDialog(api) {
     $('license-intro').hidden = !canBuy || !!state.options;
     $('license-summary').hidden = !choosing || !!state.options;
     $('license-help').hidden = !state.website || !!state.ticket || !!state.options;
-    $('license-help').href = 'https://samereply.impria.app/'+(getLanguage()==='en' ? '' : getLanguage()+'/')+'support';
+    $('license-help').href = 'https://samereply.com/'+(getLanguage()==='en' ? '' : getLanguage()+'/')+'support';
     $('license-options').hidden = !canBuy || !state.options;
     $('license-card-note').hidden = card.hidden = !state.card;
     $('license-telegram-note').hidden = checkout.hidden = !state.enabled;

@@ -37,7 +37,7 @@ test('Windows: startup once, manual check, critical for all, one install only af
     const version=owned?'0.2.7':'0.2.6';
     assert.equal((await updates.startup()).version,version);
     assert.equal((await updates.startup()).notes.ru,'Тест');
-    assert.deepEqual(calls,['https://samereply.impria.app/updates/win-x64.json']);
+    assert.deepEqual(calls,['https://samereply.com/updates/win-x64.json']);
     assert.equal((await updates.check()).critical,!owned);
     assert.equal(calls.length,2);
     assert.equal((await updates.prepare('../wrong')).status,'error');
@@ -77,7 +77,7 @@ test('Windows: expired license, bad signature, edited policy, truncated or repla
 });
 test('Windows: download routes serve only published versions and matching sizes',async t=>{
   const {http,data}=await fixture(t);
-  const root='https://samereply.impria.app/updates/win-x64/';
+  const root='https://samereply.com/updates/win-x64/';
   const head=await http(root+'0.2.7.exe',{method:'HEAD'});
   assert.equal(head.status,200);
   assert.match(head.headers.get('content-disposition'),/SameReply-0\.2\.7-win-x64-Setup.exe/);

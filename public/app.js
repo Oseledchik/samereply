@@ -237,7 +237,7 @@ const codexShare = $('codex-share');
 function updateConsent() {
   const lang = getLanguage();
   for (const link of document.querySelectorAll('[data-policy]'))
-    link.href = 'https://samereply.impria.app/' + (lang === 'en' ? '' : lang+'/') + 'privacy';
+    link.href = 'https://samereply.com/' + (lang === 'en' ? '' : lang+'/') + 'privacy';
   $('codex-share-text').textContent = sharingLabel('OpenAI');
 }
 function setCodexButtons() {

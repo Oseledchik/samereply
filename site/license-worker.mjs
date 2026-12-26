@@ -1,4 +1,4 @@
-// Separate Worker for samereply.impria.app/api/license/*; never needs access to the support inbox.
+// Separate Worker for samereply.com/api/license/* and the older samereply.impria.app one; never needs access to the support inbox.
 import { Buffer } from 'node:buffer';
 import { X509Certificate } from 'node:crypto';
 
@@ -330,7 +330,7 @@ async function telegram(request,raw,env,ready,now) {
   // The fixed link in the Tribute receipt has no prior desktop session.
   const payload = (challenge ? 'b' : 'u')+(Math.floor(now/1000)+600)+'.'+row.key_hash;
   const mac = await sign(env.LICENSE_SECRET,'open:'+payload+':'+(challenge || ''));
-  const url = 'https://samereply.impria.app/api/license/open?lang='+lang+'#'+payload+'.'+mac;
+  const url = 'https://samereply.com/api/license/open?lang='+lang+'#'+payload+'.'+mac;
   const text = hint+'\n\n'+title+':\n<code>'+await issueKey(env,row.id)+'</code>\n\n'+help;
   return reply({method:'sendMessage',chat_id:m.chat.id,text,parse_mode:'HTML',
     reply_markup:{inline_keyboard:[[{text:label,url}]]}});
@@ -401,7 +401,7 @@ async function license(env,action,{key,installation,ticket},now,http,local) {
 export async function handle(request,env,http = fetch,clock = Date.now,root = appleRoot) {
   const url = new URL(request.url);
   const local = env.DODO_MODE === 'test' && url.protocol === 'http:' && url.hostname === '127.0.0.1';
-  if ((!local && url.origin !== 'https://samereply.impria.app') || !url.pathname.startsWith('/api/license/')) return reject(404);
+  if ((!local && !['https://samereply.com','https://samereply.impria.app'].includes(url.origin)) || !url.pathname.startsWith('/api/license/')) return reject(404);
   const action = url.pathname.slice('/api/license/'.length);
   if (action === 'open' && request.method === 'GET') return activationPage(url.searchParams.get('lang'));
   const installed = env.LICENSES && env.LICENSE_SECRET?.length >= 32;

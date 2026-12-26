@@ -16,7 +16,7 @@ import { handle } from './license-worker.mjs';
 import { routeTribute } from './tribute-router.mjs';
 import site from './worker.mjs';
 
-const endpoint = 'https://samereply.impria.app/api/license/';
+const endpoint = 'https://samereply.com/api/license/';
 const keys = generateKeyPairSync('ed25519');
 const passKey = Buffer.from(keys.publicKey.export({format:'jwk'}).x,'base64url').toString('base64');
 const settle = () => new Promise(resolve => setTimeout(resolve,30));
@@ -102,7 +102,7 @@ function dodoFixture(t,provider) {
     if (path === '/customers/cus_example/customer-portal/session') return Response.json({link:'https://customer.dodopayments.com/session/x'});
     throw new Error('Unexpected request');
   };
-  const http = (url,opts) => handle(new Request(url.replace('https://samereply.impria.app','http://127.0.0.1:8787'),opts),env,provider ?? fake,now);
+  const http = (url,opts) => handle(new Request(url.replace('https://samereply.com','http://127.0.0.1:8787'),opts),env,provider ?? fake,now);
   const post = (name,data) => http(endpoint+name,{method:'POST',body:JSON.stringify(data)});
   return {...f,http,post,pay,product,checkout,session,payment,plan,calls,app:(extra={})=>f.app({http,...extra})};
 }
@@ -385,7 +385,7 @@ test('Feedback: check the installation server-side, never forward credentials, k
   assert.equal((await submit()).status,'license');
   const code = gift(await admin('7 дней'));
   await client.request('activate',code);
-  const forged = await send('https://samereply.impria.app/api/feedback',{method:'POST',
+  const forged = await send('https://samereply.com/api/feedback',{method:'POST',
     body:new URLSearchParams({...input,key:code,installation:'a'.repeat(64)})});
   assert.equal(forged.status,403);
   assert.equal((await submit()).status,'sent');

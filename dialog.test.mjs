@@ -367,7 +367,7 @@ test('Chrome: website support and updates, one startup check, manual check and e
   await page.locator('#help-open').click();
   await page.locator('#feedback-open').click();
   await page.locator('#license-help').waitFor();
-  assert.equal(await page.locator('#license-help').getAttribute('href'),'https://samereply.impria.app/ru/support');
+  assert.equal(await page.locator('#license-help').getAttribute('href'),'https://samereply.com/ru/support');
   assert.equal(await page.locator('#feedback-form').isVisible(),false);
   await page.locator('#delay-close').click();
   owned = true;

@@ -1,6 +1,6 @@
 import { createUpdates } from './desktop-updates.mjs';
 
-const base = 'https://samereply.impria.app/updates/mac-arm64';
+const base = 'https://samereply.com/updates/mac-arm64';
 
 export function createMacUpdates({current, access, native, verifyApp, http}) {
   async function prepare(selected) {

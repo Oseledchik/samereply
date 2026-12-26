@@ -1,7 +1,9 @@
 import {downloadPage} from './downloads.mjs';
 import existing from './index.mjs';
 import resources from './static.mjs';
-const host='samereply.impria.app';
+const host='samereply.com';
+// Released apps keep using the first address.
+const hosts=[host,'samereply.impria.app'];
 const source='https://'+host;
 const pages=['/','/ru','/es','/pt','/fr'];
 const sitemap='<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'+pages.map(p=>'  <url><loc>'+source+p+'</loc></url>').join('\n')+'\n</urlset>\n';
@@ -12,7 +14,10 @@ const discovery={
 export default {
  async fetch(req,env,ctx){
   const u=new URL(req.url),key=u.pathname;
-  if(u.hostname!==host||!['GET','HEAD'].includes(req.method))return existing.fetch(req,env,ctx);
+  // Pages move to the new address. Released apps fail on a redirect, so their calls stay where they are.
+  const moved=u.hostname!==host&&hosts.includes(u.hostname)&&['GET','HEAD'].includes(req.method)&&!/^\/(api|updates)\//.test(key);
+  if(moved||u.hostname==='www.'+host)return Response.redirect(source+key+u.search,301);
+  if(!hosts.includes(u.hostname)||!['GET','HEAD'].includes(req.method))return existing.fetch(req,env,ctx);
   const asset=Object.hasOwn(resources,key)?resources[key]:Object.hasOwn(discovery,key)?discovery[key]:null;
   if(!asset)return existing.fetch(req,env,ctx);
   const [type,data]=asset;

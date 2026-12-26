@@ -49,7 +49,7 @@ function signed(data,chain = ['leaf','middle','root'],alg = 'ES256') {
 const server = (now = () => start,...root) => (url,options) =>
   handle(new Request(url,options),env,() => assert.fail('No outside request'),now,...root);
 const ask = async (transaction,now,root = testRoot) => (await server(() => now ?? start,root)(
-  'https://samereply.impria.app/api/license/apple',{method:'POST',body:JSON.stringify({transaction})})).json();
+  'https://samereply.com/api/license/apple',{method:'POST',body:JSON.stringify({transaction})})).json();
 
 test('Apple: a signed subscription gets a pass, capped at 10 days and at the paid date plus grace',async () => {
   const until = reply => Number(reply.pass.split('.')[1]);
@@ -86,7 +86,7 @@ test('Apple: anything not signed by Apple for this subscription is refused',asyn
   for (const [reason,value] of Object.entries(refused)) assert.deepEqual(await ask(value),{status:'invalid'},reason);
   assert.deepEqual(await ask(signed(purchase({revocationDate:start}))),{status:'revoked'});
   // Production uses Apple's own root, so this stand-in must fail there.
-  const live = await server()('https://samereply.impria.app/api/license/apple',{method:'POST',body:JSON.stringify({transaction:good})});
+  const live = await server()('https://samereply.com/api/license/apple',{method:'POST',body:JSON.stringify({transaction:good})});
   assert.deepEqual(await live.json(),{status:'invalid'});
 });
 
@@ -144,4 +144,16 @@ test('Apple: in-app support is mailed only for a current subscription',async () 
   assert.deepEqual(await client.feedback(input),{status:'sent'});
   assert.match(mail[0].subject,/Mac App Store/);
   assert.doesNotMatch(mail[0].text+mail[0].subject,new RegExp(store.jws.slice(0,40)));
+});
+
+test('Released apps still reach the license service at the first address; strangers do not',async () => {
+  const at = async origin => (await server(() => start,testRoot)(origin+'/api/license/apple',
+    {method:'POST',body:JSON.stringify({transaction:signed(purchase())})})).status;
+  assert.equal(await at('https://samereply.impria.app'),200);
+  assert.equal(await at('https://samereply.com'),200);
+  assert.equal(await at('https://samereply.example'),404);
+  const page = url => site.fetch(new Request(url),{});
+  assert.equal((await page('https://samereply.impria.app/privacy')).status,200);
+  assert.equal((await page('https://samereply.com/privacy')).status,200);
+  assert.equal((await page('https://samereply.example/privacy')).status,404);
 });

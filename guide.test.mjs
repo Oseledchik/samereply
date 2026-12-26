@@ -597,7 +597,7 @@ for (const locale of Object.keys(interfaceLanguages)) {
           const result = wizard.locator('#openai-result');
           await result.waitFor();
           assert.equal(await result.locator('[data-policy]').getAttribute('href'),
-            'https://samereply.impria.app/'+(locale==='en'?'':locale+'/')+'privacy');
+            'https://samereply.com/'+(locale==='en'?'':locale+'/')+'privacy');
           assert.equal(await wizard.locator('#openai-next').isDisabled(),true);
           if (connected) await wizard.locator('#ai-share').check();
         }

@@ -10,7 +10,7 @@ export function createApplePass({ request, http = fetch, now = Date.now, version
     if (status !== 'transaction') return;
     if (!owned) { pass = sent = undefined; return; }
     if (jws === sent && until() > now() + 86400000) return;
-    const response = await http('https://samereply.impria.app/api/license/apple',{
+    const response = await http('https://samereply.com/api/license/apple',{
       method:'POST',redirect:'error',signal:AbortSignal.timeout(8000),
       headers:{'Content-Type':'application/json'},body:JSON.stringify({transaction:jws}),
     });
