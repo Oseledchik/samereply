@@ -30,7 +30,7 @@
 - `Referrer-Policy: no-referrer`, `X-Content-Type-Options: nosniff`.
 - Обязательно для `/app/sw.js`: `Service-Worker-Allowed: /` (без него браузер не даст зарегистрировать SW со `scope: '/'` для настоящего `public/` в `<iframe src="/">`; в этом случае телефон останется в резервном режиме с кнопкой «Проверить связь»).
 - `Content-Security-Policy` для `/app/index.html`:
-  `default-src 'self'; script-src 'self'; connect-src 'self' wss://samereply-relay.impria.app; frame-src 'self'; worker-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'`.
+  `default-src 'self'; script-src 'self'; connect-src 'self' wss://relay.samereply.com; frame-src 'self'; worker-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'`.
 - Запрос `GET /app/` (и `GET /app`) должен отдавать `/app/index.html` **без редиректов**, теряющих `#fragment`.
 
 Примечание по iOS и «На экран Домой»:

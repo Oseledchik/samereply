@@ -95,7 +95,7 @@ test('phone actions preserve active connection on empty or invalid invite input'
 
   // Valid invite swaps transport only after parsing and scan succeed.
   const invite = await createDesktopInvite({ relay: DEFAULT_RELAY_URL });
-  const compactUrl = buildInviteUrl('https://samereply-relay.impria.app/app/', invite.qr);
+  const compactUrl = buildInviteUrl('https://relay.samereply.com/app/', invite.qr);
   const okRes = await actions.beginPairingFromRaw(compactUrl, 'input');
   assert.deepEqual(okRes, { ok: true });
   assert.equal(started, 1);
@@ -107,7 +107,7 @@ test('phone actions preserve active connection on empty or invalid invite input'
 test('invite parsing supports compact v2, dirty inputs, and safe diagnostics', async t => {
   const invite = await createDesktopInvite({ relay: DEFAULT_RELAY_URL });
   const expected = JSON.parse(invite.qr);
-  const compactUrl = buildInviteUrl('https://samereply-relay.impria.app/app/', invite.qr);
+  const compactUrl = buildInviteUrl('https://relay.samereply.com/app/', invite.qr);
   const compactHash = new URL(compactUrl).hash.slice(1);
   assert.deepEqual(JSON.parse(await parseInviteInput(compactHash, { source: 'hash' })), expected);
   assert.deepEqual(JSON.parse(await parseInviteInput(compactUrl, { source: 'input' })), expected);
@@ -120,7 +120,7 @@ test('invite parsing supports compact v2, dirty inputs, and safe diagnostics', a
   assert.deepEqual(JSON.parse(await parseInviteInput(paddedStandardB64, { source: 'hash' })), expected);
 
   const customInvite = await createDesktopInvite({ relay: 'ws://127.0.0.1:43123/relay' });
-  const customUrl = buildInviteUrl('https://samereply-relay.impria.app/app/', customInvite.qr);
+  const customUrl = buildInviteUrl('https://relay.samereply.com/app/', customInvite.qr);
   assert.deepEqual(JSON.parse(await parseInviteInput(customUrl)), JSON.parse(customInvite.qr));
 
   await assert.rejects(

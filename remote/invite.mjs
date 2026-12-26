@@ -10,7 +10,7 @@ import {
 } from './encoding.mjs';
 
 export const COMPACT_INVITE_VERSION = 0x02;
-export const DEFAULT_RELAY_URL = 'wss://samereply-relay.impria.app/relay';
+export const DEFAULT_RELAY_URL = 'wss://relay.samereply.com/relay';
 const RELAY_ID_CUSTOM = 0x00;
 const RELAY_ID_DEFAULT = 0x01;
 const ROUTE_PREFIX = encodeUtf8('SameReply relay route v1\0');

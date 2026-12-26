@@ -10,7 +10,7 @@ import {
 import { createDesktopInvite, QR_TTL_MS } from './remote/protocol.mjs';
 import { createRemoteProxy } from './remote/proxy.mjs';
 
-export const DEFAULT_APP_URL = 'https://samereply-relay.impria.app/app/';
+export const DEFAULT_APP_URL = 'https://relay.samereply.com/app/';
 const DEFAULT_PUBLIC_DIR = fileURLToPath(new URL('./public/', import.meta.url));
 
 function defaultRenderQrPng(url) {

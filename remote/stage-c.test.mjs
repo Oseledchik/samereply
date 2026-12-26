@@ -42,7 +42,7 @@ function createMemoryStore() {
 }
 
 test('service worker helpers route paths, headers, CSP, SSE, and device metadata safely', () => {
-  const origin = 'https://samereply-relay.impria.app';
+  const origin = 'https://relay.samereply.com';
   assert.equal(shouldBypassSw(`${origin}/relay`, origin), true);
   assert.equal(shouldBypassSw(`${origin}/relay/foo`, origin), true);
   assert.equal(shouldBypassSw(`${origin}/app`, origin), true);
