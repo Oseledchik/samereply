@@ -888,6 +888,11 @@ function tourCues(step) {
     case 'board': return [['.lane-tools',tip('columns')],['#pipeline-layout',tip('board')],['#pipeline-open',tip('openBoard')]];
     case 'backup': return [['#settings #workspace-save',tip('saveBackup')],settingsCue('backup')];
     case 'problems': return [['#help-open',tip('help')]];
+    case 'plus': {
+      // A locked phone button opens the Plus window, so one cue serves both plans.
+      const copy = tip(phoneState?.locked ? 'plusFree' : 'plusPhone');
+      return [['#settings #phone-connect',copy],settingsCue(phoneState?.locked ? 'plusFree' : 'plusPhone')];
+    }
   }
 }
 function revealTourStep(step) {
@@ -963,7 +968,7 @@ const helpGuide = createHelpGuide({
     if (id === 'demo') return translatorReady ? desktop.openPractice() : openAISettings();
     if (id === 'translator') return openAISettings();
     if (id === 'language') { revealSetting('language-open'); $('language-open').click(); return; }
-    const setting = { interface:'interface-language',whatsapp:'wa-status',workspace:'workspace-save',settings:'settings-title' }[id];
+    const setting = { interface:'interface-language',whatsapp:'wa-status',workspace:'workspace-save',settings:'settings-title',phone:'phone-connect' }[id];
     if (setting) { revealSetting(setting); return; }
     if (settings.open) settings.close();
     if (id === 'email') { $('email-open').click(); return; }
@@ -998,9 +1003,15 @@ if (desktop) {
     $(id).onclick = () => {
       if (welcomeGuide.open) { welcomeGuide.close(); void setGuideVisibility('later').catch(showError); }
       if (settings.open) settings.close();
-      if (tourActive && tourStep === 'problems') navigateTour(tourSteps.length);
-      else pauseTour();
+      const atHelpStep = tourActive && tourStep === 'problems';
+      pauseTour();
       helpGuide.open();
+      // Opening help finishes that step; the Plus step follows once help is closed.
+      if (atHelpStep) $('help-guide').addEventListener('close',() => {
+        if (tourStep !== 'problems' || activeModal()) return;
+        tourActive = true;
+        navigateTour(tourSteps.findIndex(step => step.id === 'plus'));
+      },{once:true});
     };
   }
   $('help-tour').onclick = () => { $('help-guide').close(); void startTour(); };
@@ -1239,6 +1250,7 @@ function renderPhonePairing(status = phoneState) {
   if (phoneEventsDialog.open) renderPhoneEvents();
   if (phoneForgetDialog.open && forgetTarget && !status.devices.some(d => d.id === forgetTarget.id)) phoneForgetDialog.close();
   renderPhonePairingDialog(status);
+  if (tourActive && tourStep === 'plus') presentTour();
 }
 async function refreshPhonePairing() {
   if (!desktop?.phonePairingStatus) return;

@@ -17,9 +17,22 @@ export const tourSteps = [
   step('board',['Список или колонки','List or columns','Lista o columnas','Lista ou colunas','Liste ou colonnes']),
   step('backup',['Резервная копия','Backup','Copia de seguridad','Backup','Sauvegarde']),
   step('problems',['Где найти помощь','Where to find help','Dónde encontrar ayuda','Onde encontrar ajuda','Où trouver de l’aide']),
+  step('plus',['SameReply Plus и телефон','SameReply Plus and your phone','SameReply Plus y el teléfono','SameReply Plus e o celular','SameReply Plus et le téléphone']),
 ];
 
 export const tips = {
+  plusFree: localized([
+    'Бесплатно после 15 сообщений в день отправка идёт с паузой 15 секунд. SameReply Plus убирает паузу и даёт все обновления, поддержку и твою переписку на телефоне.',
+    'Free: after 15 messages a day, sending pauses for 15 seconds. SameReply Plus removes the pause and adds all updates, support and your chats on your phone.',
+    'Gratis: después de 15 mensajes al día, cada envío espera 15 segundos. SameReply Plus quita la espera y suma todas las actualizaciones, soporte y tus chats en el teléfono.',
+    'Grátis: depois de 15 mensagens por dia, cada envio espera 15 segundos. O SameReply Plus tira a espera e inclui todas as atualizações, suporte e suas conversas no celular.',
+    'Gratuit : après 15 messages par jour, chaque envoi attend 15 secondes. SameReply Plus supprime l’attente et ajoute toutes les mises à jour, l’assistance et vos discussions sur le téléphone.']),
+  plusPhone: localized([
+    'Переписка может быть и в телефоне: нажми «Подключить телефон» и наведи камеру на QR-код. Компьютер должен быть включён.',
+    'Take your chats with you: select Connect phone and point your camera at the QR code. Keep the computer on.',
+    'Llevá tus chats en el teléfono: pulsá Conectar teléfono y apuntá la cámara al código QR. La computadora debe estar encendida.',
+    'Leve suas conversas no celular: clique em Conectar celular e aponte a câmera para o QR. O computador precisa ficar ligado.',
+    'Emportez vos discussions : cliquez sur Connecter un téléphone et visez le code QR avec l’appareil photo. L’ordinateur doit rester allumé.']),
   backToBoard: localized([
     'Вернись к списку чатов, чтобы увидеть следующий инструмент.',
     'Return to the chat list to see the next control.',

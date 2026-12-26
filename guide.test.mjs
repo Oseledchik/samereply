@@ -49,7 +49,7 @@ test('all guide lessons have content in all interface languages and saved progre
   }
   assert.deepEqual(guideProgress({ lesson:'unknown',done:['groups','unknown','groups'] }),{ lesson:'demo',done:['groups'] });
   assert.deepEqual(tourSteps.map(step => step.id),['translator','languages','demo','whatsapp','reply','files','voice',
-    'groups','contacts','email','link','board','backup','problems']);
+    'groups','contacts','email','link','board','backup','problems','plus']);
   assert.deepEqual(tourSteps.map(step => step.id).sort(),guideLessons.map(lesson => lesson.id).sort());
   for (const copy of [...tourSteps.map(step => step.titles),...Object.values(tips)]) {
     assert.deepEqual(Object.keys(copy).sort(),Object.keys(interfaceLanguages).sort());
@@ -552,6 +552,8 @@ test('Mac tour walks through every step, dismisses unused windows and preserves 
   await board.locator('#coach-next').click();
   await board.locator('#help-open[data-coach-focus]').waitFor();
   assert.equal(await board.locator('#settings').isVisible(),false);
+  await board.locator('#coach-next').click();
+  await board.locator('#coach-title').getByText(tourSteps.at(-1).titles.en,{exact:true}).waitFor();
   for (let index = tourSteps.length - 2; index >= 1; index--) {
     await board.locator('#coach-prev').click();
     await board.locator('#coach-title').getByText(tourSteps[index].titles.en,{exact:true}).waitFor();
@@ -569,7 +571,7 @@ test('Mac tour walks through every step, dismisses unused windows and preserves 
 
 for (const locale of Object.keys(interfaceLanguages)) {
   for (const connected of [false,true]) {
-    test('Mac 17-step tutorial '+locale+(connected ? ' with test connections' : ' without connections'),native,async t => {
+    test('Mac 18-step tutorial '+locale+(connected ? ' with test connections' : ' without connections'),native,async t => {
       const run = await nativeGuide(t);
       const board = await run.start();
       const click = id => board.locator('#'+id).click();
@@ -754,8 +756,15 @@ for (const locale of Object.keys(interfaceLanguages)) {
             if (connected) {
               await click('help-open');
               await board.locator('#help-guide[open]').waitFor();
+              await board.keyboard.press('Escape');
               continue;
             }
+            break;
+          case 'plus':
+            await click('settings-open');
+            await board.locator('#phone-connect[data-coach-focus]').waitFor();
+            await checkCoach(board);
+            break;
         }
         await click('coach-next');
       }

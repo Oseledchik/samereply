@@ -5,7 +5,7 @@ const actionLabels = {
   demo:'Демочат', language:'Настроить языки', interface:'Язык интерфейса',
   translator:'Настроить переводчик', whatsapp:'Настройки WhatsApp', contact:'Новый контакт',
   email:'Настроить почту', contacts:'Контакты', groups:'Добавить группу', board:'Чаты', archive:'Архив',
-  workspace:'Рабочая папка', settings:'Настройки',
+  workspace:'Рабочая папка', settings:'Настройки', phone:'Телефон',
 };
 const boardActions = new Set(['contact','contacts','groups','board','archive']);
 const $ = id => document.getElementById(id);
