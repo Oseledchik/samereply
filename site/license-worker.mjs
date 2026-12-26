@@ -1,4 +1,7 @@
 // Separate Worker for samereply.impria.app/api/license/*; never needs access to the support inbox.
+import { Buffer } from 'node:buffer';
+import { X509Certificate } from 'node:crypto';
+
 const bytes = text => new TextEncoder().encode(text);
 const hex = buffer => Array.from(new Uint8Array(buffer),n => n.toString(16).padStart(2,'0')).join('');
 const keyFor = (secret,usage) => crypto.subtle.importKey('raw',bytes(secret),{name:'HMAC',hash:'SHA-256'},false,[usage]);
@@ -53,6 +56,40 @@ const subscriptionId = value => typeof value === 'string' && /^sub_[a-zA-Z0-9_-]
 const paymentId = value => typeof value === 'string' && /^pay_[a-zA-Z0-9_-]{1,90}$/.test(value);
 const cardProof = (env,session,installation) =>
   ['checkout',env.DODO_MODE,env.DODO_BRAND_ID,env.DODO_PRODUCT_ID,session,installation].join(':');
+
+// SHA-256 of Apple Root CA - G3: apple.com/certificateauthority
+const appleRoot = '63:34:3A:BF:B8:9A:6A:03:EB:B5:7E:9B:3F:5F:A7:BE:7C:4F:5C:75:6F:30:17:B3:A8:C4:88:C3:65:3E:91:79';
+// Apple marks the certificates that sign purchases. Its other certificates share the same root.
+const appleMark = tail => Buffer.from('060a2a864886f7636406'+tail,'hex');
+
+async function appleTransaction(jws,root) {
+  const [header,body,signature] = jws.split('.');
+  const part = value => JSON.parse(Buffer.from(value,'base64url'));
+  const {alg,x5c} = part(header);
+  const data = part(body);
+  if (alg !== 'ES256' || x5c?.length !== 3) throw new Error('Not signed by Apple');
+  const [leaf,middle,top] = x5c.map(der => new X509Certificate(Buffer.from(der,'base64')));
+  const current = cert => Date.parse(cert.validFrom) <= data.signedDate && data.signedDate <= Date.parse(cert.validTo);
+  if (top.fingerprint256 !== root || !middle.ca || ![leaf,middle,top].every(current) ||
+      !middle.checkIssued(top) || !middle.verify(top.publicKey) || !leaf.checkIssued(middle) || !leaf.verify(middle.publicKey) ||
+      !leaf.raw.includes(appleMark('0b01')) || !middle.raw.includes(appleMark('0201'))) throw new Error('Not signed by Apple');
+  const key = await crypto.subtle.importKey('spki',leaf.publicKey.export({type:'spki',format:'der'}),
+    {name:'ECDSA',namedCurve:'P-256'},false,['verify']);
+  if (!await crypto.subtle.verify({name:'ECDSA',hash:'SHA-256'},key,Buffer.from(signature,'base64url'),bytes(header+'.'+body)))
+    throw new Error('Not signed by Apple');
+  return data;
+}
+
+// shortcut: a refund is seen only when the app stops sending the purchase; ask Apple's server API if refunds are abused.
+async function apple(env,{transaction},now,root) {
+  const t = await appleTransaction(transaction,root).catch(() => null);
+  if (!t || t.bundleId !== 'app.samereply.store' || t.productId !== 'app.samereply.store.plus.monthly' ||
+      !['Production','Sandbox'].includes(t.environment) || !t.originalTransactionId || !id(t.expiresDate)) return reply({status:'invalid'});
+  if (t.revocationDate != null) return reply({status:'revoked'});
+  const expiresAt = t.expiresDate+grace;
+  if (expiresAt <= now) return reply({status:'expired'});
+  return valid(env,await digest('apple:'+t.environment+':'+t.originalTransactionId),expiresAt,now);
+}
 
 async function cardSubscription(env,http,id,now) {
   const s = await dodo(env,http,'subscriptions/'+id);
@@ -361,7 +398,7 @@ async function license(env,action,{key,installation,ticket},now,http,local) {
   return valid(env,installationHash,plan.expiresAt,now,ticket && await issueKey(env,row.id),provider === 'tribute');
 }
 
-export async function handle(request,env,http = fetch,clock = Date.now) {
+export async function handle(request,env,http = fetch,clock = Date.now,root = appleRoot) {
   const url = new URL(request.url);
   const local = env.DODO_MODE === 'test' && url.protocol === 'http:' && url.hostname === '127.0.0.1';
   if ((!local && url.origin !== 'https://samereply.impria.app') || !url.pathname.startsWith('/api/license/')) return reject(404);
@@ -377,14 +414,14 @@ export async function handle(request,env,http = fetch,clock = Date.now) {
     return reply({enabled:false,bot,store,activationLink:!!bot,monthly:{enabled:!!bot && !!tributeLink(env),card}});
   }
   if (!installed) return reject(503);
-  if (request.method !== 'POST' || !['check','activate','manage','checkout','tribute','telegram','card','card-check'].includes(action)) return reject(404);
+  if (request.method !== 'POST' || !['check','activate','manage','checkout','tribute','telegram','card','card-check','apple'].includes(action)) return reject(404);
   if (action === 'telegram' && !(env.TELEGRAM_WEBHOOK_SECRET?.length >= 32)) return reject(503);
   if (action === 'card' && !card) return reject(403);
   if (action === 'card-check' && !dodoReady(env,local)) return reject(503);
   if (!configured && action === 'checkout') return reject(403);
   if (!configured && action === 'tribute') return reject(503);
   try {
-    const chunks = [], limit = ['tribute','telegram'].includes(action) ? 65536 : action === 'card-check' ? 320 : 256;
+    const chunks = [], limit = ['tribute','telegram'].includes(action) ? 65536 : action === 'apple' ? 16384 : action === 'card-check' ? 320 : 256;
     let size = 0;
     if (!request.body) return reject(400);
     for await (const chunk of request.body) {
@@ -396,6 +433,7 @@ export async function handle(request,env,http = fetch,clock = Date.now) {
     if (action === 'tribute') return await tribute(request,raw,env,clock());
     if (action === 'telegram') return await telegram(request,raw,env,configured,clock());
     const input = JSON.parse(new TextDecoder().decode(raw));
+    if (action === 'apple') return await apple(env,input,clock(),root);
     if (action === 'checkout') return bot && tributeLink(env) ? reply({url:tributeLink(env)}) : reject(403);
     if (action === 'card') {
       // Limit new sessions only. Checking an existing purchase must still work.

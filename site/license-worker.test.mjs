@@ -487,7 +487,10 @@ test('Lifetime promo: one winner, owner revocation, then paid license unaffected
   assert.equal(active.expiresAt,null);
   await admin('/revoke_1');
   await admin('Аннулировать №1');
+  // Checked once a day, so a revocation is not seen within the hour.
   advance(3600001);
+  assert.equal((await winner.request('product')).owned,true);
+  advance(day);
   assert.equal((await winner.request('product')).ended,'revoked');
   assert.equal((await winner.request('access')).owned,false);
   await tribute();

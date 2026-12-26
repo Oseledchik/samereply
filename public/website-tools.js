@@ -6,7 +6,7 @@ export function websiteTools(api, desktopUpdate) {
   const status = $('update-status'), notes = $('update-notes'), check = $('update-check');
   const settingsCheck = $('settings-update-check');
   const feedback = $('feedback-dialog'), form = $('feedback-form'), result = $('feedback-result');
-  let started = false, pending = false, selected, sending = false, checked = false, apple = false;
+  let started = false, pending = false, selected, sending = false, checked = false;
   const openLicense = () => $('license-open').click();
 
   function announce(update) {
@@ -60,12 +60,6 @@ export function websiteTools(api, desktopUpdate) {
   };
 
   $('feedback-open').onclick = async () => {
-    if (apple) {
-      const lang = getLanguage();
-      const prefix = lang === 'en' ? '' : '/' + lang;
-      window.open('https://samereply.impria.app' + prefix + '/support?source=appstore','_blank','noopener,noreferrer');
-      return;
-    }
     const open = $('feedback-open');
     open.disabled = true;
     const access = await api('/license/access',{}).catch(() => null);
@@ -97,8 +91,7 @@ export function websiteTools(api, desktopUpdate) {
   return {
     canRestart:() => dialog.open && !sending && !form.elements.message.value,
     enable(website,storeAvailable) {
-      apple = !!storeAvailable;
-      $('feedback-open').hidden = !website && !apple;
+      $('feedback-open').hidden = !website && !storeAvailable;
       settingsCheck.hidden = check.hidden = !website || !desktopUpdate;
       if (!website || !desktopUpdate || started) return;
       started = true;

@@ -1,17 +1,18 @@
 import AppKit
 import StoreKit
 
-private let productID = "app.samereply.store.removeSendDelay"
+private let productID = "app.samereply.store.plus.monthly"
 
 private struct Reply: Encodable {
     var status: String
     var owned = false
     var price: String?
     var testFreeCode: Bool?
+    var jws: String?
 }
 
 private func matches(_ transaction: Transaction) -> Bool {
-    transaction.productID == productID && transaction.productType == .nonConsumable
+    transaction.productID == productID && transaction.productType == .autoRenewable
 }
 
 private func verifiedAccess(_ status: String, _ transaction: Transaction) -> Reply {
@@ -45,6 +46,14 @@ private let listen = Task {
         return Reply(status: "listening")
     case "access":
         return await access("access")
+    // Only the main process asks for this. The signed purchase never reaches the window.
+    case "transaction":
+        for await result in Transaction.currentEntitlements {
+            if case .verified(let transaction) = result, matches(transaction), transaction.revocationDate == nil {
+                return Reply(status: "transaction", owned: true, jws: result.jwsRepresentation)
+            }
+        }
+        return Reply(status: "transaction")
     case "restore":
         try await AppStore.sync()
         return await access("restored")
@@ -73,7 +82,7 @@ private let listen = Task {
         if current.owned { return current }
         guard AppStore.canMakePayments,
               let product = try await Product.products(for: [productID]).first,
-              product.id == productID, product.type == .nonConsumable
+              product.id == productID, product.type == .autoRenewable
         else { return Reply(status: "unavailable") }
         if operation == "product" { return Reply(status: "product", price: product.displayPrice) }
         let result: Product.PurchaseResult

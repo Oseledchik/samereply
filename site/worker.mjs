@@ -17,7 +17,7 @@ const copy = {
     activationPath: 'Settings → SameReply license → SameReply Plus · Key or promo code',
     activate: 'Paste your key and click Activate. A subscription works on one computer. To move it, enter the same key on the new computer: Plus turns off on the old one. A gift promo code works for one installation only.',
     key: 'Get your key in Telegram', payment: 'Payment help from Tribute',
-    appleHelp: 'In the Mac App Store version, SameReply Plus is a one-time purchase through Apple that removes the 15-second wait before sending. To restore it, sign in to the App Store with the Apple Account you used for the purchase. Then open SameReply:',
+    appleHelp: 'In the Mac App Store version, SameReply Plus is a monthly subscription through Apple: no 15-second wait before sending, SameReply on your phone and in-app support. You can cancel it in your Apple Account settings. To restore it, sign in to the App Store with the Apple Account you used for the purchase. Then open SameReply:',
     restorePath: 'Settings → Mac App Store → SameReply Plus → Restore purchase',
     billing: 'Apple billing support', billingPath: '/billing',
     contact: 'Contact the developer', free: 'You can write to Sergei Oseledchik without buying Plus.',
@@ -37,7 +37,7 @@ const copy = {
     activationPath: 'Настройки → Лицензия SameReply → SameReply Plus · Ключ или промокод',
     activate: 'Вставьте ключ и нажмите «Активировать». Подписка действует на одном компьютере. Чтобы перенести её, введите тот же ключ на новом компьютере: на прежнем Plus отключится. Подарочный промокод действует только на одну установку.',
     key: 'Получить ключ в Telegram', payment: 'Проблема с оплатой в Tribute',
-    appleHelp: 'В версии из Mac App Store разовая покупка SameReply Plus через Apple убирает паузу в 15 секунд перед отправкой. Чтобы восстановить покупку, войдите в App Store с тем же аккаунтом Apple, с которого её оплатили. Затем откройте в SameReply:',
+    appleHelp: 'В версии из Mac App Store SameReply Plus — подписка на месяц через Apple: без паузы в 15 секунд перед отправкой, SameReply на телефоне и техподдержка в приложении. Отменить её можно в настройках аккаунта Apple. Чтобы восстановить покупку, войдите в App Store с тем же аккаунтом Apple, с которого её оплатили. Затем откройте в SameReply:',
     restorePath: 'Настройки → Mac App Store → SameReply Plus → Восстановить покупку',
     billing: 'Помощь Apple с оплатой', billingPath: '/ru-ru/billing',
     contact: 'Написать разработчику', free: 'Задать вопрос Сергею Оселедчику можно и без покупки Plus.',
@@ -57,7 +57,7 @@ const copy = {
     activationPath: 'Ajustes → Licencia de SameReply → SameReply Plus · Clave o código promocional',
     activate: 'Pegá la clave y hacé clic en «Activar». La suscripción funciona en una computadora. Para pasarla, ingresá la misma clave en la nueva: en la anterior Plus se desactiva. Un código promocional de regalo sirve para una sola instalación.',
     key: 'Obtener la clave en Telegram', payment: 'Ayuda con el pago en Tribute',
-    appleHelp: 'En la versión de la Mac App Store, SameReply Plus es una compra única a través de Apple que elimina la espera de 15 segundos antes de enviar mensajes. Para restaurarla, iniciá sesión en App Store con la misma cuenta de Apple que usaste para la compra. Después, abrí en SameReply:',
+    appleHelp: 'En la versión de la Mac App Store, SameReply Plus es una suscripción mensual a través de Apple: sin la espera de 15 segundos antes de enviar, SameReply en tu celular y soporte en la aplicación. Podés cancelarla en los ajustes de tu cuenta de Apple. Para restaurarla, iniciá sesión en App Store con la misma cuenta de Apple que usaste para la compra. Después, abrí en SameReply:',
     restorePath: 'Ajustes → Mac App Store → SameReply Plus → Restaurar compra',
     billing: 'Ayuda de Apple con la facturación', billingPath: '/es-lamr/billing',
     contact: 'Escribile al desarrollador', free: 'Podés escribirle a Sergei Oseledchik sin comprar Plus.',
@@ -77,7 +77,7 @@ const copy = {
     activationPath: 'Configurações → Licença do SameReply → SameReply Plus · Chave ou código promocional',
     activate: 'Cole a chave e clique em “Ativar”. A assinatura funciona em um computador. Para transferi-la, insira a mesma chave no novo: o Plus é desativado no anterior. Um código promocional de presente vale para uma única instalação.',
     key: 'Receber a chave pelo Telegram', payment: 'Ajuda com o pagamento no Tribute',
-    appleHelp: 'Na versão da Mac App Store, o SameReply Plus é uma compra única pela Apple que elimina a espera de 15 segundos antes do envio. Para restaurar a compra, entre na App Store com a mesma Conta Apple usada na compra. Depois, abra no SameReply:',
+    appleHelp: 'Na versão da Mac App Store, o SameReply Plus é uma assinatura mensal pela Apple: sem a espera de 15 segundos antes do envio, SameReply no celular e suporte no aplicativo. Você pode cancelar nos ajustes da Conta Apple. Para restaurar a compra, entre na App Store com a mesma Conta Apple usada na compra. Depois, abra no SameReply:',
     restorePath: 'Configurações → Mac App Store → SameReply Plus → Restaurar compra',
     billing: 'Suporte da Apple para cobranças', billingPath: '/pt-br/billing',
     contact: 'Fale com o desenvolvedor', free: 'Você pode escrever para Sergei Oseledchik sem comprar o Plus.',
@@ -97,7 +97,7 @@ const copy = {
     activationPath: 'Paramètres → Licence SameReply → SameReply Plus · Clé ou code promo',
     activate: 'Collez la clé et cliquez sur « Activer ». L’abonnement fonctionne sur un ordinateur. Pour le transférer, saisissez la même clé sur le nouveau : Plus se désactive sur l’ancien. Un code promo offert ne vaut que pour une seule installation.',
     key: 'Obtenir la clé sur Telegram', payment: 'Aide au paiement sur Tribute',
-    appleHelp: 'Dans la version du Mac App Store, SameReply Plus est un achat unique via Apple qui supprime les 15 secondes d’attente avant l’envoi. Pour restaurer votre achat, connectez-vous à l’App Store avec le compte Apple utilisé pour l’achat. Puis ouvrez dans SameReply :',
+    appleHelp: 'Dans la version du Mac App Store, SameReply Plus est un abonnement mensuel via Apple : sans les 15 secondes d’attente avant l’envoi, SameReply sur votre téléphone et assistance dans l’application. Vous pouvez le résilier dans les réglages de votre compte Apple. Pour restaurer votre achat, connectez-vous à l’App Store avec le compte Apple utilisé pour l’achat. Puis ouvrez dans SameReply :',
     restorePath: 'Paramètres → Mac App Store → SameReply Plus → Restaurer l’achat',
     billing: 'Assistance Apple pour la facturation', billingPath: '/fr-fr/billing',
     contact: 'Contacter le développeur', free: 'Vous pouvez écrire à Sergei Oseledchik sans acheter Plus.',
@@ -262,9 +262,12 @@ async function contact(request,env,lang,{inApp = false,appStore = false} = {}) {
     let details = '';
     if (inApp) {
       if (!env.LICENSE_SERVICE) return problem(503,'error');
-      const check = await env.LICENSE_SERVICE.fetch('https://'+host+'/api/license/check',{
+      // The App Store version proves its subscription with Apple's signed purchase instead of a key.
+      const transaction = data.get('transaction');
+      if (transaction) appStore = true;
+      const check = await env.LICENSE_SERVICE.fetch('https://'+host+'/api/license/'+(transaction ? 'apple' : 'check'),{
         method:'POST', headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({key:data.get('key'),installation:data.get('installation')})
+        body:JSON.stringify(transaction ? {transaction} : {key:data.get('key'),installation:data.get('installation')})
       });
       if (!check.ok) return problem(503,'error');
       if ((await check.json()).status !== 'valid') return problem(403,'invalid');

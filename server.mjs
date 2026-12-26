@@ -538,7 +538,11 @@ export function createApp(options) {
   });
   if (gate) {
     action('/store/cancel', b => gate.cancel(b.ticket));
-    if (apple) action('/store/:operation', (b,{operation}) => gate.purchase(operation,b.ticket));
+    if (apple) {
+      action('/store/:operation', (b,{operation}) => gate.purchase(operation,b.ticket));
+      action('/license/access', () => storeKit.request('access'));
+      action('/license/feedback', b => storeKit.feedback(b));
+    }
     if (website) {
       action('/license/status', () => website.request('product'));
       action('/license/access', () => website.request('entitlement'));

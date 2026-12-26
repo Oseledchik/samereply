@@ -1,54 +1,63 @@
 {
-  "identifier" : "75A4C67D",
-  "nonRenewingSubscriptions" : [],
-  "products" : [
+  "identifier": "75A4C67D",
+  "nonRenewingSubscriptions": [],
+  "products": [],
+  "settings": {
+    "_locale": "en_US",
+    "_storefront": "USA"
+  },
+  "subscriptionGroups": [
     {
-      "displayPrice" : "4.99",
-      "familyShareable" : false,
-      "internalID" : "8122904378",
-      "localizations" : [
+      "id": "3C1E5A70",
+      "localizations": [],
+      "name": "SameReply Plus",
+      "subscriptions": [
         {
-          "description" : "Send without the 15-second wait. Pay once.",
-          "displayName" : "SameReply Plus",
-          "locale" : "en_US"
-        },
-        {
-          "description" : "Отправляйте без паузы в 15 секунд. Разовая покупка.",
-          "displayName" : "SameReply Plus",
-          "locale" : "ru_RU"
-        },
-        {
-          "description" : "Envía sin esperar 15 segundos. Pago único.",
-          "displayName" : "SameReply Plus",
-          "locale" : "es_ES"
-        },
-        {
-          "description" : "Envie sem esperar 15 segundos. Pague uma vez.",
-          "displayName" : "SameReply Plus",
-          "locale" : "pt_BR"
-        },
-        {
-          "description" : "Envoyez sans attendre 15 secondes. Achat unique.",
-          "displayName" : "SameReply Plus",
-          "locale" : "fr_FR"
+          "adHocOffers": [],
+          "codeOffers": [],
+          "displayPrice": "4.99",
+          "familyShareable": false,
+          "groupNumber": 1,
+          "internalID": "5D20B8F1",
+          "introductoryOffer": null,
+          "localizations": [
+            {
+              "description": "No 15-second wait. Use on your phone.",
+              "displayName": "SameReply Plus",
+              "locale": "en_US"
+            },
+            {
+              "description": "Без паузы 15 секунд. Работа с телефона.",
+              "displayName": "SameReply Plus",
+              "locale": "ru_RU"
+            },
+            {
+              "description": "Sin esperar 15 segundos. Úsalo en tu móvil.",
+              "displayName": "SameReply Plus",
+              "locale": "es_ES"
+            },
+            {
+              "description": "Sem esperar 15 segundos. Use no celular.",
+              "displayName": "SameReply Plus",
+              "locale": "pt_BR"
+            },
+            {
+              "description": "Sans attendre 15 secondes. Sur votre mobile.",
+              "displayName": "SameReply Plus",
+              "locale": "fr_FR"
+            }
+          ],
+          "productID": "app.samereply.store.plus.monthly",
+          "recurringSubscriptionPeriod": "P1M",
+          "referenceName": "SameReply Plus",
+          "subscriptionGroupID": "3C1E5A70",
+          "type": "RecurringSubscription"
         }
-      ],
-      "offerCodes" : [
-        {
-          "internalID" : "7FA4179A",
-          "paymentMode" : "free",
-          "referenceName" : "LocalFree"
-        }
-      ],
-      "productID" : "app.samereply.store.removeSendDelay",
-      "referenceName" : "SameReply Plus",
-      "type" : "NonConsumable"
+      ]
     }
   ],
-  "settings" : {
-    "_locale" : "en_US",
-    "_storefront" : "USA"
-  },
-  "subscriptionGroups" : [],
-  "version" : { "major" : 6, "minor" : 3 }
+  "version": {
+    "major": 6,
+    "minor": 3
+  }
 }

@@ -295,12 +295,16 @@
     <div id="delay-offer">
       <p id="delay-detail">SameReply создан инди-разработчиком, чтобы люди могли свободно общаться на разных языках.</p>
       <p id="delay-terms">Первые 15 сообщений в день отправляются сразу. Затем перед каждой отправкой будет пауза 15 секунд.</p>
-      <p id="delay-apple-copy">Купите SameReply Plus один раз, чтобы убрать паузу в 15 секунд и поддержать разработчика.</p>
+      <p id="delay-apple-copy">SameReply Plus — подписка на месяц: сообщения без паузы в 15 секунд, SameReply на телефоне (до 3 устройств) и техподдержка в приложении. Продлевается автоматически, пока вы не отмените её в настройках аккаунта Apple.</p>
       <button type="button" class="button primary" id="delay-buy" disabled></button>
       <div class="setting-actions" id="delay-apple-actions">
         <button type="button" class="button" id="delay-redeem">Использовать код</button>
         <button type="button" class="button" id="delay-restore">Восстановить покупку</button>
       </div>
+      <p class="license-note" id="delay-apple-legal">
+        <a href="https://www.apple.com/legal/internet-services/itunes/dev/stdeula/" target="_blank" rel="noreferrer">Условия использования</a> ·
+        <a id="delay-apple-privacy" href="https://samereply.impria.app/privacy" target="_blank" rel="noreferrer">Конфиденциальность</a>
+      </p>
       <p id="license-summary" hidden>SameReply Plus: сообщения без паузы в 15 секунд, SameReply на телефоне (до 3 устройств), все обновления и техподдержка в приложении.</p>
       <section id="license-intro" hidden>
         <button type="button" class="button primary" id="license-choose">SameReply Plus · $5 в месяц</button>
@@ -331,6 +335,7 @@
         <button type="submit" class="button primary">Активировать</button>
       </form>
     </div>
+    <a class="license-note" id="delay-apple-manage" href="https://apps.apple.com/account/subscriptions" target="_blank" rel="noreferrer" hidden>Управлять подпиской</a>
     <section class="setting-actions" id="license-owned" hidden>
       <button type="button" class="button" id="license-manage">Управлять подпиской</button>
       <button type="button" class="button" id="license-show-key">Показать ключ для переноса</button>
@@ -355,7 +360,7 @@
     <p>Для контекста переводчик может получить до трёх последних сообщений и то, на которое ты отвечаешь. Сообщения из-под замочка в контекст не попадают.</p>
     <p>Закрой замочек в шапке чата, чтобы не передавать новые сообщения и черновики ИИ. Ответы уйдут без перевода. Нажми ещё раз, чтобы вернуть перевод. Уже переданный текст отозвать нельзя.</p>
     <p>Чтобы остановить передачу текста, выбери «Управление подключениями» → «Выключить перевод». Удали ненужные переписки и резервные копии отдельно. У каждого сервиса свои сроки хранения данных.</p>
-    <p id="privacy-apple" hidden>Покупку и коды обрабатывает Apple. SameReply проверяет право на покупку и не получает данные банковской карты.</p>
+    <p id="privacy-apple" hidden>Подписку и коды обрабатывает Apple. SameReply проверяет подписку и не получает данные банковской карты. Для доступа с телефона и техподдержки приложение отправляет нашему серверу подписанное Apple подтверждение покупки.</p>
   </div>
 </dialog>
 <dialog id="settings" aria-labelledby="settings-title">

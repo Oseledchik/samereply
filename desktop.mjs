@@ -11,6 +11,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { startDialog } from './server.mjs';
 import { createWebsiteLicense } from './website-license.mjs';
+import { createApplePass } from './apple-pass.mjs';
 import { listenForActivation } from './desktop-activation.mjs';
 import { createMacUpdates } from './mac-updates.mjs';
 import { createWindowsUpdates } from './windows-updates.mjs';
@@ -65,13 +66,13 @@ const codec = {
   seal(value) { verifyStorage(); return safeStorage.encryptString(value); },
   open(value) { verifyStorage(); return safeStorage.decryptString(value); },
 };
-let runtime, proxyToken, window, partition, demoWindow, demoRuntime, websiteLicense, busy = false, exiting = false, quit = false;
+let runtime, proxyToken, window, partition, demoWindow, demoRuntime, websiteLicense, apple, applePass, busy = false, exiting = false, quit = false;
 const loginItem = createLoginItem({ app, platform:process.platform, appStore, execPath:process.execPath });
 const phonePairing = createPhonePairing({
   store:createPhonePairingStore({ file:join(profile,'Connections','phone-pairs.enc'), codec }),
   publicDir:local('./public/'),
   powerSaveBlocker,
-  ...(!appStore && { getPass:() => websiteLicense?.pass() }),
+  getPass:() => (appStore ? applePass : websiteLicense)?.pass(),
   onChange(status) {
     if (window && !window.isDestroyed()) window.webContents.send('phone-pairing:changed',status);
   },
@@ -143,6 +144,13 @@ async function start(port = testRoot || appStore ? 0 : 4318) {
     openCheckout:url => shell.openExternal(url),
     onChange:() => phonePairing.refreshAccess(),
   });
+  else if (!apple) {
+    apple = applePurchases();
+    applePass = createApplePass({request:apple.request,onChange:() => phonePairing.refreshAccess(),
+      version:packageInfo.version, os:process.getSystemVersion(),
+      ...(testRoot && {http:async () => new Response(null,{status:404})})});
+    void applePass.refresh();
+  }
   const useSystemLanguages = process.platform === 'darwin' || windows;
   const systemLanguages = useSystemLanguages ? app.getPreferredSystemLanguages().map(tag => tag.split('-')[0].toLowerCase()) : [];
   const initialLocale = useSystemLanguages
@@ -150,7 +158,11 @@ async function start(port = testRoot || appStore ? 0 : 4318) {
     : undefined;
   proxyToken = Buffer.from(randomBytes(32).toString('base64url'));
   return startDialog({ profile, voiceData, legacyVoiceData:legacy, voiceKit, allowVoiceInstall, allowSystemFfmpeg:!app.isPackaged, codec, sessionToken:Buffer.from(secret), proxySessionToken:proxyToken, port, resume:!testRoot,
-    storeKit:appStore ? applePurchases() : undefined, websiteLicense,
+    storeKit:apple && {feedback:input => applePass.feedback(input), async request(operation) {
+      const result = await apple.request(operation);
+      if (result.owned && operation !== 'access') void applePass.refresh();
+      return result;
+    }}, websiteLicense,
     initialLocale, initialPrimaryLanguage:systemLanguages[0], onInterfaceChange:installAppMenu,
     prepare:() => prepareWorkspace(profile,legacy,codec) });
 }
@@ -392,6 +404,7 @@ else {
     phonePairing.start({ origin:runtime.origin, proxySessionToken:proxyToken });
     // Wakes the daily check in an app left running; most calls never leave the computer.
     if (websiteLicense) setInterval(() => void websiteLicense.request('entitlement').then(phonePairing.refreshAccess),3600000).unref();
+    if (applePass) setInterval(() => void applePass.refresh(),300000).unref();
     bindPhonePairingPowerEvents({ powerMonitor, phonePairing });
     actions();
     installWindow();

@@ -12,7 +12,7 @@ export function activationTicket(url) {
   const value = url.slice(activationPrefix.length);
   if (isTicket(value)) return value;
 }
-const isPass = value => typeof value === 'string' && /^[a-f0-9]{32}\.\d{13}\.[a-f0-9]{128}$/.test(value);
+export const isPass = value => typeof value === 'string' && /^[a-f0-9]{32}\.\d{13}\.[a-f0-9]{128}$/.test(value);
 const isTribute = value => typeof value === 'string' &&
   /^https:\/\/(?:(?:web\.)?tribute\.tg|t\.me\/tribute)\/[A-Za-z0-9_\/?=-]+$/.test(value);
 const validExpiry = value => value === null || (Number.isSafeInteger(value) && value > 0);
@@ -21,6 +21,19 @@ const validCard = data => typeof data?.session === 'string' && /^cks_[a-zA-Z0-9_
   typeof data.installation === 'string' && /^[a-f0-9]{64}$/.test(data.installation) &&
   ['https://checkout.dodopayments.com','https://test.checkout.dodopayments.com']
     .some(origin => data.url === origin+'/session/'+data.session);
+
+// In-app support, for either kind of purchase: the site checks the proof before mailing.
+export async function sendFeedback(http,{topic,email,message,lang} = {},proof) {
+  if (!['question','suggestion','bug','complaint'].includes(topic) ||
+      typeof email !== 'string' || typeof message !== 'string' || !message.trim() ||
+      message.length > 3000 || email.length > 254) return {status:'invalid'};
+  const locale = ['ru','en','es','pt','fr'].includes(lang) ? lang : 'en';
+  const response = await http('https://samereply.impria.app/api/feedback?lang='+locale,{
+    method:'POST',redirect:'error',signal:AbortSignal.timeout(15000),
+    body:new URLSearchParams({topic,email,message,...proof}),
+  });
+  return {status:({204:'sent',400:'invalid',403:'license',429:'wait'})[response.status] || 'error'};
+}
 
 // Kept outside the .app, chat profile and Workspace backups. Neither the secret
 // used for binding nor the stored receipt is returned to the renderer.
@@ -130,13 +143,13 @@ export function createWebsiteLicense({ directory, codec, openCheckout, http = fe
     if (now() < nextCheck) return;
     const checked = record;
     const {key,installation} = checked;
-    // Once a day while paid. A lapsed subscription is checked hourly and resumes by itself.
+    // Once a day while the service says it is valid. A failed or lapsed check repeats hourly and resumes by itself.
     nextCheck = now() + 3600000;
     try {
       const data = await query('check',{key,installation});
       if (record !== checked) return;
       if (data.status === 'valid' && validExpiry(data.expiresAt)) {
-        if (subscribed()) nextCheck = now() + 86400000;
+        nextCheck = now() + 86400000;
         if (data.expiresAt !== checked.expiresAt || data.pass !== checked.pass) saveValid(key,installation,data);
       } else if (data.status === 'expired' && subscribed()) {
         if (live()) save({...checked,expiresAt:1,pass:undefined});
@@ -188,7 +201,7 @@ export function createWebsiteLicense({ directory, codec, openCheckout, http = fe
       if (pendingCard) try { clearCard(); } catch { /* Active receipt takes priority. */ }
       try { rmSync(challengeFile,{force:true}); } catch { /* The receipt is already safe. */ }
       ended = undefined;
-      nextCheck = now() + (subscribed() ? 86400000 : 3600000);
+      nextCheck = now() + 86400000;
       return result('owned');
     }
     if (!['invalid','used','moved','revoked','expired','stale'].includes(data.status)) return result('pending');
@@ -200,18 +213,10 @@ export function createWebsiteLicense({ directory, codec, openCheckout, http = fe
   function refresh() {
     return validation ??= validate().finally(() => { validation = null; });
   }
-  async function feedback({topic,email,message,lang} = {}) {
+  async function feedback(input) {
     if (!live()) return {status:'license'};
-    if (!['question','suggestion','bug','complaint'].includes(topic) ||
-        typeof email !== 'string' || typeof message !== 'string' || !message.trim() ||
-        message.length > 3000 || email.length > 254) return {status:'invalid'};
     const {key,installation} = record;
-    const locale = ['ru','en','es','pt','fr'].includes(lang) ? lang : 'en';
-    const response = await http('https://samereply.impria.app/api/feedback?lang='+locale,{
-      method:'POST',redirect:'error',signal:AbortSignal.timeout(15000),
-      body:new URLSearchParams({topic,email,message,version,os,key,installation}),
-    });
-    return {status:({204:'sent',400:'invalid',403:'license',429:'wait'})[response.status] || 'error'};
+    return sendFeedback(http,input,{version,os,key,installation});
   }
   void refresh();
   const client = {

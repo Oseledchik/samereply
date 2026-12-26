@@ -4,7 +4,7 @@ const $ = id => document.getElementById(id);
 const accessMessage = result => {
   if (result.testFreeCode === true) return t('Задержка отключена. Тест Apple: бесплатный код подтверждён.');
   if (result.testFreeCode === false) return t('Задержка отключена. Тест Apple: бесплатный код не подтверждён.');
-  return t('Задержка отключена.');
+  return t('Подписка SameReply Plus активна.');
 };
 const storeMessage = result => result.owned ? accessMessage(result) : t(({
   pending:'Покупка ожидает подтверждения Apple.',
@@ -64,6 +64,9 @@ export function createSendDialog(api) {
     $('delay-apple-actions').hidden = state.website;
     $('delay-apple-copy').hidden = state.website;
     $('delay-detail').hidden = state.website;
+    $('delay-apple-legal').hidden = state.website;
+    $('delay-apple-privacy').href = 'https://samereply.impria.app/'+(getLanguage()==='en' ? '' : getLanguage()+'/')+'privacy';
+    $('delay-apple-manage').hidden = state.website || !state.owned;
     const available = state.website && !state.owned && !state.blocked;
     const choosing = available && !state.entering;
     const canBuy = choosing && !state.cardPending && (state.enabled || state.card);
@@ -91,7 +94,7 @@ export function createSendDialog(api) {
     form.querySelector('button').disabled = !!state.busy || !!state.loading;
     key.disabled = !!state.busy;
     buy.hidden = state.website;
-    buy.textContent = state.price ? t('Купить SameReply Plus за {0}',state.price) : t('Купить SameReply Plus');
+    buy.textContent = state.price ? t('SameReply Plus за {0} в месяц',state.price) : t('Подписаться на SameReply Plus');
     buy.disabled = state.busy || !state.price;
     redeem.disabled = restore.disabled = state.busy;
     status.textContent = message;
@@ -232,6 +235,9 @@ export function createSendDialog(api) {
     }
     show({link:true,entering:true});
   }
+  for (const id of ['delay-apple-legal','delay-apple-manage']) $(id).addEventListener('click',() => {
+    if (current) leaveCountdown(current);
+  });
   $('license-manage').onclick = () => {
     if (current) current.away = true;
     void websiteAction(current,'manage');

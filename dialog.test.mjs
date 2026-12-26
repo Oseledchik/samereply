@@ -1058,20 +1058,22 @@ test('Chrome: Store subscription login asks for consent to the selected service 
   }
 });
 
-test('Mac App Store: SameReply Plus keeps the same one-time product and its five localizations', () => {
+test('Mac App Store: SameReply Plus is one monthly subscription with five localizations', () => {
   const config = JSON.parse(readFileSync(new URL('./mac-store/SameReply.storekit',import.meta.url),'utf8'));
-  assert.equal(config.products.length,1);
-  const [product] = config.products;
-  assert.equal(product.productID,'app.samereply.store.removeSendDelay');
+  assert.deepEqual(config.products,[]);
+  assert.equal(config.subscriptionGroups.length,1);
+  assert.equal(config.subscriptionGroups[0].subscriptions.length,1);
+  const [product] = config.subscriptionGroups[0].subscriptions;
+  assert.equal(product.productID,'app.samereply.store.plus.monthly');
   assert.equal(product.referenceName,'SameReply Plus');
-  assert.equal(product.type,'NonConsumable');
+  assert.equal(product.type,'RecurringSubscription');
+  assert.equal(product.recurringSubscriptionPeriod,'P1M');
   assert.equal(product.displayPrice,'4.99');
   assert.deepEqual(product.localizations.map(l=>l.locale).sort(),['en_US','es_ES','fr_FR','pt_BR','ru_RU']);
   for (const entry of product.localizations) {
     assert.equal(entry.displayName,'SameReply Plus');
     assert.match(entry.description,/15/);
   }
-  assert.equal(product.localizations.find(l=>l.locale==='en_US').description,'Send without the 15-second wait. Pay once.');
 });
 
 test('Chrome: Apple test receipt distinguishes a free code from another unlock, with no receipt detail in production',
@@ -1101,7 +1103,7 @@ test('Chrome: Apple test receipt distinguishes a free code from another unlock, 
   for (const [result,expected] of [
     [{owned:true,testFreeCode:false},'Задержка отключена. Тест Apple: бесплатный код не подтверждён.'],
     [{owned:true,testFreeCode:true},'Задержка отключена. Тест Apple: бесплатный код подтверждён.'],
-    [{owned:true},'Задержка отключена.'],
+    [{owned:true},'Подписка SameReply Plus активна.'],
     [{owned:false,status:'unverified',testFreeCode:true},'Apple не подтвердила покупку.'],
   ]) {
     receipt = result;
@@ -1126,12 +1128,16 @@ test('Chrome: Mac App Store help opens localized support and About opens only Ap
   await page.goto(f.url);
   if (await page.locator('#welcome-guide').isVisible()) await page.locator('#guide-later').click();
   await page.locator('#help-open').click();
+  // Support is part of Plus: without it the button opens the subscription, not the public page.
   await page.locator('#feedback-open').click();
-  assert.equal(await page.evaluate(() => window.supportPage),'https://samereply.impria.app/ru/support?source=appstore');
+  await page.locator('#send-delay').waitFor();
+  assert.equal(await page.locator('#feedback-dialog').isVisible(),false);
+  assert.equal(await page.evaluate(() => window.supportPage),undefined);
+  await page.locator('#delay-close').click();
   await page.keyboard.press('Escape');
   await page.locator('#about-open').click();
   await page.locator('#about-license').click();
-  await page.getByRole('button',{name:'Купить SameReply Plus за 4,99 €'}).waitFor();
+  await page.getByRole('button',{name:'SameReply Plus за 4,99 € в месяц'}).waitFor();
   assert.equal(await page.locator('#delay-restore').isVisible(),true);
   assert.equal(await page.locator('#license-choose').isVisible(),false);
 });
@@ -1152,7 +1158,7 @@ test('Chrome: Mac App Store countdown cancels safely, pauses for code entry and 
   await box.fill('Мой ответ');
   await arrow.click();
   await page.getByRole('dialog',{name:'SameReply Plus'}).waitFor();
-  await page.getByRole('button',{name:'Купить SameReply Plus за 4,99 €'}).waitFor();
+  await page.getByRole('button',{name:'SameReply Plus за 4,99 € в месяц'}).waitFor();
   assert.equal(await page.locator('#license-refund').isVisible(),false);
   assert.equal(await page.locator('#delay-terms').isVisible(),false);
   await page.getByText('Отменить отправку').click();
