@@ -322,6 +322,27 @@ test('a service without a billing adapter never gates sends or exposes purchase 
   assert.equal(f.sent.length,32);
 });
 
+test('Chrome: a click beside a window closes it, a click or a text drag inside does not', {skip:!process.env.BROWSER_DRIVER}, async t => {
+  const f = await storeFixture(t);
+  const {chromium} = await import(process.env.BROWSER_DRIVER);
+  const browser = await chromium.launch({channel:'chrome',headless:true});
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  await page.goto(f.url);
+  const open = () => page.evaluate(() => document.getElementById('settings').open);
+  await page.click('#settings-open');
+  const box = await page.locator('#settings').boundingBox();
+  await page.mouse.click(box.x+10,box.y+10);
+  assert.equal(await open(),true);
+  await page.mouse.move(box.x+10,box.y+10);
+  await page.mouse.down();
+  await page.mouse.move(5,5);
+  await page.mouse.up();
+  assert.equal(await open(),true);
+  await page.mouse.click(5,5);
+  assert.equal(await open(),false);
+});
+
 test('Chrome: website support and updates, one startup check, manual check and expired access',
   {skip:!process.env.BROWSER_DRIVER,timeout:25000}, async t => {
   let owned = false, response = 'license';

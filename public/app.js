@@ -229,6 +229,8 @@ function dialogButton(id, dialog, prepare = () => {}) {
   $(id).onclick = () => { prepare(); $(dialog).showModal(); };
 }
 for (const node of document.querySelectorAll('[data-close]')) node.onclick = () => node.closest('dialog').close();
+// A click outside a window closes it exactly like Escape.
+for (const dialog of document.querySelectorAll('dialog')) dialog.closedBy = 'any';
 dialogButton('about-open','about-dialog');
 dialogButton('privacy-open','privacy-dialog');
 for (const button of document.querySelectorAll('[data-translation-terms]')) button.onclick = () => $('privacy-dialog').showModal();
@@ -2261,6 +2263,8 @@ async function openChat(id) {
   if (!chat.open) {
     const parent = inline ? chatDock : chatHome;
     if (chat.parentElement !== parent) parent.append(chat);
+    // The docked chat is part of the board, not a window over it.
+    chat.closedBy = inline ? 'none' : 'any';
     if (inline) chat.show();
     else chat.showModal();
   }
