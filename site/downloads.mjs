@@ -39,6 +39,7 @@ const windowsScans = {
   '1.2.1':'8430df5437b0525cffced56a26d8f22e69191eef25cc949cb0bf2e432fc3a241',
   '1.3.0':'9150b3b077847ae53546b02c6b24de443449e5cd4758a34680a0decffb80bd42',
   '1.4.0':'7bda7feff119c7a8728c77c39f8fb9c2e829459e0041858821d64522cd88ad4c',
+  '1.5.0':'fda7b68cd4e4258e77fc53f0490d12eedff05e94602987146f6a98333c269405',
 };
 const scanText = {
   ru:['У Windows-версии пока нет официальной цифровой подписи, поэтому Windows может показать предупреждение. Мы проверили этот установщик на VirusTotal: ни один антивирус не нашёл угроз.','Посмотреть отчёт'],
@@ -50,9 +51,9 @@ const scanText = {
 const version = /^\d{1,8}\.\d{1,8}\.\d{1,8}$/;
 const style = `<style>
 #CTA{scroll-margin-top:110px}
-#CTA .download,header .download{display:inline-flex;align-items:center;justify-content:center;gap:10px;border-radius:10px;padding:13px 21px;background:var(--m,#a5efcf);color:#10222d;font-size:16px;font-weight:700;text-decoration:none;line-height:1.3}
-#CTA .download:hover,header .download:hover{background:#d1ffeb}
-#CTA .download:focus-visible,header .download:focus-visible{outline:2px solid white;outline-offset:4px}
+#HERO .download,#CTA .download,header .download{display:inline-flex;align-items:center;justify-content:center;gap:10px;border-radius:10px;padding:13px 21px;background:var(--m,#a5efcf);color:#10222d;font-size:16px;font-weight:700;text-decoration:none;line-height:1.3}
+#HERO .download:hover,#CTA .download:hover,header .download:hover{background:#d1ffeb}
+#HERO .download:focus-visible,#CTA .download:focus-visible,header .download:focus-visible{outline:2px solid white;outline-offset:4px}
 #CTA .download::before{content:"↓";font-size:20px;line-height:1}
 #CTA.directCTA{align-items:start}
 #CTA .store-soon:disabled{display:block;max-width:100%;margin:12px auto 0;padding:10px 16px;border:1px solid #51616e;border-radius:10px;background:#2b3945;color:#c0c9d0;font:inherit;font-size:14px;font-weight:600;line-height:1.35;opacity:1;cursor:default}
@@ -62,6 +63,7 @@ const style = `<style>
 .directVersion p{max-width:58ch;margin:6px auto}
 .directVersion p:last-of-type{color:var(--m);font-weight:600}
 .directVersion .sale-note{display:block;color:#b7cbda;font-size:14px;line-height:1.45;max-width:38ch;margin:14px auto 0}
+#HERO .heroDownload{margin:18px 0 6px}
 header .download{padding:9px 14px;font-size:14px;white-space:nowrap}
 @media(max-width:1100px){header .download{display:none}}
 </style>`;
@@ -88,6 +90,7 @@ export function downloadPage(html,lang,env) {
   return html.replace(/Mac(?=\s*:)/g,platforms)
     .replace('</head>',style+'<script defer src="/funnel.js"></script></head>')
     .replace(/(<button data-dest="CTA">)[^<]+/, '$1'+free)
+    .replace(/(<div id="HERO"[^>]*>[\s\S]*?<\/p>)/, `$1<a class="download heroDownload" href="#CTA">${free}</a>`)
     .replace('</select></header>',`</select><a class="download" href="#CTA">${free}</a></header>`)
     .replace(/<div class="mac">[\s\S]*?<div class="mockStatus"/,
       `<div class="mac"><h2>macOS</h2><p>Apple Silicon · ${mac.version}</p>${macLink}${store}</div>`+
