@@ -75,7 +75,7 @@ test('Windows scan note appears only for the exact scanned build, in five langua
   }
 });
 
-test('Home: five real pages before release, no checkout, working navigation and no indexing', async () => {
+test('Home: five real pages before release, no checkout and working navigation', async () => {
   for (const [path, lang] of Object.entries(locales)) {
     const response = await local(path);
     assert.equal(response.status, 200);
@@ -88,7 +88,9 @@ test('Home: five real pages before release, no checkout, working navigation and 
       assert.ok(html.includes('hreflang="' + tag + '" href="' + origin + other + '"'));
       assert.ok(html.includes('value="' + other + '"'));
     }
-    assert.match(html, /<meta name="robots" content="noindex,nofollow">/);
+    assert.doesNotMatch(html, /<meta name="robots"/);
+    assert.match(html, /<div id="phoneAccess"[\s\S]*?<div id="life">/);
+    assert.ok(html.includes('<button data-dest="phoneAccess">'));
     assert.match(html, /<h1>[^<]{3,}/);
     assert.match(html, /class="priceIntro">[\s\S]*?15[\s\S]*?16[\s\S]*?15/);
     assert.doesNotMatch(html, /web\.tribute\.tg|t\.me|\/api\/license|(?:\$|USD\s*)(?:10|20)\b|<form\b|\.dmg|ru-01-preview|undefined|index\.html/i);
@@ -97,8 +99,9 @@ test('Home: five real pages before release, no checkout, working navigation and 
       '<dialog class="languagesList" aria-labelledby="langTitle">'
     ]);
     const scripts = html.match(/<script\b[^>]*>/g);
-    assert.equal(scripts.length, 1);
+    assert.equal(scripts.length, 2);
     assert.match(scripts[0], /^<script defer src="\/assets\/[a-z]{2}\.[0-9a-f]{12}\.js">$/);
+    assert.match(scripts[1], /^<script defer src="\/assets\/context\.[0-9a-f]{12}\.js">$/);
     assert.equal(html.match(/loading="lazy"/g)?.length, 4);
     assert.equal(html.match(/<source type="image\/avif"/g)?.length, 4);
     for (const [,link] of html.matchAll(/(?:href|src)="([^"]+)"/g)) {
@@ -164,7 +167,7 @@ test('Chrome: local worker, cold page and full scroll, desktop and phone', {skip
       await page.goto(origin + path, {waitUntil:'networkidle'});
       const initial = size();
       assert.deepEqual(errors, []);
-      assert.ok(initial < 100000, JSON.stringify(requests));
+      assert.ok(initial < 115000, JSON.stringify(requests)); // без сжатия, с блоками про контекст и телефон
       assert.ok(!requests.some(([url]) => /\.(avif|webp)$/.test(url)));
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
       await page.locator('.showNames').click();
