@@ -1,10 +1,10 @@
 {
   "critical": false,
   "notes": {
-    "ru": "Метка Plus у логотипа и понятное состояние подписки в окне «О SameReply»: до какого числа оплачено и как ею управлять. Окна закрываются кликом мимо них. Добавлена ссылка на samereply.com.",
-    "en": "A Plus badge by the logo and a clear subscription status in About SameReply: how long it is paid for and how to manage it. Windows now close with a click outside them. Added a link to samereply.com.",
-    "es": "Una etiqueta Plus junto al logo y el estado de la suscripción en «Acerca de SameReply»: hasta cuándo está paga y cómo gestionarla. Las ventanas se cierran al hacer clic afuera. Se agregó un enlace a samereply.com.",
-    "pt": "Um selo Plus ao lado do logo e o estado da assinatura em “Sobre o SameReply”: até quando está paga e como gerenciá-la. As janelas fecham com um clique fora delas. Adicionado um link para samereply.com.",
-    "fr": "Un badge Plus près du logo et l’état de l’abonnement dans « À propos de SameReply » : jusqu’à quand il est payé et comment le gérer. Les fenêtres se ferment d’un clic à côté. Ajout d’un lien vers samereply.com."
+    "ru": "Голосовые и диктовка теперь работают на macOS 13 и новее. В обучении и помощи появился шаг про SameReply Plus и подключение телефона.",
+    "en": "Voice messages and dictation now work on macOS 13 or later. The tutorial and help have a new step about SameReply Plus and connecting your phone.",
+    "es": "Los audios y el dictado ahora funcionan en macOS 13 o posterior. El tutorial y la ayuda suman un paso sobre SameReply Plus y cómo conectar el teléfono.",
+    "pt": "As mensagens de voz e o ditado agora funcionam no macOS 13 ou posterior. O tutorial e a ajuda ganharam um passo sobre o SameReply Plus e como conectar o celular.",
+    "fr": "Les messages vocaux et la dictée fonctionnent désormais sous macOS 13 ou version ultérieure. Le tutoriel et l’aide ont une nouvelle étape sur SameReply Plus et la connexion du téléphone."
   }
 }
