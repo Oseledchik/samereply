@@ -43,12 +43,15 @@ test('Both downloads in five languages, no checkout, no unknown files, no change
     assert.doesNotMatch(html,/downloads-note|Unsigned installer/);
     assert.match(html,/<div class="windows"><h2>Windows<\/h2><p>x64 · 0\.2\.6<\/p><a [^>]+ download>[^<]+ EXE<\/a><\/div>/);
     assert.match(html, /data-dest="PRICE">[^<]*Plus<\/button>/);
-    assert.match(html, /class="priceIntro"><h2>[^<]*15[^<]*<\/h2>\s*<div class="ten">15 /);
-    const plus = html.match(/class="directVersion">([\s\S]*?)<\/div>/)?.[1] || '';
-    assert.match(plus, /<h2>SameReply Plus<\/h2><p>[^<]+<\/p><p>[^<]*5[^<]*<\/p><small class="sale-note">[^<]+<\/small>/);
-    assert.match(plus, /<p>(?:\$5 в месяц|\$5 a month|US\$5 por mes|US\$ 5 por mês|5 \$ US par mois)\. /);
-    assert.match(plus, /Критические|critical|críticas|critiques/i);
-    assert.doesNotMatch(plus, /10|20|Tribute|Supporter|Patron|<a\b|<button|Remove Send Delay/);
+    const plus = html.match(/class="plusBlock">([\s\S]*?)<\/div>/)?.[1] || '';
+    assert.match(plus, /<h2>SameReply Plus<\/h2>/);
+    assert.equal(plus.match(/<li>/g).length, 4);
+    assert.match(plus, /class="plusPrice"><b>[^<]*5[^<]*<\/b>/);
+    assert.match(plus, /class="sale-note">/);
+    // The free limits stay in the small print under the benefits.
+    assert.match(plus, /class="plusFine">\* [^<]*15[^<]*15[^<]*<\/p>$/);
+    assert.match(plus, /critical|Критические|critical|críticas|críticas|critiques|критические/i);
+    assert.doesNotMatch(plus, /10|20|Tribute|Supporter|Patron|<button|Remove Send Delay/);
     assert.doesNotMatch(html,/web\.tribute\.tg|t\.me\/|\/api\/license|undefined|<title>SameReply (?:for|para|для|pour) Mac\s*:/);
     const links = [...html.matchAll(/href="([^"]+)" download/g)].map(m=>m[1]);
     assert.deepEqual(links,['/downloads/mac-arm64/0.2.6.dmg','/updates/win-x64/0.2.6.exe']);
@@ -64,18 +67,16 @@ test('Both downloads in five languages, no checkout, no unknown files, no change
   assert.equal((await live('/updates/mac-arm64.json')).status,404);
 });
 
-test('Main button: direct file for the visitor’s system, share on a phone', async () => {
+test('Main button: direct file for the visitor’s system, free download on a phone', async () => {
   const main = async (path,agent) => (await (await worker.fetch(new Request(new URL(path,origin),{headers:{'User-Agent':agent}}),launch)).text());
   for (const path of Object.keys(locales)) {
     const mac = await main(path,'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)');
     assert.match(mac,/heroDownload" href="\/downloads\/mac-arm64\/0\.2\.6\.dmg" download>/);
     assert.match(await main(path,'Mozilla/5.0 (Windows NT 10.0; Win64; x64)'),/heroDownload" href="\/updates\/win-x64\/0\.2\.6\.exe" download>/);
     assert.match(mac,/class="heroNote">[^<]*ChatGPT/);
-    assert.doesNotMatch(mac,/shareLink"/);
     const phone = await main(path,'Mozilla/5.0 (iPhone; CPU iPhone OS 19_0 like Mac OS X) Mobile');
-    assert.equal(phone.match(/<button type="button" class="download shareLink/g)?.length,2);
-    const [script] = phone.match(/\/assets\/share\.[0-9a-f]{12}\.js/);
-    assert.equal((await local(script)).status,200);
+    assert.match(phone,/heroDownload" href="#CTA">/);
+    assert.match(phone,/id="CTA"[^>]*>[\s\S]*?<p class="computerFirst">[^<]*SameReply/);
   }
 });
 
@@ -108,7 +109,7 @@ test('Home: five real pages before release, no checkout and working navigation',
     assert.match(html, /<div id="phoneAccess"[\s\S]*?<div id="life">/);
     assert.ok(html.includes('<button data-dest="phoneAccess">'));
     assert.match(html, /<h1>[^<]{3,}/);
-    assert.match(html, /class="priceIntro">[\s\S]*?15[\s\S]*?16[\s\S]*?15/);
+    assert.match(html, /class="plusFine">[^<]*15[^<]*15/);
     assert.doesNotMatch(html, /web\.tribute\.tg|t\.me|\/api\/license|(?:\$|USD\s*)(?:10|20)\b|<form\b|\.dmg|ru-01-preview|undefined|index\.html/i);
     assert.deepEqual(html.match(/<dialog\b[^>]*>/g), [
       '<dialog id="advisor" aria-labelledby="chooseTitle">',
@@ -214,9 +215,8 @@ test('Chrome: local worker, cold page and full scroll, desktop and phone', {skip
       const shots = requests.map(([url]) => url).filter(url => url.startsWith('/assets/look-')).map(url => url.split('.')[0].slice(13, -3)).sort();
       assert.deepEqual(shots, [width < 500 ? 'chat' : 'desk', 'phone']);
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
-      assert.equal(await page.locator('.directVersion a,.directVersion button').count(),0);
-      assert.equal(await page.locator('.directVersion h2').innerText(),'SameReply Plus');
-      assert.equal(await page.locator('.directVersion').evaluate(el=>el.scrollWidth<=el.clientWidth),true);
+      assert.equal(await page.locator('.plusBlock h2').innerText(),'SameReply Plus');
+      assert.equal(await page.locator('.plusBlock').evaluate(el=>el.scrollWidth<=el.clientWidth),true);
       assert.equal(await page.locator('#CTA a[download]').count(),2);
       assert.equal(await page.evaluate(()=>[...document.querySelectorAll('#CTA a[download]')].every(el=>{
         const r=el.getBoundingClientRect();
