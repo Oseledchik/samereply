@@ -86,7 +86,7 @@ For the version downloaded from our website:
 
 The first 15 successful sends each day are instant. WhatsApp and email share one counter that resets at local midnight. From the 16th message on, each message goes out automatically after 15 seconds unless you cancel.
 
-**SameReply Plus is $5 a month. Cancel anytime.** The subscription works on one computer and can be moved to another with your key. After you cancel, Plus works until the end of the paid month.
+**SameReply Plus is $5 a month.** The subscription works on one computer and can be moved to another with your key.
 
 You can keep using SameReply for free and download the latest free version manually at any time.
 

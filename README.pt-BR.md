@@ -86,7 +86,7 @@ Para a versão baixada do nosso site:
 
 Os primeiros 15 envios bem-sucedidos do dia saem sem espera. O contador é compartilhado entre WhatsApp e e-mail e zera à meia-noite, no horário local. A partir da 16ª mensagem, cada envio é feito automaticamente após 15 segundos, a menos que você cancele.
 
-**SameReply Plus custa US$ 5 por mês. Cancele quando quiser.** A assinatura funciona em um computador e pode ser transferida para outro com a sua chave. Se você cancelar, o Plus continua ativo até o fim do mês pago.
+**SameReply Plus custa US$ 5 por mês.** A assinatura funciona em um computador e pode ser transferida para outro com a sua chave.
 
 Você pode continuar usando o SameReply gratuitamente por tempo indeterminado e baixar a versão gratuita mais recente manualmente quando quiser.
 

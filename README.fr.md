@@ -86,7 +86,7 @@ Pour la version téléchargée sur notre site :
 
 Les 15 premiers envois réussis de la journée se font sans délai. Le compteur commun à WhatsApp et aux e-mails est remis à zéro à minuit, heure locale. À partir du 16e message, chaque envoi se fait automatiquement après 15 secondes, sauf si vous l’annulez.
 
-**SameReply Plus coûte 5 $ US par mois. Résiliable à tout moment.** L’abonnement fonctionne sur un ordinateur et peut être transféré sur un autre avec votre clé. Après résiliation, Plus reste actif jusqu’à la fin du mois payé.
+**SameReply Plus coûte 5 $ US par mois.** L’abonnement fonctionne sur un ordinateur et peut être transféré sur un autre avec votre clé.
 
 Vous pouvez continuer à utiliser SameReply gratuitement aussi longtemps que vous le souhaitez et télécharger manuellement la dernière version gratuite à tout moment.
 
