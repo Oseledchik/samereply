@@ -6,10 +6,10 @@ const host='samereply.com';
 const hosts=[host,'samereply.impria.app'];
 const source='https://'+host;
 const pages=['/','/ru','/es','/pt','/fr'];
-const sitemap='<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'+pages.map(p=>'  <url><loc>'+source+p+'</loc></url>').join('\n')+'\n</urlset>\n';
+const sitemap='<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'+[...pages,...['/privacy','/terms'].flatMap(p=>pages.map(l=>l==='/'?p:l+p))].map(p=>'  <url><loc>'+source+p+'</loc></url>').join('\n')+'\n</urlset>\n';
 const discovery={
  '/sitemap.xml':['application/xml; charset=utf-8',sitemap],
- '/robots.txt':['text/plain; charset=utf-8','Sitemap: '+source+'/sitemap.xml\n']
+ '/robots.txt':['text/plain; charset=utf-8','User-agent: *\nAllow: /\nDisallow: /api/\n\nSitemap: '+source+'/sitemap.xml\n']
 };
 export default {
  async fetch(req,env,ctx){

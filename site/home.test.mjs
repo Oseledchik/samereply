@@ -8,7 +8,7 @@ const origin = 'https://samereply.com';
 const locales = { '/': 'en', '/ru': 'ru', '/es': 'es-AR', '/pt': 'pt-BR', '/fr': 'fr' };
 const tags = {...locales,'/es':'es','/pt':'pt'};
 const mime = {html:'text/html', css:'text/css', js:'text/javascript', svg:'image/svg+xml', woff2:'font/woff2',
-  avif:'image/avif', webp:'image/webp', txt:'text/plain'};
+  avif:'image/avif', webp:'image/webp', txt:'text/plain', png:'image/png', ico:'image/x-icon'};
 const ASSETS = {
   async fetch(request) {
     const {pathname} = new URL(request.url);
@@ -111,7 +111,11 @@ test('Home: five real pages before release, no checkout and working navigation',
       '<dialog id="advisor" aria-labelledby="chooseTitle">',
       '<dialog class="languagesList" aria-labelledby="langTitle">'
     ]);
-    const scripts = html.match(/<script\b[^>]*>/g);
+    // Search description is data, not a script that runs.
+    const data = JSON.parse(html.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/)[1]);
+    assert.equal(data['@type'],'SoftwareApplication');
+    assert.equal(data.url,origin+path);
+    const scripts = html.match(/<script\b(?! type="application\/ld)[^>]*>/g);
     assert.equal(scripts.length, 2);
     assert.match(scripts[0], /^<script defer src="\/assets\/[a-z]{2}\.[0-9a-f]{12}\.js">$/);
     assert.match(scripts[1], /^<script defer src="\/assets\/context\.[0-9a-f]{12}\.js">$/);

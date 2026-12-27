@@ -21,12 +21,24 @@ let visit;
 function save() {
   try { sessionStorage.setItem(storageKey, JSON.stringify(visit)); } catch { /* Memory-only if storage is blocked. */ }
 }
+// A link can name its source (?from=telegram). Apps such as Telegram or mail send no referrer at all.
+const tags = ['telegram','youtube','reddit','ai','catalog','email','social'];
 function referral() {
+  const query = new URLSearchParams(location.search);
+  const tag = (query.get('from') || query.get('utm_source') || query.get('ref') || '').toLowerCase();
+  if (tags.includes(tag)) return tag;
   if (!document.referrer) return 'direct';
   const host = new URL(document.referrer).hostname;
-  if (/(^|\.)samereply\.com$/.test(host)) return 'internal';
+  const is = names => new RegExp('(^|\\.)(' + names + ')$').test(host);
+  if (is('samereply\\.com')) return 'internal';
+  if (is('chatgpt\\.com|openai\\.com|perplexity\\.ai|claude\\.ai|gemini\\.google\\.com|copilot\\.microsoft\\.com')) return 'ai';
+  if (is('mail\\.google\\.com|outlook\\.live\\.com')) return 'email';
+  if (is('t\\.me|telegram\\.org')) return 'telegram';
+  if (is('youtube\\.com|youtu\\.be')) return 'youtube';
+  if (is('reddit\\.com')) return 'reddit';
+  if (is('producthunt\\.com|alternativeto\\.net|news\\.ycombinator\\.com|github\\.com')) return 'catalog';
   if (/(^|\.)(google|bing|yandex|duckduckgo)\./.test(host)) return 'search';
-  if (/(^|\.)(t\.me|telegram\.org|whatsapp\.com|facebook\.com|instagram\.com|linkedin\.com|reddit\.com|x\.com)$/.test(host)) return 'social';
+  if (is('whatsapp\\.com|facebook\\.com|instagram\\.com|linkedin\\.com|x\\.com')) return 'social';
   return 'other';
 }
 function session() {
@@ -67,7 +79,7 @@ function track(event) {
         cache:'no-store', referrerPolicy:'no-referrer', keepalive:true,
         headers:{'content-type':'application/json'},
         body:JSON.stringify({visit:current.id, id, event, test:testing, source:current.source,
-          first:firstToday(current.day,event)})})
+          lang:document.documentElement.lang.slice(0,2), first:firstToday(current.day,event)})})
         .then(r => { if (r.ok && current === visit) { current.seen.stats = true; save(); } })
         .catch(() => {});
     }

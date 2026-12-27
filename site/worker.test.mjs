@@ -18,8 +18,12 @@ test('SameReply preview: all 20 pages and their navigation links resolve without
       const pathname = '/' + [lang==='en'?'':lang,page].filter(Boolean).join('/');
       const response = await worker.fetch(new Request(origin+pathname),{RECIPIENT:inbox});
       assert.equal(response.status,200);
-      assert.match(response.headers.get('x-robots-tag'),/noindex/);
       const html = await response.text();
+      // Privacy and Terms may be found in search; the home stand-in and support may not.
+      const open = page === 'privacy' || page === 'terms';
+      assert.equal(/noindex/.test(response.headers.get('x-robots-tag') || ''),!open,pathname);
+      assert.equal(/name="robots" content="noindex/.test(html),!open,pathname);
+      if (open) assert.ok(html.includes('<link rel="canonical" href="'+origin+pathname+'">'));
       assert.ok(html.includes('lang="'+lang+'"'));
       assert.equal(html.includes(inbox),false);
       assert.doesNotMatch(html,/web\.tribute\.tg|\/api\/license|\$(?:10|20)\b|<dialog\b|<script\b/i);

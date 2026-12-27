@@ -163,7 +163,7 @@ function render(lang, page, {notice = '', email = '', message = '', topic = 'gen
     </form>`;
   return `<!doctype html><html lang="${lang}"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="robots" content="noindex,nofollow"><title>${pageName} · SameReply</title>
+${['privacy','terms'].includes(page) ? `<link rel="canonical" href="https://samereply.com${path(lang,page)}">` : '<meta name="robots" content="noindex,nofollow">'}<title>${pageName} · SameReply</title>
 <style>
 :root{color-scheme:dark;--mint:#a6e6cd;--line:#354959}
 *{box-sizing:border-box}
@@ -307,7 +307,7 @@ export default {
       const language = url.searchParams.get('lang');
       return contact(request,env,Object.hasOwn(languages,language) ? language : 'en',{inApp:true});
     }
-    if (env.ASSETS && (immutable.test(pathname) || pathname === '/nunito-OFL.txt')) {
+    if (env.ASSETS && (immutable.test(pathname) || pathname === '/nunito-OFL.txt' || pathname === '/favicon.ico')) {
       if (!['GET','HEAD'].includes(request.method)) return new Response(null,{status:405,headers});
       return homeFile(request,env,pathname);
     }
@@ -328,6 +328,7 @@ export default {
     if (!['GET','HEAD'].includes(request.method)) return new Response(null,{status:405,headers});
     if (!page && env.ASSETS) return homeFile(request,env,'/home-'+lang+'.html',lang);
     const notice = url.searchParams.get('sent') === '1' ? 'sent' : '';
-    return new Response(request.method === 'HEAD' ? null : render(lang,page,{notice,appStore}),{headers});
+    const own = ['privacy','terms'].includes(page) ? Object.fromEntries(Object.entries(headers).filter(([name]) => name !== 'X-Robots-Tag')) : headers;
+    return new Response(request.method === 'HEAD' ? null : render(lang,page,{notice,appStore}),{headers:own});
   }
 };
