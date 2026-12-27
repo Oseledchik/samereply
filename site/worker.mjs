@@ -228,7 +228,7 @@ async function homeFile(request, env, filename, lang) {
     if (immutable.test(filename)) metadata.set('Cache-Control', 'public, max-age=31536000, immutable');
   }
   return new Response(request.method === 'HEAD' ? null :
-    isPage ? downloadPage(await file.text(),lang,env,request.headers.get('User-Agent') || '') : file.body, {headers:metadata});
+    isPage ? downloadPage(await file.text(),lang,env) : file.body, {headers:metadata});
 }
 
 async function contact(request,env,lang,{inApp = false,appStore = false} = {}) {

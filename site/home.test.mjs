@@ -67,16 +67,12 @@ test('Both downloads in five languages, no checkout, no unknown files, no change
   assert.equal((await live('/updates/mac-arm64.json')).status,404);
 });
 
-test('Main button: direct file for the visitor’s system, free download on a phone', async () => {
-  const main = async (path,agent) => (await (await worker.fetch(new Request(new URL(path,origin),{headers:{'User-Agent':agent}}),launch)).text());
+test('First screen: one plain download link, requirements live in the download section', async () => {
   for (const path of Object.keys(locales)) {
-    const mac = await main(path,'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)');
-    assert.match(mac,/heroDownload" href="\/downloads\/mac-arm64\/0\.2\.6\.dmg" download>/);
-    assert.match(await main(path,'Mozilla/5.0 (Windows NT 10.0; Win64; x64)'),/heroDownload" href="\/updates\/win-x64\/0\.2\.6\.exe" download>/);
-    assert.match(mac,/class="heroNote">[^<]*ChatGPT/);
-    const phone = await main(path,'Mozilla/5.0 (iPhone; CPU iPhone OS 19_0 like Mac OS X) Mobile');
-    assert.match(phone,/heroDownload" href="#CTA">/);
-    assert.match(phone,/id="CTA"[^>]*>[\s\S]*?<p class="computerFirst">[^<]*SameReply/);
+    const html = await (await live(path)).text();
+    assert.match(html,/<a class="download heroDownload" href="#CTA">/);
+    assert.doesNotMatch(html,/heroNote/);
+    assert.match(html,/<p class="computerFirst">[^<]*SameReply[^<]*<br>[^<]*ChatGPT[^<]*<br>[^<]*Windows\.<\/p>/);
   }
 });
 

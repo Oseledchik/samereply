@@ -26,7 +26,7 @@ export default {
     'Cache-Control':key.startsWith('/assets/')?'public, max-age=31536000, immutable':'public, max-age=0, must-revalidate',
   };
   if(pages.includes(key)) headers['Content-Security-Policy']="default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'; font-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'";
-  const body = pages.includes(key) && req.method !== 'HEAD' ? downloadPage(new TextDecoder().decode(data),key.slice(1)||'en',env,req.headers.get('User-Agent')||'') : data;
+  const body = pages.includes(key) && req.method !== 'HEAD' ? downloadPage(new TextDecoder().decode(data),key.slice(1)||'en',env) : data;
   return new Response(req.method==='HEAD'?null:body,{headers});
  }
 };

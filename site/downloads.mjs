@@ -5,13 +5,13 @@ const labels = {
   pt:['Baixar grátis','Baixar','Mac e Windows','As vendas ainda não começaram. Insira sua chave ou código promocional nas configurações.'],
   fr:['Télécharger gratuitement','Télécharger','Mac et Windows','Les ventes ne sont pas encore ouvertes. Vous pouvez saisir une clé ou un code promo dans les paramètres.'],
 };
-// Under the main button: works with what the visitor already has.
-const hero = {
-  ru:['Скачать для Mac', 'Скачать для Windows', 'Работает с вашим ChatGPT, Claude или Google', 'Для Mac с Apple Silicon и Windows'],
-  en:['Download for Mac', 'Download for Windows', 'Works with your ChatGPT, Claude or Google account', 'For Apple Silicon Macs and Windows'],
-  es:['Descargar para Mac', 'Descargar para Windows', 'Funciona con tu cuenta de ChatGPT, Claude o Google', 'Para Mac con Apple Silicon y Windows'],
-  pt:['Baixar para Mac', 'Baixar para Windows', 'Funciona com sua conta do ChatGPT, Claude ou Google', 'Para Mac com Apple Silicon e Windows'],
-  fr:['Télécharger pour Mac', 'Télécharger pour Windows', 'Fonctionne avec votre compte ChatGPT, Claude ou Google', 'Pour Mac Apple Silicon et Windows'],
+// In the download section: what it runs on and what it works with.
+const requirements = {
+  ru:['Работает с вашим ChatGPT, Claude или Google','Для Mac с Apple Silicon и Windows'],
+  en:['Works with your ChatGPT, Claude or Google account','For Apple Silicon Macs and Windows'],
+  es:['Funciona con tu cuenta de ChatGPT, Claude o Google','Para Mac con Apple Silicon y Windows'],
+  pt:['Funciona com sua conta do ChatGPT, Claude ou Google','Para Mac com Apple Silicon e Windows'],
+  fr:['Fonctionne avec votre compte ChatGPT, Claude ou Google','Pour Mac Apple Silicon et Windows'],
 };
 // Shown where people choose a download: the computer comes first, the phone second.
 const computerFirst = {
@@ -50,16 +50,17 @@ const style = `<style>
 .windows .scan{max-width:44ch;margin:14px auto 0;font-size:13px;line-height:1.45;color:#b7cbda}
 .windows .scan a{color:var(--m,#a5efcf)}
 .windows .scan code{display:block;margin-top:6px;font-size:11px;overflow-wrap:anywhere}
-#HERO .heroDownload{margin:18px 0 6px}
-#HERO .heroNote{margin:4px auto 14px;font-size:14px;line-height:1.5;color:#b7cbda}
-#HERO .heroNote a{color:inherit}
+#HERO.film>p{max-width:880px!important;font-size:clamp(19px,2.1vw,27px);line-height:1.4;color:#eef6fb}
+#HERO .heroDownload{margin:8px 0 14px}
+/* The header button is visible on wide screens, so the big one is only for narrow ones. */
+@media(min-width:1101px){#HERO .heroDownload{display:none}}
 .computerFirst{grid-column:1/-1;max-width:56ch;margin:0 auto;text-align:center;font-size:16px;line-height:1.45}
 header .download{padding:9px 14px;font-size:14px;white-space:nowrap}
 @media(max-width:1100px){header .download{display:none}}
 </style>`;
 
 // The live homepage includes extra copy and animation. Enhance it without replacing its assets.
-export function downloadPage(html,lang,env,agent = '') {
+export function downloadPage(html,lang,env) {
   const [free,download,platforms,closed] = labels[lang] || labels.en;
   html = html.replace(/(<button data-dest="PRICE">)[^<]+/, '$1SameReply Plus')
     .replace('<!--sales-->', env.SALES_OPEN === true ? '' : `<small class="sale-note">${closed}</small>`);
@@ -72,20 +73,14 @@ export function downloadPage(html,lang,env,agent = '') {
   const sha = windowsScans[win.version];
   const [scanNote,scanLink] = scanText[lang] || scanText.en;
   const scan = sha ? `<p class="scan">${scanNote} <a href="https://www.virustotal.com/gui/file/${sha}" target="_blank" rel="noopener">${scanLink}</a><code>SHA-256: ${sha}</code></p>` : '';
-  const [forMac,forWindows,works,systems] = hero[lang] || hero.en;
-  // Android agents contain "Linux" and iPhone ones "Mac OS X": phones keep the plain button.
-  const phone = /iPhone|iPad|Android|Mobile/i.test(agent);
-  const start = !phone && /Windows/.test(agent) ? `<a class="download heroDownload" href="/updates/win-x64/${win.version}.exe" download>${forWindows}</a>` :
-    !phone && /Macintosh/.test(agent) ? `<a class="download heroDownload" href="/downloads/mac-arm64/${mac.version}.dmg" download>${forMac}</a>` :
-    `<a class="download heroDownload" href="#CTA">${free}</a>`;
-  const heroBlock = `${start}<p class="heroNote">${works}<br><a href="#CTA">${systems}</a></p>`;
+  const [works,systems] = requirements[lang] || requirements.en;
   return html.replace(/Mac(?=\s*:)/g,platforms)
     .replace('</head>',style+'<script defer src="/funnel.js"></script></head>')
     .replace(/(<button data-dest="CTA">)[^<]+/, '$1'+free)
-    .replace(/(<div id="HERO"[^>]*>[\s\S]*?<\/p>)/, (_,intro)=>intro+heroBlock)
+    .replace(/(<div id="HERO"[^>]*>[\s\S]*?<\/p>)/, (_,intro)=>intro+`<a class="download heroDownload" href="#CTA">${free}</a>`)
     .replace('</select></header>',`</select><a class="download" href="#CTA">${free}</a></header>`)
     .replace(/<div class="mac">[\s\S]*?<div class="mockStatus"/,
-      `<p class="computerFirst">${computerFirst[lang] || computerFirst.en}</p>`+
+      `<p class="computerFirst">${computerFirst[lang] || computerFirst.en}<br>${works}.<br>${systems}.</p>`+
       `<div class="mac"><h2>macOS</h2><p>Apple Silicon · ${mac.version}</p>${macLink}${store}</div>`+
       `<div class="windows"><h2>Windows</h2><p>x64 · ${win.version}</p>${winLink}${scan}</div><div class="mockStatus"`);
 }
