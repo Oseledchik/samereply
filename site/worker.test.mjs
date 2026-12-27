@@ -153,7 +153,7 @@ test('Privacy pages include the lock states, data disclosures and local support 
     }
     assert.match(main, /<p>[^<]*Mac App Store[^<]*SameReply Plus[^<]*15[^<]*Apple[^<]*<\/p>/);
     assert.doesNotMatch(main, /Remove Send Delay|undefined|\{support\}|<script|<form/);
-    assert.equal(main.match(/<h2 /g)?.length, 7);
+    assert.equal(main.match(/<h2 /g)?.length, 8);
     assert.equal(main.split('href="'+prefix+'/support"').length - 1, 2);
     for (const [target] of locales) assert.ok(html.includes('href="'+target+'/privacy" lang='));
   }

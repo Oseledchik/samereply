@@ -36,7 +36,7 @@ const logo = `<svg aria-hidden="true" width="36" height="36" xmlns="http://www.w
 
 const copy = {
   en: {
-    date: "SameReply for Mac and Windows · December 26, 2026",
+    date: "SameReply for Mac and Windows · December 27, 2026",
     title: "Privacy Policy",
     lead: "Your chat history stays on your computer. SameReply does not send it to the developer. If you enable AI translation, the app sends text directly to the service you choose.",
     lockTitle: "How to turn off AI for one chat",
@@ -77,12 +77,14 @@ const copy = {
     supportTitle: "Website and support requests",
     form: "When you submit the <a href=\"{support}\">support form</a>, the developer receives your email address, message and page language by email to respond to you. Chat history is not attached automatically. Please do not send passwords, login codes, API keys, QR codes or private conversations. With the website version, the app checks for releases at launch or on request without sending chat data or a license key in the update request. In-app support checks the license key and installation ID with the activation service; the Mac App Store version sends the purchase proof signed by Apple instead. The email includes your chosen topic and the SameReply and system versions, not your license key.",
     cloudflare: "The website and form use <a href=\"https://www.cloudflare.com/privacypolicy/\">Cloudflare</a>. Your IP address helps limit repeated form submissions. Support requests stay in the support mailbox for as long as needed to resolve the issue and meet legal obligations.",
+    statsTitle: "Website statistics",
+    stats: "<p>We count visits to samereply.com to understand where people come from and whether they download the app. We record:</p><ul><li>the date of the visit and clicks on the download buttons;</li><li>your country and device type (computer or phone);</li><li>the page language;</li><li>roughly where you came from: search, a catalog, social media or a direct visit;</li><li>a random visit number that lives only in the open tab.</li></ul><p>We don’t put your name, email or IP address into the statistics, and we don’t set advertising cookies. Your browser keeps only the date and a mark of whether you visited today and clicked download. Records are kept for 90 days with Cloudflare.</p><p>If your browser has Do Not Track or Global Privacy Control turned on, we don’t count your visit.</p><p>This applies to the website only. Your conversations in the app are not part of these statistics.</p>",
     rightsTitle: "Questions about your data",
     rights: "To find out what data the developer holds about you or to request a correction or deletion, <a href=\"{support}\">contact SameReply support</a>. Include the email address you used to contact support before. The developer cannot access local conversations on your computer. For data held by a connected service, contact that service directly.",
     developer: "<b>Sergei Oseledchik</b><br>Developer of SameReply"
   },
   ru: {
-    date: "SameReply для Mac и Windows · 26 декабря 2026 года",
+    date: "SameReply для Mac и Windows · 27 декабря 2026 года",
     title: "Политика конфиденциальности",
     lead: "История переписки хранится на вашем компьютере. SameReply не отправляет её разработчику. Если вы включаете ИИ-перевод, приложение передаёт текст напрямую выбранному вами сервису.",
     lockTitle: "Как отключить ИИ в отдельном чате",
@@ -123,12 +125,14 @@ const copy = {
     supportTitle: "Сайт и обращения в поддержку",
     form: "Когда вы отправляете <a href=\"{support}\">форму поддержки</a>, разработчик получает по электронной почте ваш адрес, текст обращения и язык страницы, чтобы ответить на вопрос. История чатов автоматически не прикладывается. Не присылайте пароли, коды входа, ключи API, QR-коды или частную переписку. Версия с сайта проверяет обновления при запуске и по вашей команде. В запрос списка версий не входят переписки и лицензионный ключ. При отправке обращения из приложения сервис активации проверяет ключ и идентификатор установки; версия из Mac App Store вместо них передаёт подписанное Apple подтверждение покупки. В письмо добавляются тема и версии SameReply и macOS, но не ключ.",
     cloudflare: "Сайт и форма работают через <a href=\"https://www.cloudflare.com/privacypolicy/\">Cloudflare</a>. Для защиты формы от слишком частых отправок используется IP-адрес. Обращения сохраняются в почтовом ящике поддержки на время, необходимое для решения вопроса и выполнения требований закона.",
+    statsTitle: "Статистика сайта",
+    stats: "<p>Мы считаем посещения samereply.com, чтобы понимать, откуда приходят люди и скачивают ли программу. Записываем:</p><ul><li>дату визита и нажатия на кнопки скачивания;</li><li>страну и тип устройства (компьютер или телефон);</li><li>язык страницы;</li><li>откуда вы пришли, в общих чертах: поиск, каталог, соцсети, прямой заход;</li><li>случайный номер визита, который живёт только в открытой вкладке.</li></ul><p>Имя, почту и IP-адрес в статистику не записываем, рекламных cookie не ставим. В браузере остаётся лишь дата и отметка, заходили ли вы сегодня и нажимали ли «Скачать». Записи храним 90 дней в сервисе Cloudflare.</p><p>Если в браузере включён запрет отслеживания (Do Not Track или Global Privacy Control), мы ваш визит не считаем.</p><p>Это касается только сайта. Переписка в программе в эту статистику не попадает.</p>",
     rightsTitle: "Вопросы о ваших данных",
     rights: "Чтобы узнать, какие данные о вас есть у разработчика, запросить их исправление или удаление, <a href=\"{support}\">напишите в поддержку SameReply</a>. Укажите адрес, с которого обращались ранее. Доступа к локальной переписке на вашем компьютере у разработчика нет. По поводу данных, которые хранит подключённый сервис, обратитесь в этот сервис.",
     developer: "<b>Sergei Oseledchik</b><br>Разработчик SameReply"
   },
   es: {
-    date: "SameReply para Mac y Windows · 26 de diciembre de 2026",
+    date: "SameReply para Mac y Windows · 27 de diciembre de 2026",
     title: "Política de privacidad",
     lead: "El historial de conversaciones se guarda en tu computadora. SameReply no lo envía al desarrollador. Si activas la traducción con IA, la aplicación envía el texto directamente al servicio que elijas.",
     lockTitle: "Cómo desactivar la IA en un chat",
@@ -169,12 +173,14 @@ const copy = {
     supportTitle: "Sitio web y solicitudes de soporte",
     form: "Cuando envías el <a href=\"{support}\">formulario de soporte</a>, el desarrollador recibe por correo electrónico tu dirección, el mensaje y el idioma de la página para responder a tu consulta. El historial de chats no se adjunta automáticamente. No envíes contraseñas, códigos de acceso, claves de API, códigos QR ni conversaciones privadas. La versión del sitio busca actualizaciones al iniciarse o a pedido, sin enviar chats ni la clave en esa consulta. Al enviar una consulta desde la aplicación, el servicio de activación verifica la clave y el identificador de instalación; la versión de la Mac App Store envía en su lugar el comprobante de compra firmado por Apple. El correo incluye el tema y las versiones de SameReply y macOS, pero no la clave.",
     cloudflare: "El sitio y el formulario utilizan <a href=\"https://www.cloudflare.com/privacypolicy/\">Cloudflare</a>. Tu dirección IP se utiliza para limitar la frecuencia de los envíos del formulario. Las solicitudes se guardan en el buzón de soporte durante el tiempo necesario para resolver la consulta y cumplir las obligaciones legales.",
+    statsTitle: "Estadísticas del sitio",
+    stats: "<p>Contamos las visitas a samereply.com para entender de dónde llega la gente y si descarga la aplicación. Registramos:</p><ul><li>la fecha de la visita y los clics en los botones de descarga;</li><li>el país y el tipo de dispositivo (computadora o teléfono);</li><li>el idioma de la página;</li><li>de dónde llegaste, a grandes rasgos: un buscador, un catálogo, redes sociales o una visita directa;</li><li>un número de visita aleatorio que solo existe en la pestaña abierta.</li></ul><p>No incluimos en las estadísticas tu nombre, correo ni dirección IP, y no usamos cookies publicitarias. En tu navegador solo queda la fecha y una marca de si hoy visitaste el sitio y pulsaste descargar. Los registros se guardan 90 días en Cloudflare.</p><p>Si tu navegador tiene activado Do Not Track o Global Privacy Control, no contamos tu visita.</p><p>Esto se aplica solo al sitio web. Tus conversaciones en la aplicación no forman parte de estas estadísticas.</p>",
     rightsTitle: "Preguntas sobre tus datos",
     rights: "Para saber qué datos tuyos tiene el desarrollador o solicitar que se corrijan o eliminen, <a href=\"{support}\">escribe al soporte de SameReply</a>. Indica la dirección de correo con la que te comunicaste antes. El desarrollador no tiene acceso a las conversaciones locales de tu computadora. Para consultar los datos que almacena un servicio conectado, ponte en contacto con ese servicio.",
     developer: "<b>Sergei Oseledchik</b><br>Desarrollador de SameReply"
   },
   pt: {
-    date: "SameReply para Mac e Windows · 26 de dezembro de 2026",
+    date: "SameReply para Mac e Windows · 27 de dezembro de 2026",
     title: "Política de privacidade",
     lead: "O histórico de conversas fica no seu computador. O SameReply não o envia ao desenvolvedor. Se você ativar a tradução por IA, o aplicativo enviará o texto diretamente ao serviço que você escolher.",
     lockTitle: "Como desativar a IA em uma conversa",
@@ -215,12 +221,14 @@ const copy = {
     supportTitle: "Site e solicitações de suporte",
     form: "Quando você envia o <a href=\"{support}\">formulário de suporte</a>, o desenvolvedor recebe por e-mail seu endereço de e-mail, o texto da solicitação e o idioma da página para responder à sua dúvida. O histórico de conversas não é anexado automaticamente. Não envie senhas, códigos de acesso, chaves de API, códigos QR nem conversas privadas. A versão do site verifica atualizações ao iniciar ou a pedido, sem enviar conversas nem a chave nessa consulta. Ao enviar uma mensagem pelo aplicativo, o serviço de ativação verifica a chave e o identificador da instalação; a versão da Mac App Store envia no lugar deles o comprovante de compra assinado pela Apple. O e-mail inclui o assunto e as versões do SameReply e do macOS, mas não a chave.",
     cloudflare: "O site e o formulário usam a <a href=\"https://www.cloudflare.com/privacypolicy/\">Cloudflare</a>. Seu endereço IP é usado para limitar a frequência de envios do formulário. As solicitações ficam na caixa de entrada do suporte pelo tempo necessário para resolver a questão e cumprir as obrigações legais.",
+    statsTitle: "Estatísticas do site",
+    stats: "<p>Contamos as visitas ao samereply.com para entender de onde as pessoas vêm e se baixam o aplicativo. Registramos:</p><ul><li>a data da visita e os cliques nos botões de download;</li><li>o país e o tipo de dispositivo (computador ou celular);</li><li>o idioma da página;</li><li>de onde você veio, em linhas gerais: busca, catálogo, redes sociais ou acesso direto;</li><li>um número de visita aleatório que existe apenas na aba aberta.</li></ul><p>Não incluímos nas estatísticas seu nome, e-mail ou endereço IP, e não usamos cookies de publicidade. No navegador fica apenas a data e uma marca de que hoje você visitou o site e clicou em baixar. Os registros são mantidos por 90 dias na Cloudflare.</p><p>Se o seu navegador estiver com Do Not Track ou Global Privacy Control ativado, não contamos sua visita.</p><p>Isso vale apenas para o site. Suas conversas no aplicativo não entram nessas estatísticas.</p>",
     rightsTitle: "Dúvidas sobre seus dados",
     rights: "Para saber quais dados seus o desenvolvedor tem ou solicitar a correção ou exclusão deles, <a href=\"{support}\">fale com o suporte do SameReply</a>. Informe o endereço de e-mail que você usou no contato anterior. O desenvolvedor não tem acesso às conversas locais do seu computador. Para tratar de dados armazenados por um serviço conectado, entre em contato com esse serviço.",
     developer: "<b>Sergei Oseledchik</b><br>Desenvolvedor do SameReply"
   },
   fr: {
-    date: "SameReply pour Mac et Windows · 26 décembre 2026",
+    date: "SameReply pour Mac et Windows · 27 décembre 2026",
     title: "Politique de confidentialité",
     lead: "Votre historique de conversations reste sur votre ordinateur. SameReply ne le transmet pas au développeur. Si vous activez la traduction par IA, l’application envoie le texte directement au service que vous choisissez.",
     lockTitle: "Comment désactiver l’IA pour une conversation",
@@ -261,6 +269,8 @@ const copy = {
     supportTitle: "Site et demandes d’assistance",
     form: "Lorsque vous envoyez le <a href=\"{support}\">formulaire d’assistance</a>, le développeur reçoit par e-mail votre adresse électronique, le texte de votre demande et la langue de la page pour vous répondre. L’historique des conversations n’est pas joint automatiquement. N’envoyez ni mots de passe, ni codes de connexion, ni clés API, ni codes QR, ni conversations privées. La version du site recherche les mises à jour au démarrage ou sur demande, sans transmettre vos conversations ni votre clé lors de cette recherche. Quand vous écrivez au développeur depuis l’application, le service d’activation vérifie la clé et l’identifiant d’installation ; la version du Mac App Store envoie à la place la preuve d’achat signée par Apple. Le message inclut le sujet et les versions de SameReply et de macOS, mais pas la clé.",
     cloudflare: "Le site et le formulaire utilisent les services de <a href=\"https://www.cloudflare.com/privacypolicy/\">Cloudflare</a>. Votre adresse IP sert à limiter la fréquence d’envoi du formulaire. Les demandes restent dans la boîte de réception de l’assistance le temps nécessaire pour résoudre le problème et respecter les obligations légales.",
+    statsTitle: "Statistiques du site",
+    stats: "<p>Nous comptons les visites sur samereply.com pour comprendre d’où viennent les visiteurs et s’ils téléchargent l’application. Nous enregistrons :</p><ul><li>la date de la visite et les clics sur les boutons de téléchargement ;</li><li>le pays et le type d’appareil (ordinateur ou téléphone) ;</li><li>la langue de la page ;</li><li>votre provenance, dans les grandes lignes : moteur de recherche, catalogue, réseaux sociaux ou accès direct ;</li><li>un numéro de visite aléatoire qui n’existe que dans l’onglet ouvert.</li></ul><p>Nous n’inscrivons dans ces statistiques ni votre nom, ni votre e-mail, ni votre adresse IP, et nous n’utilisons pas de cookies publicitaires. Votre navigateur conserve seulement la date et une indication de votre visite du jour et d’un éventuel clic sur télécharger. Les enregistrements sont gardés 90 jours chez Cloudflare.</p><p>Si Do Not Track ou Global Privacy Control est activé dans votre navigateur, nous ne comptons pas votre visite.</p><p>Cela concerne uniquement le site. Vos conversations dans l’application ne font pas partie de ces statistiques.</p>",
     rightsTitle: "Questions sur vos données",
     rights: "Pour savoir quelles données le développeur détient à votre sujet, demander leur rectification ou leur suppression, <a href=\"{support}\">contactez l’assistance de SameReply</a>. Précisez l’adresse e-mail utilisée lors de vos précédents échanges. Le développeur n’a pas accès aux conversations locales sur votre ordinateur. Pour les données conservées par un service connecté, adressez-vous directement à ce service.",
     developer: "<b>Sergei Oseledchik</b><br>Développeur de SameReply"
@@ -324,6 +334,9 @@ export function privacyPage(lang, support) {
     <h2 id="support">${t.supportTitle}</h2>
     <p>${t.form}</p>
     <p>${t.cloudflare}</p>
+
+    <h2 id="statistics">${t.statsTitle}</h2>
+    ${t.stats}
 
     <h2 id="rights">${t.rightsTitle}</h2>
     <p>${t.rights}</p>
