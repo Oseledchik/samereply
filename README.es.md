@@ -52,7 +52,7 @@ Antes de conectar un servicio de IA, podés explorar la demo con ejemplos ya pre
 
 ## Usá tu propia IA
 
-SameReply funciona con planes compatibles de ChatGPT, Claude y Google Antigravity. También podés usar una clave de API compatible. El acceso a la IA no está incluido. Se aplican las condiciones y los límites de tu proveedor.
+SameReply funciona con planes compatibles de ChatGPT, Claude y Google Antigravity. También podés usar una clave de API compatible. El acceso a la IA no está incluido. Se aplican las condiciones y los límites de tu proveedor. También podés empezar con una cuenta gratuita de ChatGPT o una cuenta personal de Google (con Antigravity). El servicio pone los límites.
 
 ## Privacidad
 

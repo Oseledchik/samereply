@@ -52,7 +52,7 @@ You can explore the demo with prepared examples before connecting an AI service.
 
 ## Bring your own AI
 
-SameReply works with supported ChatGPT, Claude and Google Antigravity plans, as well as supported API keys. AI access isn't included. Your provider's terms and usage limits apply.
+SameReply works with supported ChatGPT, Claude and Google Antigravity plans, as well as supported API keys. AI access isn't included. Your provider's terms and usage limits apply. You can also start with a free ChatGPT account or a personal Google account (through Antigravity). The service sets the limits.
 
 ## Privacy
 
