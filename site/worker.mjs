@@ -1,11 +1,12 @@
 import { privacyPage } from './privacy.mjs';
 import { termsPage, termsTitle } from './terms.mjs';
+import { voicePage, voiceLink } from './voice.mjs';
 import { desktopUpdate } from './updates.mjs';
 import { downloadPage } from './downloads.mjs';
 
 // The second one is what released apps use.
 const hosts = ['samereply.com','samereply.impria.app'];
-const pages = ['', 'support', 'privacy', 'terms'];
+const pages = ['', 'support', 'privacy', 'terms', 'voice'];
 const missing = {
   en:['Page not found','Go to the homepage'], ru:['Страница не найдена','Перейти на главную'], es:['Página no encontrada','Ir al inicio'],
   pt:['Página não encontrada','Ir para o início'], fr:['Page introuvable','Aller à l’accueil'],
@@ -129,9 +130,10 @@ function render(lang, page, {notice = '', email = '', message = '', topic = 'gen
   const policy = page === 'privacy' ? privacyPage(lang, path(lang,'support')) : null;
   const terms = page === 'terms' ? termsPage(lang, path(lang,'support')) : null;
   const lost = page === 'missing' ? missing[lang] : null;
-  const pageName = policy?.title ?? terms?.title ?? lost?.[0] ?? t.nav[pages.indexOf(page)];
+  const voice = page === 'voice' ? voicePage(lang, path(lang,'')) : null;
+  const pageName = policy?.title ?? terms?.title ?? voice?.title ?? lost?.[0] ?? t.nav[pages.indexOf(page)];
   const title = page ? pageName : 'SameReply';
-  let body = policy?.body ?? terms?.body ?? (lost && `<p><a href="${path(lang,'')}">${lost[1]} →</a></p>`) ?? `<p>${t.intro}</p><a href="${path(lang,'support')}">${t.nav[1]} →</a>`;
+  let body = policy?.body ?? terms?.body ?? voice?.body ?? (lost && `<p><a href="${path(lang,'')}">${lost[1]} →</a></p>`) ?? `<p>${t.intro}</p><a href="${path(lang,'support')}">${t.nav[1]} →</a>`;
   if (page === 'support') body = `
     <section class="support" aria-labelledby="source">
       <h2 id="source">${t.source}</h2>
@@ -163,7 +165,8 @@ function render(lang, page, {notice = '', email = '', message = '', topic = 'gen
     </form>`;
   return `<!doctype html><html lang="${lang}"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-${['privacy','terms'].includes(page) ? `<link rel="canonical" href="https://samereply.com${path(lang,page)}">` : '<meta name="robots" content="noindex,nofollow">'}<title>${pageName} · SameReply</title>
+${voice ? `<meta name="description" content="${voice.description}">` + Object.keys(languages).map(code => `<link rel="alternate" hreflang="${code}" href="https://samereply.com${path(code,page)}">`).join('') + '<script defer src="/funnel.js"></script>' : ''}
+${['privacy','terms','voice'].includes(page) ? `<link rel="canonical" href="https://samereply.com${path(lang,page)}">` : '<meta name="robots" content="noindex,nofollow">'}<title>${pageName} · SameReply</title>
 <style>
 :root{color-scheme:dark;--mint:#a6e6cd;--line:#354959}
 *{box-sizing:border-box}
@@ -196,10 +199,10 @@ button:hover{background:#c5f5df}:focus-visible{outline:2px solid #85ced1;outline
 .support .steps{padding:.7rem 1rem;border-left:3px solid var(--mint);background:#102431;color:#eff7fc;font-weight:600}
 @media(max-width:32rem){.support .source{grid-template-columns:1fr}.source a{font-size:1rem}}
 @media(max-width:42rem){nav{gap:.8rem;font-size:.89rem}header nav{width:100%}}
-${policy?.style ?? ''}</style></head><body>
+${policy?.style ?? ''}${voice?.style ?? ''}</style></head><body>
 <header><a class="logo" href="${path(lang,'')}">${policy?.logo ?? ''}Same<span>Reply</span></a><nav>${nav}</nav>${policy ? `<nav aria-label="Language">${switcher}</nav>` : ''}</header>
-<main${page === 'support' ? ' class="support-page"' : ''}>${page === 'support' || lost ? '' : `<small>${policy?.date ?? terms?.date ?? t.status}</small>`}<h1>${title}</h1>${body}</main>
-<footer><span>© Sergei Oseledchik · <a href="${path(lang,'terms')}">${termsTitle(lang)}</a></span><nav aria-label="Language">${switcher}</nav></footer>
+<main${page === 'support' ? ' class="support-page"' : ''}>${page === 'support' || lost || voice ? '' : `<small>${policy?.date ?? terms?.date ?? t.status}</small>`}<h1>${title}</h1>${body}</main>
+<footer><span>© Sergei Oseledchik · <a href="${path(lang,'terms')}">${termsTitle(lang)}</a> · <a href="${path(lang,'voice')}">${voiceLink(lang)}</a></span><nav aria-label="Language">${switcher}</nav></footer>
 </body></html>`;
 }
 
@@ -328,7 +331,9 @@ export default {
     if (!['GET','HEAD'].includes(request.method)) return new Response(null,{status:405,headers});
     if (!page && env.ASSETS) return homeFile(request,env,'/home-'+lang+'.html',lang);
     const notice = url.searchParams.get('sent') === '1' ? 'sent' : '';
-    const own = ['privacy','terms'].includes(page) ? Object.fromEntries(Object.entries(headers).filter(([name]) => name !== 'X-Robots-Tag')) : headers;
+    const own = ['privacy','terms','voice'].includes(page) ? Object.fromEntries(Object.entries(headers).filter(([name]) => name !== 'X-Robots-Tag')) : {...headers};
+    // The voice page has a picture and the same visit counter as the homepage.
+    if (page === 'voice') own['Content-Security-Policy'] += "; img-src 'self'; script-src 'self'; connect-src 'self'";
     return new Response(request.method === 'HEAD' ? null : render(lang,page,{notice,appStore}),{headers:own});
   }
 };

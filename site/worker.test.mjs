@@ -14,19 +14,21 @@ function form(overrides = {}, headers = {}) {
 
 test('SameReply preview: all 20 pages and their navigation links resolve without disclosing the inbox',async () => {
   for (const lang of ['en','ru','es','pt','fr']) {
-    for (const page of ['','support','privacy','terms']) {
+    for (const page of ['','support','privacy','terms','voice']) {
       const pathname = '/' + [lang==='en'?'':lang,page].filter(Boolean).join('/');
       const response = await worker.fetch(new Request(origin+pathname),{RECIPIENT:inbox});
       assert.equal(response.status,200);
+      if (page === 'voice') assert.match(response.headers.get('content-security-policy'),/img-src 'self'; script-src 'self'/);
       const html = await response.text();
       // Privacy and Terms may be found in search; the home stand-in and support may not.
-      const open = page === 'privacy' || page === 'terms';
+      const open = ['privacy','terms','voice'].includes(page);
       assert.equal(/noindex/.test(response.headers.get('x-robots-tag') || ''),!open,pathname);
       assert.equal(/name="robots" content="noindex/.test(html),!open,pathname);
       if (open) assert.ok(html.includes('<link rel="canonical" href="'+origin+pathname+'">'));
       assert.ok(html.includes('lang="'+lang+'"'));
       assert.equal(html.includes(inbox),false);
-      assert.doesNotMatch(html,/web\.tribute\.tg|\/api\/license|\$(?:10|20)\b|<dialog\b|<script\b/i);
+      assert.doesNotMatch(html,/web\.tribute\.tg|\/api\/license|\$(?:10|20)\b|<dialog\b/i);
+      assert.equal(/<script\b/i.test(html),page==='voice',pathname);
       assert.equal(html.includes('<form'),page==='support');
       for (const [,link] of html.matchAll(/href="([^"]+)"/g)) {
         const target = new URL(link, origin);
@@ -37,6 +39,7 @@ test('SameReply preview: all 20 pages and their navigation links resolve without
             assert.ok(['https://t.me/TributeSupportBot','https://t.me/SameReplyKeysBot?start=license'].includes(link),link);
             continue;
           }
+          assert.notEqual(page, 'voice', link);
           if (page === 'terms') { assert.equal(link,'https://github.com/Oseledchik/samereply/blob/main/LICENSE'); continue; }
           assert.equal(page, 'privacy');
           assert.equal(target.protocol, 'https:');
