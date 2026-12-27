@@ -1,10 +1,15 @@
 import { privacyPage } from './privacy.mjs';
+import { termsPage, termsTitle } from './terms.mjs';
 import { desktopUpdate } from './updates.mjs';
 import { downloadPage } from './downloads.mjs';
 
 // The second one is what released apps use.
 const hosts = ['samereply.com','samereply.impria.app'];
-const pages = ['', 'support', 'privacy'];
+const pages = ['', 'support', 'privacy', 'terms'];
+const missing = {
+  en:['Page not found','Go to the homepage'], ru:['Страница не найдена','Перейти на главную'], es:['Página no encontrada','Ir al inicio'],
+  pt:['Página não encontrada','Ir para o início'], fr:['Page introuvable','Aller à l’accueil'],
+};
 const languages = { en: 'English', ru: 'Русский', es: 'Español', pt: 'Português', fr: 'Français' };
 const appTopics = {question:'Question',suggestion:'Suggestion',bug:'Bug',complaint:'Complaint'};
 const supportTopics = {general:'General',activation:'Activation',privacy:'Privacy'};
@@ -118,13 +123,15 @@ const active = selected => selected ? ' aria-current="page"' : '';
 
 function render(lang, page, {notice = '', email = '', message = '', topic = 'general', appStore = false} = {}) {
   const t = copy[lang];
-  const nav = pages.map((p,i) => `<a href="${path(lang,p,appStore)}"${active(page === p)}>${t.nav[i]}</a>`).join('');
+  const nav = pages.slice(0,3).map((p,i) => `<a href="${path(lang,p,appStore)}"${active(page === p)}>${t.nav[i]}</a>`).join('');
   const switcher = Object.entries(languages).map(([code,name]) =>
-    `<a href="${path(code,page,appStore)}" lang="${code}" hreflang="${code}" title="${name}"${active(lang === code)}>${code.toUpperCase()}</a>`).join('');
+    `<a href="${path(code,page === 'missing' ? '' : page,appStore)}" lang="${code}" hreflang="${code}" title="${name}"${active(lang === code)}>${code.toUpperCase()}</a>`).join('');
   const policy = page === 'privacy' ? privacyPage(lang, path(lang,'support')) : null;
-  const pageName = policy?.title ?? t.nav[pages.indexOf(page)];
+  const terms = page === 'terms' ? termsPage(lang, path(lang,'support')) : null;
+  const lost = page === 'missing' ? missing[lang] : null;
+  const pageName = policy?.title ?? terms?.title ?? lost?.[0] ?? t.nav[pages.indexOf(page)];
   const title = page ? pageName : 'SameReply';
-  let body = policy?.body ?? `<p>${t.intro}</p><a href="${path(lang,'support')}">${t.nav[1]} →</a>`;
+  let body = policy?.body ?? terms?.body ?? (lost && `<p><a href="${path(lang,'')}">${lost[1]} →</a></p>`) ?? `<p>${t.intro}</p><a href="${path(lang,'support')}">${t.nav[1]} →</a>`;
   if (page === 'support') body = `
     <section class="support" aria-labelledby="source">
       <h2 id="source">${t.source}</h2>
@@ -191,8 +198,8 @@ button:hover{background:#c5f5df}:focus-visible{outline:2px solid #85ced1;outline
 @media(max-width:42rem){nav{gap:.8rem;font-size:.89rem}header nav{width:100%}}
 ${policy?.style ?? ''}</style></head><body>
 <header><a class="logo" href="${path(lang,'')}">${policy?.logo ?? ''}Same<span>Reply</span></a><nav>${nav}</nav>${policy ? `<nav aria-label="Language">${switcher}</nav>` : ''}</header>
-<main${page === 'support' ? ' class="support-page"' : ''}>${page === 'support' ? '' : `<small>${policy?.date ?? t.status}</small>`}<h1>${title}</h1>${body}</main>
-<footer><span>© Sergei Oseledchik</span><nav aria-label="Language">${switcher}</nav></footer>
+<main${page === 'support' ? ' class="support-page"' : ''}>${page === 'support' || lost ? '' : `<small>${policy?.date ?? terms?.date ?? t.status}</small>`}<h1>${title}</h1>${body}</main>
+<footer><span>© Sergei Oseledchik · <a href="${path(lang,'terms')}">${termsTitle(lang)}</a></span><nav aria-label="Language">${switcher}</nav></footer>
 </body></html>`;
 }
 
@@ -221,7 +228,7 @@ async function homeFile(request, env, filename, lang) {
     if (immutable.test(filename)) metadata.set('Cache-Control', 'public, max-age=31536000, immutable');
   }
   return new Response(request.method === 'HEAD' ? null :
-    isPage ? downloadPage(await file.text(),lang,env) : file.body, {headers:metadata});
+    isPage ? downloadPage(await file.text(),lang,env,request.headers.get('User-Agent') || '') : file.body, {headers:metadata});
 }
 
 async function contact(request,env,lang,{inApp = false,appStore = false} = {}) {
@@ -307,7 +314,15 @@ export default {
     const parts = pathname.slice(1).split('/');
     const lang = Object.hasOwn(languages,parts[0]) ? parts.shift() : 'en';
     const page = parts[0] || '';
-    if (!pages.includes(page) || pathname !== path(lang,page)) return new Response(null,{status:404,headers});
+    if (!pages.includes(page) || pathname !== path(lang,page)) {
+      if (!['GET','HEAD'].includes(request.method) || /^\/(api|assets)\//.test(pathname)) return new Response(null,{status:404,headers});
+      // Links are often shared as /ru/ or /RU. Only our own pages can be the target.
+      const [first,...rest] = pathname.toLowerCase().split('/').filter(Boolean);
+      const code = Object.hasOwn(languages,first) ? first : 'en';
+      const name = (code === first ? rest : [first,...rest]).filter(Boolean).join('/');
+      if (pages.includes(name)) return new Response(null,{status:301,headers:{...headers,Location:path(code,name)+url.search}});
+      return new Response(request.method === 'HEAD' ? null : render(code,'missing'),{status:404,headers});
+    }
     const appStore = page === 'support' && url.searchParams.get('source') === 'appstore';
     if (request.method === 'POST' && page === 'support') return contact(request,env,lang,{appStore});
     if (!['GET','HEAD'].includes(request.method)) return new Response(null,{status:405,headers});

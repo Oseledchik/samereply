@@ -6,6 +6,7 @@ import worker from './worker.mjs';
 
 const origin = 'https://samereply.com';
 const locales = { '/': 'en', '/ru': 'ru', '/es': 'es-AR', '/pt': 'pt-BR', '/fr': 'fr' };
+const tags = {...locales,'/es':'es','/pt':'pt'};
 const mime = {html:'text/html', css:'text/css', js:'text/javascript', svg:'image/svg+xml', woff2:'font/woff2',
   avif:'image/avif', webp:'image/webp', txt:'text/plain'};
 const ASSETS = {
@@ -63,6 +64,21 @@ test('Both downloads in five languages, no checkout, no unknown files, no change
   assert.equal((await live('/updates/mac-arm64.json')).status,404);
 });
 
+test('Main button: direct file for the visitor’s system, share on a phone', async () => {
+  const main = async (path,agent) => (await (await worker.fetch(new Request(new URL(path,origin),{headers:{'User-Agent':agent}}),launch)).text());
+  for (const path of Object.keys(locales)) {
+    const mac = await main(path,'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)');
+    assert.match(mac,/heroDownload" href="\/downloads\/mac-arm64\/0\.2\.6\.dmg" download>/);
+    assert.match(await main(path,'Mozilla/5.0 (Windows NT 10.0; Win64; x64)'),/heroDownload" href="\/updates\/win-x64\/0\.2\.6\.exe" download>/);
+    assert.match(mac,/class="heroNote">[^<]*ChatGPT/);
+    assert.doesNotMatch(mac,/shareLink"/);
+    const phone = await main(path,'Mozilla/5.0 (iPhone; CPU iPhone OS 19_0 like Mac OS X) Mobile');
+    assert.equal(phone.match(/<button type="button" class="download shareLink/g)?.length,2);
+    const [script] = phone.match(/\/assets\/share\.[0-9a-f]{12}\.js/);
+    assert.equal((await local(script)).status,200);
+  }
+});
+
 test('Windows scan note appears only for the exact scanned build, in five languages', async () => {
   const env = {...launch, WINDOWS_RELEASES:[{version:'1.2.0',size:4}]};
   const sha = '7ed2d0a843c074e4f2926345d96b0fd84100d23e61d31fca475c9b05da9dc5bb';
@@ -84,7 +100,7 @@ test('Home: five real pages before release, no checkout and working navigation',
     const html = await response.text();
     assert.ok(html.includes('<html lang="' + lang + '">'));
     assert.ok(html.includes('<link rel="canonical" href="' + origin + path + '">'));
-    for (const [other, tag] of Object.entries(locales)) {
+    for (const [other, tag] of Object.entries(tags)) {
       assert.ok(html.includes('hreflang="' + tag + '" href="' + origin + other + '"'));
       assert.ok(html.includes('value="' + other + '"'));
     }
@@ -102,15 +118,18 @@ test('Home: five real pages before release, no checkout and working navigation',
     assert.equal(scripts.length, 2);
     assert.match(scripts[0], /^<script defer src="\/assets\/[a-z]{2}\.[0-9a-f]{12}\.js">$/);
     assert.match(scripts[1], /^<script defer src="\/assets\/context\.[0-9a-f]{12}\.js">$/);
-    assert.equal(html.match(/loading="lazy"/g)?.length, 4);
+    assert.equal(html.match(/loading="lazy"/g)?.length, 6);
+    // The page script moves #familiar right after #HERO, so the screenshots must stay inside #HERO.
+    assert.match(html, /<details class="appLook"><summary>[\s\S]*?<\/details><\/div><div id="familiar"/);
+    for (const name of ['desk','chat','phone']) assert.match(html, new RegExp(`"/assets/look-${name}-${locales[path].slice(0,2)}\\.[0-9a-f]{12}\\.webp"`));
     assert.equal(html.match(/<source type="image\/avif"/g)?.length, 4);
     for (const [,link] of html.matchAll(/(?:href|src)="([^"]+)"/g)) {
-      if (link === 'https://impria.app/') continue;
+      if (['https://impria.app/','https://github.com/Oseledchik/samereply','https://github.com/WhiskeySockets/Baileys'].includes(link)) continue;
       const target = new URL(link, origin + path);
       assert.equal(target.origin, origin);
       assert.equal((await local(target, 'HEAD')).status, 200, link);
     }
-    for (const suffix of ['support','privacy']) {
+    for (const suffix of ['support','privacy','terms']) {
       const href = (path === '/' ? '' : path) + '/' + suffix;
       assert.ok(html.includes('href="' + href + '"'));
       const dest = await local(href);
@@ -184,12 +203,17 @@ test('Chrome: local worker, cold page and full scroll, desktop and phone', {skip
           await new Promise(requestAnimationFrame);
         }
       });
-      await page.waitForFunction(() => [...document.querySelectorAll('picture img')].every(i => i.complete && i.naturalWidth));
+      await page.waitForFunction(() => [...document.querySelectorAll('picture img')].filter(i => !i.closest('.appLook')).every(i => i.complete && i.naturalWidth));
       const photos = requests.filter(([url]) => /\.(avif|webp)$/.test(url));
       t.diagnostic(path + ' ' + width + ' px: ' + initial + ' / ' + size() + ' B; ' + photos.map(([url])=>url.split('.')[0].slice(8)).join(', '));
       assert.equal(photos.length,4);
       assert.ok(photos.every(([url]) => url.endsWith('.avif')));
       assert.ok(size() < 500000);
+      await page.locator('.appLook summary').click();
+      await page.waitForFunction(() => [...document.querySelectorAll('.appLook img')].every(i => i.complete && i.naturalWidth));
+      const shots = requests.map(([url]) => url).filter(url => url.startsWith('/assets/look-')).map(url => url.split('.')[0].slice(13, -3)).sort();
+      assert.deepEqual(shots, [width < 500 ? 'chat' : 'desk', 'phone']);
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
       assert.equal(await page.locator('.directVersion a,.directVersion button').count(),0);
       assert.equal(await page.locator('.directVersion h2').innerText(),'SameReply Plus');
       assert.equal(await page.locator('.directVersion').evaluate(el=>el.scrollWidth<=el.clientWidth),true);

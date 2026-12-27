@@ -12,9 +12,9 @@ function form(overrides = {}, headers = {}) {
   }});
 }
 
-test('SameReply preview: all 15 pages and their navigation links resolve without disclosing the inbox',async () => {
+test('SameReply preview: all 20 pages and their navigation links resolve without disclosing the inbox',async () => {
   for (const lang of ['en','ru','es','pt','fr']) {
-    for (const page of ['','support','privacy']) {
+    for (const page of ['','support','privacy','terms']) {
       const pathname = '/' + [lang==='en'?'':lang,page].filter(Boolean).join('/');
       const response = await worker.fetch(new Request(origin+pathname),{RECIPIENT:inbox});
       assert.equal(response.status,200);
@@ -33,6 +33,7 @@ test('SameReply preview: all 15 pages and their navigation links resolve without
             assert.ok(['https://t.me/TributeSupportBot','https://t.me/SameReplyKeysBot?start=license'].includes(link),link);
             continue;
           }
+          if (page === 'terms') { assert.equal(link,'https://github.com/Oseledchik/samereply/blob/main/LICENSE'); continue; }
           assert.equal(page, 'privacy');
           assert.equal(target.protocol, 'https:');
           assert.ok(['openai.com','www.anthropic.com','policies.google.com','ai.google.dev','www.cloudflare.com'].includes(target.hostname),link);
@@ -43,6 +44,21 @@ test('SameReply preview: all 15 pages and their navigation links resolve without
   for(const url of ['https://impria.app/',origin+'/unknown',origin+'/ru/support/invalid']) {
     assert.equal((await worker.fetch(new Request(url),{})).status,404);
   }
+});
+
+test('Slashes and capitals lead to our own pages, anything else gets a readable 404',async()=>{
+  const get = (path,method='GET') => worker.fetch(new Request(origin+path,{method}),{});
+  for (const [from,to] of [['/ru/','/ru'],['/RU','/ru'],['/es/support/','/es/support'],['/Privacy','/privacy'],['/fr/terms/?a=1','/fr/terms?a=1'],['/en/','/']]) {
+    const res = await get(from);
+    assert.equal(res.status,301,from);
+    assert.equal(res.headers.get('location'),to);
+  }
+  const lost = await get('/ru/nothing');
+  assert.equal(lost.status,404);
+  assert.match(await lost.text(),/Страница не найдена[\s\S]*href="\/ru"/);
+  assert.equal((await get('//evil.example/')).status,404);
+  for (const path of ['/api/nothing','/assets/nothing.js']) assert.equal(await (await get(path)).text(),'');
+  assert.equal((await get('/ru/','POST')).status,404);
 });
 
 const supportUrls = {en:'/support',ru:'/ru/support',es:'/es/support',pt:'/pt/support',fr:'/fr/support'};

@@ -5,6 +5,14 @@ const labels = {
   pt:['Baixar grátis','Baixar','Mac e Windows','As vendas ainda não começaram. Insira sua chave ou código promocional nas configurações.'],
   fr:['Télécharger gratuitement','Télécharger','Mac et Windows','Les ventes ne sont pas encore ouvertes. Vous pouvez saisir une clé ou un code promo dans les paramètres.'],
 };
+// Under the main button: works with what the visitor already has.
+const hero = {
+  ru:['Скачать для Mac','Скачать для Windows','Отправить ссылку на компьютер','Ссылка скопирована','Работает с вашим ChatGPT, Claude или Google','Для Mac с Apple Silicon и Windows'],
+  en:['Download for Mac','Download for Windows','Send the link to your computer','Link copied','Works with your ChatGPT, Claude or Google account','For Apple Silicon Macs and Windows'],
+  es:['Descargar para Mac','Descargar para Windows','Enviar el enlace a tu computadora','Enlace copiado','Funciona con tu cuenta de ChatGPT, Claude o Google','Para Mac con Apple Silicon y Windows'],
+  pt:['Baixar para Mac','Baixar para Windows','Enviar o link para o computador','Link copiado','Funciona com sua conta do ChatGPT, Claude ou Google','Para Mac com Apple Silicon e Windows'],
+  fr:['Télécharger pour Mac','Télécharger pour Windows','Envoyer le lien vers votre ordinateur','Lien copié','Fonctionne avec votre compte ChatGPT, Claude ou Google','Pour Mac Apple Silicon et Windows'],
+};
 const storeSoon = { ru:'Скоро', en:'Coming soon', es:'Próximamente', pt:'Em breve', fr:'Bientôt' };
 const pricing = {
   ru: {
@@ -65,12 +73,17 @@ const style = `<style>
 .directVersion p:last-of-type{color:var(--m);font-weight:600}
 .directVersion .sale-note{display:block;color:#b7cbda;font-size:14px;line-height:1.45;max-width:38ch;margin:14px auto 0}
 #HERO .heroDownload{margin:18px 0 6px}
+#HERO .heroNote{margin:4px auto 14px;font-size:14px;line-height:1.5;color:#b7cbda}
+#HERO .heroNote a{color:inherit}
+.shareLink{border:0;font-family:inherit;cursor:pointer}
+#CTA .shareLink{grid-column:1/-1;justify-self:center}
+#CTA .shareLink::before{content:none}
 header .download{padding:9px 14px;font-size:14px;white-space:nowrap}
 @media(max-width:1100px){header .download{display:none}}
 </style>`;
 
 // The live homepage includes extra copy and animation. Enhance it without replacing its assets.
-export function downloadPage(html,lang,env) {
+export function downloadPage(html,lang,env,agent = '') {
   const copy = pricing[lang] || pricing.en;
   const [free,download,platforms,closed] = labels[lang] || labels.en;
   const note = env.SALES_OPEN === true ? '' : `<small class="sale-note">${closed}</small>`;
@@ -88,10 +101,20 @@ export function downloadPage(html,lang,env) {
   const sha = windowsScans[win.version];
   const [scanNote,scanLink] = scanText[lang] || scanText.en;
   const scan = sha ? `<p class="scan">${scanNote} <a href="https://www.virustotal.com/gui/file/${sha}" target="_blank" rel="noopener">${scanLink}</a><code>SHA-256: ${sha}</code></p>` : '';
+  const [forMac,forWindows,send,copied,works,systems] = hero[lang] || hero.en;
+  const phone = /iPhone|iPad|Android|Mobile/i.test(agent);
+  const share = `<button type="button" class="download shareLink" data-copied="${copied}">${send}</button>`;
+  const start = phone ? share.replace('shareLink','shareLink heroDownload') :
+    /Windows/.test(agent) ? `<a class="download heroDownload" href="/updates/win-x64/${win.version}.exe" download>${forWindows}</a>` :
+    /Macintosh/.test(agent) ? `<a class="download heroDownload" href="/downloads/mac-arm64/${mac.version}.dmg" download>${forMac}</a>` :
+    `<a class="download heroDownload" href="#CTA">${free}</a>`;
+  const heroBlock = `${start}<p class="heroNote">${works}<br><a href="#CTA">${systems}</a></p>`;
+  if (phone) html = html.replace('</head>','<script defer src="/assets/share.d1631d0adbc3.js"></script></head>')
+    .replace(/(<div class="mac">)/,share+'$1');
   return html.replace(/Mac(?=\s*:)/g,platforms)
     .replace('</head>',style+'<script defer src="/funnel.js"></script></head>')
     .replace(/(<button data-dest="CTA">)[^<]+/, '$1'+free)
-    .replace(/(<div id="HERO"[^>]*>[\s\S]*?<\/p>)/, `$1<a class="download heroDownload" href="#CTA">${free}</a>`)
+    .replace(/(<div id="HERO"[^>]*>[\s\S]*?<\/p>)/, (_,intro)=>intro+heroBlock)
     .replace('</select></header>',`</select><a class="download" href="#CTA">${free}</a></header>`)
     .replace(/<div class="mac">[\s\S]*?<div class="mockStatus"/,
       `<div class="mac"><h2>macOS</h2><p>Apple Silicon · ${mac.version}</p>${macLink}${store}</div>`+
