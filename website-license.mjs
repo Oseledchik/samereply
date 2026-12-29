@@ -5,6 +5,8 @@ import { readSecret,writeSecret } from './credentials.mjs';
 
 const endpoint = 'https://samereply.com/api/license/';
 const isKey = value => typeof value === 'string' && /^SRP?-[0-9a-f]{32}$/.test(value);
+// A blogger's promo word. The service decides which words work, so a new one needs no release.
+const isWord = value => typeof value === 'string' && /^[\p{L}\p{M}\p{N} ]{4,60}$/u.test(value);
 const isTicket = value => typeof value === 'string' && /^[bu]\d{10}\.[a-f0-9]{64}\.[a-f0-9]{64}$/.test(value);
 const activationPrefix = 'samereply://activate/';
 export function activationTicket(url) {
@@ -171,8 +173,26 @@ export function createWebsiteLicense({ directory, codec, openCheckout, http = fe
     return installation;
   }
 
+  // Nothing is saved until the service answers with a personal code, so a typo leaves no trace.
+  async function redeem(word) {
+    const lapsed = record?.active && !live();
+    if (record && !lapsed) return result('pending');
+    const installation = randomBytes(32).toString('hex');
+    const data = await query('activate',{key:word,installation});
+    if (data.status === 'valid' && isKey(data.key) && data.key.startsWith('SRP-') && data.expiresAt > now()) {
+      mkdirSync(directory,{recursive:true,mode:0o700});
+      saveValid(data.key,installation,data);
+      if (pendingCard) try { clearCard(); } catch { /* Active receipt takes priority. */ }
+      ended = undefined;
+      nextCheck = now() + 86400000;
+      return result('owned');
+    }
+    return result(['invalid','revoked','expired'].includes(data.status) ? data.status : 'unavailable');
+  }
+
   async function activate(key,ticket) {
     const link = isTicket(ticket);
+    if (!link && isWord(key)) return redeem(key);
     if (!link && !isKey(key)) return result('invalid');
     // A mistyped code must not erase a subscription that may still renew.
     const lapsed = record?.active && !live() && record;

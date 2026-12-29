@@ -230,6 +230,74 @@ if (${linkPattern}.test(ticket) && !/Android|iPhone|iPad|iPod/i.test(navigator.u
 
 const promoEnd = row => row.days && row.activated_at != null ? row.activated_at + row.days*day : null;
 const promoCode = async (env,seed) => 'SRP-'+(await sign(env.LICENSE_SECRET,'gift:'+seed)).slice(0,32);
+// The same spelling for «Españolinfo», «ESPANOLINFO» and «español info».
+const plainWord = value => value.normalize('NFD').replace(/[\p{M}\s]/gu,'').toLowerCase();
+const isWord = word => /^\p{L}[\p{L}\p{N}]{3,39}$/u.test(word);
+const argentina = 3*3600000;
+const lastDay = ms => new Date(ms-argentina-1).toISOString().slice(0,10).split('-').reverse().join('.');
+
+// One shared word gives every installation its own promo code, kept like any other gift.
+async function redeemWord(env,value,installationHash,now) {
+  const word = value.length <= 60 ? plainWord(value) : '';
+  const db = env.LICENSES;
+  const offer = isWord(word) && await db.prepare('SELECT * FROM samereply_words WHERE word=?').bind(word).first();
+  if (!offer) return reply({status:'invalid'});
+  const seed = await digest('word:'+word+':'+installationHash);
+  const code = await promoCode(env,seed);
+  let row = await db.prepare('SELECT * FROM samereply_promos WHERE request_hash=?').bind(seed).first();
+  if (!row) {
+    if (offer.stopped_at != null) return reply({status:'revoked'});
+    if (now >= offer.until) return reply({status:'expired'});
+    await db.batch([
+      db.prepare(`INSERT OR IGNORE INTO samereply_promos(request_hash,key_hash,days,issued_at,activated_at,installation_hash)
+        VALUES (?,?,?,?,?,?)`).bind(seed,await digest(code),offer.days,now,now,installationHash),
+      db.prepare('INSERT OR IGNORE INTO samereply_word_uses(request_hash,word) VALUES (?,?)').bind(seed,word),
+    ]);
+    row = await db.prepare('SELECT * FROM samereply_promos WHERE request_hash=?').bind(seed).first();
+    if (!row) return reply({status:'used'});
+  }
+  if (row.revoked_at != null) return reply({status:'revoked'});
+  const expiresAt = promoEnd(row);
+  if (expiresAt <= now) return reply({status:'expired'});
+  return valid(env,installationHash,expiresAt,now,code);
+}
+
+// Owner's commands for blogger words.
+async function wordAdmin(env,text,now,send) {
+  const db = env.LICENSES;
+  const added = /^\/blogger (.+?) (\d{1,2})\.(\d{1,2})(?: (7|30))?$/.exec(text);
+  if (added) {
+    const [,label,d,month,days = '30'] = added;
+    const word = plainWord(label);
+    const today = new Date(now-argentina);
+    let year = today.getUTCFullYear();
+    if (Date.UTC(year,month-1,d) < Date.UTC(year,today.getUTCMonth(),today.getUTCDate())) year++;
+    const date = new Date(Date.UTC(year,month-1,d));
+    if (!isWord(word) || date.getUTCMonth() !== month-1) return send('Нужно слово из 4–40 букв и цифр и дата: /blogger Слово 07.01');
+    // The same word again moves its date and turns it back on.
+    await db.prepare(`INSERT INTO samereply_words(word,label,days,until,created_at) VALUES (?,?,?,?,?)
+      ON CONFLICT(word) DO UPDATE SET label=excluded.label,days=excluded.days,until=excluded.until,stopped_at=NULL`)
+      .bind(word,label.trim(),Number(days),Date.UTC(year,month-1,Number(d)+1)+argentina,now).run();
+    return send('Слово <code>'+label.trim()+'</code> действует: '+days+' дней Plus, активировать до '+
+      lastDay(Date.UTC(year,month-1,Number(d)+1)+argentina)+' включительно.\nНужна версия SameReply 1.5.2 или новее.');
+  }
+  if (text === '/bloggers') {
+    const {results} = await db.prepare(`SELECT w.label,w.days,w.until,w.stopped_at,COUNT(u.request_hash) AS uses
+      FROM samereply_words w LEFT JOIN samereply_word_uses u ON u.word=w.word
+      GROUP BY w.word ORDER BY w.created_at DESC LIMIT ?`).bind(40).all();
+    return send(results.length ? results.map(r => r.label+' · активаций: '+r.uses+'\n'+r.days+' дней · '+
+      (r.stopped_at != null ? 'остановлено' : now >= r.until ? 'срок вышел' : 'до '+lastDay(r.until))).join('\n\n')
+      : 'Слов пока нет. Добавить: /blogger Слово 07.01');
+  }
+  const stop = /^\/stop (.+)$/.exec(text);
+  if (stop) {
+    const found = await db.prepare('UPDATE samereply_words SET stopped_at=? WHERE word=? AND stopped_at IS NULL RETURNING label')
+      .bind(now,plainWord(stop[1])).first();
+    return send(found ? 'Слово '+found.label+' остановлено. Кто уже активировал, пользуется до конца срока.' : 'Такого действующего слова нет.');
+  }
+  return send('Команды:\n/blogger Слово 07.01 — новое слово, 30 дней (для 7 дней допишите 7)\n/bloggers — список и активации\n/stop Слово');
+}
+
 const duration = days => days ? days+' дней' : 'Бессрочно';
 const stamp = ms => new Date(ms).toISOString().slice(0,16).replace('T',' ')+' UTC';
 
@@ -239,6 +307,7 @@ async function promoAdmin(env,m,now) {
     reply_markup:{keyboard:rows.map(row=>row.map(text=>({text}))),resize_keyboard:true}});
   const db = env.LICENSES;
   const text = m.text;
+  if (/^\/(blogger|bloggers|stop)(\s|$)/.test(text)) return wordAdmin(env,text,now,send);
   // For a subscriber who lost the computer: find the subscription number in Dodo.
   const lost = /^\/key (sub_[a-zA-Z0-9_-]{1,90})$/.exec(text)?.[1];
   if (lost) {
@@ -263,7 +332,8 @@ async function promoAdmin(env,m,now) {
     row = await db.prepare('SELECT * FROM samereply_promos WHERE request_hash=?').bind(seed).first();
   } else if (text === 'Мои промокоды' || text === 'Аннулировать код' || command?.[1] === 'more') {
     const before = command ? Number(command[2]) : Number.MAX_SAFE_INTEGER;
-    const {results} = await db.prepare('SELECT id,days,issued_at,activated_at,revoked_at FROM samereply_promos WHERE id < ? ORDER BY id DESC LIMIT 11')
+    const {results} = await db.prepare(`SELECT id,days,issued_at,activated_at,revoked_at FROM samereply_promos WHERE id < ?
+      AND request_hash NOT IN (SELECT request_hash FROM samereply_word_uses) ORDER BY id DESC LIMIT 11`)
       .bind(before).all();
     if (!results.length) return send('Промокодов пока нет.');
     const lines = results.slice(0,10).map(item => {
@@ -278,7 +348,7 @@ async function promoAdmin(env,m,now) {
     row = await db.prepare('SELECT * FROM samereply_promos WHERE id=?').bind(Number(command[2])).first();
   } else {
     const confirm = /^Аннулировать №([1-9]\d{0,14})$/.exec(text);
-    if (!confirm) return send('SameReply · Промокоды для версии с сайта. Один код на одну установку.');
+    if (!confirm) return send('SameReply · Промокоды для версии с сайта. Один код на одну установку.\nСлова для блогеров: /blogger Слово 07.01, /bloggers, /stop Слово');
     const n = Number(confirm[1]);
     const revoked = await db.prepare('UPDATE samereply_promos SET revoked_at=? WHERE id=? AND revoked_at IS NULL RETURNING id')
       .bind(now,n).first();
@@ -351,6 +421,7 @@ async function license(env,action,{key,installation,ticket},now,http,local) {
     keyHash = hash;
     stale = now >= Number(expires)*1000;
   } else {
+    if (action === 'activate' && typeof key === 'string' && !/^SRP?-/i.test(key)) return redeemWord(env,key,installationHash,now);
     if (typeof key !== 'string' || !/^SRP?-[0-9a-f]{32}$/.test(key)) return reply({status:'invalid'});
     keyHash = await digest(key);
   }

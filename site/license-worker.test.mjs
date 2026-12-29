@@ -29,7 +29,7 @@ function setup(t) {
     LICENSE_SECRET:randomBytes(32).toString('hex'),TRIBUTE_API_KEY:randomBytes(32).toString('hex'),
     TELEGRAM_WEBHOOK_SECRET:randomBytes(32).toString('hex'),PASS_KEY:keys.privateKey.export({format:'der',type:'pkcs8'}).toString('base64'),
     TELEGRAM_BOT:'SRSampleBot',SALES_ENABLED:'true',TRIBUTE_PRODUCT_ID:'77',TRIBUTE_PRODUCT_URL:'https://web.tribute.tg/p/plus',
-    LICENSES:{prepare:sql => ({bind:(...args) => ({
+    LICENSES:{batch:async list => list.map(statement => statement.run()),prepare:sql => ({bind:(...args) => ({
       first:() => db.prepare(sql).get(...args),run:() => db.prepare(sql).run(...args),
       all:() => ({results:db.prepare(sql).all(...args)}),
     })})},
@@ -471,6 +471,43 @@ for (const days of [7,30]) test('Promo '+days+' days: starts on activation, surv
   assert.equal((await other.request('activate',code)).status,'expired');
   assert.match((await admin('/promo_1')).text,/срок истёк/);
   assert.deepEqual(opened,[]);
+});
+
+test('Blogger word: every installation gets 30 days until the last day in Argentina; stop keeps active users',async t => {
+  const {env,app,admin,directory,advance,now,db} = setup(t);
+  const other = name => app({directory:join(directory,name)});
+  assert.equal((await admin('/blogger Españolinfo 07.01')).text,undefined);
+  env.TELEGRAM_ADMIN_ID = '123';
+  advance(Date.UTC(2026,11,29,15)-now());
+  assert.equal((await admin('/blogger Españolinfo 07.01',{from:{id:124},chat:{id:124,type:'private'}})).text,undefined);
+  assert.match((await admin('/blogger Españolinfo 07.01')).text,/30 дней Plus, активировать до 07\.01\.2027/);
+  assert.match((await admin('/blogger Анастасиади 07.01 7')).text,/7 дней/);
+  assert.match((await admin('/blogger ab 07.01')).text,/Нужно слово/);
+  assert.match((await admin('/blogger Слово 31.02')).text,/Нужно слово/);
+
+  const first = app();
+  const started = now();
+  assert.equal((await first.request('activate',' ESPANOLINFO ')).status,'owned');
+  assert.equal((await first.request('product')).expiresAt,started+30*day);
+  assert.equal((await other('b').request('activate','españolinfo')).status,'owned');
+  assert.equal((await other('c').request('activate','анастасиади')).status,'owned');
+  assert.equal((await other('d').request('activate','Ispalingvo')).status,'invalid');
+  assert.match((await admin('/bloggers')).text,/Españolinfo · активаций: 2/);
+  assert.equal((await admin('Мои промокоды')).text.includes('/promo_'),false);
+  advance(day);
+  assert.equal((await first.request('product')).owned,true);
+
+  assert.match((await admin('/stop espanolinfo')).text,/остановлено/);
+  assert.equal((await other('e').request('activate','Españolinfo')).status,'revoked');
+  advance(day);
+  assert.equal((await first.request('product')).owned,true);
+
+  await admin('/blogger Españolinfo 07.01');
+  advance(Date.UTC(2027,0,8,3)-1-now());
+  assert.equal((await other('f').request('activate','Españolinfo')).status,'owned');
+  advance(1);
+  assert.equal((await other('g').request('activate','Españolinfo')).status,'expired');
+  assert.equal(db.prepare('SELECT count(*) AS n FROM samereply_word_uses').get().n,4);
 });
 
 test('Lifetime promo: one winner, owner revocation, then paid license unaffected',async t => {

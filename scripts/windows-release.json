@@ -1,10 +1,10 @@
 {
   "critical": false,
   "notes": {
-    "ru": "Голосовые и диктовка теперь работают на macOS 13 и новее. В обучении и помощи появился шаг про SameReply Plus и подключение телефона.",
-    "en": "Voice messages and dictation now work on macOS 13 or later. The tutorial and help have a new step about SameReply Plus and connecting your phone.",
-    "es": "Los audios y el dictado ahora funcionan en macOS 13 o posterior. El tutorial y la ayuda suman un paso sobre SameReply Plus y cómo conectar el teléfono.",
-    "pt": "As mensagens de voz e o ditado agora funcionam no macOS 13 ou posterior. O tutorial e a ajuda ganharam um passo sobre o SameReply Plus e como conectar o celular.",
-    "fr": "Les messages vocaux et la dictée fonctionnent désormais sous macOS 13 ou version ultérieure. Le tutoriel et l’aide ont une nouvelle étape sur SameReply Plus et la connexion du téléphone."
+    "ru": "Теперь можно активировать промослово, например от блогера: «Настройки → Лицензия SameReply → Ключ или промокод».",
+    "en": "You can now activate a promo word, for example from a blogger: Settings → SameReply license → Key or promo code.",
+    "es": "Ahora se puede activar una palabra promocional, por ejemplo de un bloguero, en el mismo campo que la clave o el código promocional de la licencia.",
+    "pt": "Agora é possível ativar uma palavra promocional, por exemplo de um blogueiro, no mesmo campo da chave ou do código promocional da licença.",
+    "fr": "Vous pouvez désormais activer un mot promo, par exemple d’un blogueur, dans le même champ que la clé ou le code promo de la licence."
   }
 }
